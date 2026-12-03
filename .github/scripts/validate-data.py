@@ -377,6 +377,112 @@ if dungeons_dir.exists() and enemy_ids:
                         f"{path}: spawn enemy_id {eid!r} is not in enemies.json"
                     )
 
+# --- dungeon-2 SE-6: pattern types, found-portal dungeon, dungeon file ids ---
+# The pattern type table: content-v0.1 §5 plus the additions in dungeon-2 §3.
+# `patterns.schema.json` still decides which of these a file may use today.
+PATTERN_TYPES = frozenset({
+    "fan", "ring", "spiral", "burst", "line_drop", "hazard",
+    "beam", "echo", "wall", "tether",
+})
+
+
+def check_pattern_types(patterns, where="patterns.json"):
+    """Messages for every pattern (and nested child) whose type is not in the table."""
+    msgs = []
+
+    def walk(item, loc):
+        if not isinstance(item, dict):
+            return
+        t = item.get("type")
+        if t is not None and t not in PATTERN_TYPES:
+            msgs.append(f"{loc}: pattern type {t!r} is not one of {sorted(PATTERN_TYPES)}")
+        child = item.get("child")
+        if isinstance(child, dict):
+            walk(child, f"{loc}.child")
+
+    for i, pat in enumerate(patterns or []):
+        pid = pat.get("id", f"[{i}]") if isinstance(pat, dict) else f"[{i}]"
+        walk(pat, f"{where}: {pid}")
+    return msgs
+
+
+def check_found_portal_dungeons(tables, dungeon_ids, where="loot.json"):
+    """Messages for portal loot rows: found_portal_dungeon is required and must name a dungeon file."""
+    msgs = []
+    for name, row in sorted((tables or {}).items()):
+        if not isinstance(row, dict):
+            continue
+        if "found_portal_chance" in row and "found_portal_dungeon" not in row:
+            msgs.append(
+                f"{where}: tables.{name} has found_portal_chance but no found_portal_dungeon"
+            )
+        if "found_portal_dungeon" not in row:
+            continue
+        did = row["found_portal_dungeon"]
+        if not isinstance(did, str) or did not in dungeon_ids:
+            msgs.append(
+                f"{where}: tables.{name}.found_portal_dungeon {did!r} does not name a file in data/dungeons/"
+            )
+    return msgs
+
+
+def check_dungeon_doc(doc, stem, enemy_ids):
+    """Messages for one dungeon file: its id must match the file name and every spawn must resolve."""
+    msgs = []
+    if doc.get("id") != stem:
+        msgs.append(f"dungeons/{stem}.json: id {doc.get('id')!r} must equal the file name {stem!r}")
+    for room in doc.get("rooms") or []:
+        if not isinstance(room, dict):
+            continue
+        for spawn in room.get("spawns") or []:
+            eid = spawn.get("enemy_id") if isinstance(spawn, dict) else None
+            if eid and eid not in enemy_ids:
+                msgs.append(
+                    f"dungeons/{stem}.json: room {room.get('id')!r} spawn enemy_id {eid!r} is not in enemies.json"
+                )
+    return msgs
+
+
+if patterns_path.exists():
+    for m in check_pattern_types(json.loads(patterns_path.read_text(encoding="utf-8")).get("patterns")):
+        err(m)
+
+dungeon_docs = {}
+if dungeons_dir.exists():
+    for path in sorted(dungeons_dir.glob("*.json")):
+        dungeon_docs[path.stem] = json.loads(path.read_text(encoding="utf-8"))
+if loot_path.exists():
+    for m in check_found_portal_dungeons(
+        json.loads(loot_path.read_text(encoding="utf-8")).get("tables"), set(dungeon_docs)
+    ):
+        err(m)
+if enemy_ids:
+    for stem, doc in dungeon_docs.items():
+        for m in check_dungeon_doc(doc, stem, enemy_ids):
+            err(m)
+
+# The checks themselves must flag bad input.
+if check_pattern_types([{"id": "x", "type": "swirl"}]) == []:
+    err("check_pattern_types accepted an unknown pattern type")
+if check_pattern_types([{"id": "x", "type": "echo", "child": {"type": "swirl"}}]) == []:
+    err("check_pattern_types accepted an unknown child pattern type")
+if check_pattern_types([{"id": "x", "type": "echo", "child": {"type": "fan"}}]) != []:
+    err("check_pattern_types rejected a known pattern type")
+if check_found_portal_dungeons({"t": {"found_portal_dungeon": "nowhere"}}, {"a"}) == []:
+    err("check_found_portal_dungeons accepted an unknown dungeon")
+if check_found_portal_dungeons({"t": {"found_portal_dungeon": "a"}}, {"a"}) != []:
+    err("check_found_portal_dungeons rejected a known dungeon")
+if check_found_portal_dungeons({"t": {"found_portal_chance": 0.1}}, {"a"}) == []:
+    err("check_found_portal_dungeons accepted a portal row with no found_portal_dungeon")
+if check_found_portal_dungeons({"t": {"found_portal_chance": 0.1, "found_portal_dungeon": "a"}}, {"a"}) != []:
+    err("check_found_portal_dungeons rejected a portal row with a known dungeon")
+if check_found_portal_dungeons({"t": {"item_chance": 0.04}}, {"a"}) != []:
+    err("check_found_portal_dungeons required found_portal_dungeon on a non-portal row")
+if check_dungeon_doc({"id": "a", "rooms": [{"spawns": [{"enemy_id": "zz"}]}]}, "a", {"e"}) == []:
+    err("check_dungeon_doc accepted an unknown enemy id")
+if check_dungeon_doc({"id": "b", "rooms": []}, "a", {"e"}) == []:
+    err("check_dungeon_doc accepted an id that differs from the file name")
+
 # Negative checks: packed dungeon and practice portal fields are required.
 _DUNGEON_REQUIRED = ("id", "name", "base_level", "rooms", "corridors")
 _PRACTICE_PORTAL_REQUIRED = ("x", "y", "radius", "m100", "practice_base_level", "placeholder")
@@ -425,6 +531,76 @@ def _dungeon_schema_rejects_missing():
 
 
 _dungeon_schema_rejects_missing()
+
+# --- gear-tiers.md §8: g100 parity, band order, boss_deep weights ---
+gear_tiers_path = root / "gear_tiers.json"
+scaling_path = root / "scaling.json"
+if gear_tiers_path.exists() and scaling_path.exists():
+    gear = json.loads(gear_tiers_path.read_text(encoding="utf-8"))
+    scaling = json.loads(scaling_path.read_text(encoding="utf-8"))
+
+    def hundredths(x):
+        # Positive-side half-up of x * 100, matching SimScaling.round_half_up.
+        v = float(x) * 100.0
+        if v >= 0.0:
+            return int(v + 0.5)
+        return int(v - 0.5) if v % 1 == 0.5 else int(round(v))
+
+    g100 = gear.get("g100") or {}
+    got_i = int(g100.get("intercept", 0))
+    got_p = int(g100.get("per_tier", 0))
+    want_i = hundredths(scaling.get("g_intercept", 0))
+    want_p = hundredths(scaling.get("g_per_tier", 0))
+    if got_i != want_i:
+        err(
+            f"gear_tiers.json g100.intercept {got_i} != 100 × scaling.json "
+            f"g_intercept ({want_i})"
+        )
+    if got_p != want_p:
+        err(
+            f"gear_tiers.json g100.per_tier {got_p} != 100 × scaling.json "
+            f"g_per_tier ({want_p})"
+        )
+    bands = ((gear.get("tier_up") or {}).get("bands")) or []
+    prev = None
+    for i, b in enumerate(bands):
+        if not isinstance(b, dict):
+            err(f"gear_tiers.json tier_up.bands[{i}] is not an object")
+            continue
+        ft = int(b.get("from_tier", -1))
+        if i == 0 and ft != 0:
+            err("gear_tiers.json tier_up.bands[0].from_tier must be 0")
+        if prev is not None and ft <= prev:
+            err(
+                f"gear_tiers.json tier_up.bands[{i}].from_tier {ft} must be "
+                f"strictly greater than {prev}"
+            )
+        prev = ft
+        for pct_key in ("dust_pct", "glint_pct"):
+            pct = int(b.get(pct_key, 0))
+            if pct < 1:
+                err(f"gear_tiers.json tier_up.bands[{i}].{pct_key} is {pct}, expected ≥ 1")
+    rows = gear.get("tier_rows") or {}
+    # T_eff = min(T, T*(E) + 3); a drop row offset above that is not reachable.
+    t_eff_above_star = 3
+    for row_name, row in rows.items():
+        if not isinstance(row, list):
+            continue
+        total = 0
+        for i, entry in enumerate(row):
+            if not isinstance(entry, dict):
+                continue
+            total += int(entry.get("w", 0))
+            off = int(entry.get("offset", 0))
+            if off > t_eff_above_star:
+                err(
+                    f"gear_tiers.json tier_rows.{row_name}[{i}].offset {off} "
+                    f"is above {t_eff_above_star}"
+                )
+        if total != 100:
+            err(f"gear_tiers.json tier_rows.{row_name} weights sum to {total}, expected 100")
+    if "boss_deep" not in rows:
+        err("gear_tiers.json tier_rows.boss_deep is missing")
 
 print(f"data-validate: {len(data_files)} data files, {len(schemas)} schemas, {errors} errors")
 sys.exit(1 if errors else 0)
