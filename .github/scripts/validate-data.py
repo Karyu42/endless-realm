@@ -82,7 +82,7 @@ if enemies_path.exists() and patterns_path.exists():
             fire = obj.get("fire")
             if isinstance(fire, str) and fire:
                 acc.append((f"{path}.fire" if path else "fire", fire))
-            for key in ("pattern", "pattern_id", "alt_pattern"):
+            for key in ("pattern", "pattern_id", "alt_pattern", "on_death_pattern"):
                 val = obj.get(key)
                 if isinstance(val, str) and val:
                     acc.append((f"{path}.{key}" if path else key, val))
@@ -90,7 +90,7 @@ if enemies_path.exists() and patterns_path.exists():
             if isinstance(child, str) and child:
                 acc.append((f"{path}.child" if path else "child", child))
             for k, v in obj.items():
-                if k in ("pattern", "pattern_id", "alt_pattern", "fire", "child") and isinstance(v, str):
+                if k in ("pattern", "pattern_id", "alt_pattern", "on_death_pattern", "fire", "child") and isinstance(v, str):
                     continue
                 pattern_refs(v, acc, f"{path}.{k}" if path else k)
         elif isinstance(obj, list):
@@ -362,20 +362,273 @@ if enemies_path.exists():
         if isinstance(e, dict) and e.get("id")
     }
 dungeons_dir = root / "dungeons"
-if dungeons_dir.exists() and enemy_ids:
+
+# --- dungeon-2 SE-6: pattern types, found-portal dungeon, dungeon file ids ---
+# The pattern type table: content-v0.1 §5 plus the additions in dungeon-2 §3.
+# `patterns.schema.json` still decides which of these a file may use today.
+PATTERN_TYPES = frozenset({
+    "fan", "ring", "spiral", "burst", "line_drop", "hazard",
+    "beam", "echo", "wall", "tether",
+})
+
+
+# Fields each pattern type may carry. Shared schema properties would otherwise let a ring carry
+# spiral fields, which the sim ignores. A type with no entry here (the dungeon-2 additions) is not
+# field-checked until its schema entries land with the gameplay claim.
+_PATTERN_BASE_FIELDS = frozenset({"id", "type", "trigger"})
+_PATTERN_SHOT_FIELDS = frozenset({"aim", "damage_key", "range", "size", "speed", "start_angle_deg"})
+PATTERN_TYPE_FIELDS = {
+    "fan": _PATTERN_BASE_FIELDS | _PATTERN_SHOT_FIELDS | {"count", "spread_deg"},
+    "ring": _PATTERN_BASE_FIELDS | _PATTERN_SHOT_FIELDS | {
+        "count", "interval_ticks", "rotate_per_fire_deg", "angle_offset_cycle_deg", "skip",
+    },
+    "spiral": _PATTERN_BASE_FIELDS | _PATTERN_SHOT_FIELDS | {
+        "arms", "duration_ticks", "emit_interval_ticks", "rotate_per_emit_deg",
+    },
+    "burst": _PATTERN_BASE_FIELDS | {
+        "child", "interval_ticks", "repeats", "reaim", "angle_offset_per_repeat_deg",
+    },
+    "hazard": _PATTERN_BASE_FIELDS | {
+        "damage_key", "duration_ticks", "max_targets", "placement", "radius", "shape",
+        "slow_pct", "telegraph_ticks", "tick_interval_ticks",
+    },
+}
+
+
+def check_pattern_types(patterns, where="patterns.json"):
+    """Messages for every pattern (and nested child) with an unknown type or a field its type does not use."""
+    msgs = []
+
+    def walk(item, loc):
+        if not isinstance(item, dict):
+            return
+        t = item.get("type")
+        if t is not None and t not in PATTERN_TYPES:
+            msgs.append(f"{loc}: pattern type {t!r} is not one of {sorted(PATTERN_TYPES)}")
+        allowed = PATTERN_TYPE_FIELDS.get(t) if isinstance(t, str) else None
+        if allowed is not None:
+            for field in sorted(set(item) - allowed):
+                msgs.append(f"{loc}: field {field!r} is not used by pattern type {t!r}")
+        child = item.get("child")
+        if isinstance(child, dict):
+            walk(child, f"{loc}.child")
+
+    for i, pat in enumerate(patterns or []):
+        pid = pat.get("id", f"[{i}]") if isinstance(pat, dict) else f"[{i}]"
+        walk(pat, f"{where}: {pid}")
+    return msgs
+
+
+def check_found_portal_dungeons(tables, dungeon_ids, where="loot.json"):
+    """Messages for portal loot rows: found_portal_dungeon is required and must name a dungeon file."""
+    msgs = []
+    for name, row in sorted((tables or {}).items()):
+        if not isinstance(row, dict):
+            continue
+        if "found_portal_chance" in row and "found_portal_dungeon" not in row:
+            msgs.append(
+                f"{where}: tables.{name} has found_portal_chance but no found_portal_dungeon"
+            )
+        if "found_portal_dungeon" not in row:
+            continue
+        did = row["found_portal_dungeon"]
+        if not isinstance(did, str) or did not in dungeon_ids:
+            msgs.append(
+                f"{where}: tables.{name}.found_portal_dungeon {did!r} does not name a file in data/dungeons/"
+            )
+    return msgs
+
+
+def check_dungeon_doc(doc, stem, enemy_ids):
+    """Messages for one dungeon file: its id must match the file name and every spawn must resolve."""
+    msgs = []
+    if doc.get("id") != stem:
+        msgs.append(f"dungeons/{stem}.json: id {doc.get('id')!r} must equal the file name {stem!r}")
+    for i, room in enumerate(doc.get("rooms") or []):
+        if not isinstance(room, dict):
+            continue
+        rid = room.get("id", f"[{i}]")
+        for j, spawn in enumerate(room.get("spawns") or []):
+            eid = spawn.get("enemy_id") if isinstance(spawn, dict) else None
+            if not isinstance(eid, str) or not eid:
+                msgs.append(f"dungeons/{stem}.json: room {rid!r} spawn [{j}] has no enemy_id")
+            elif eid not in enemy_ids:
+                msgs.append(
+                    f"dungeons/{stem}.json: room {rid!r} spawn enemy_id {eid!r} is not in enemies.json"
+                )
+    return msgs
+
+
+def _rect_contains(rect, x, y):
+    """Half-open AABB test, matching DungeonDef.room_contains."""
+    if not isinstance(rect, dict):
+        return False
+    origin = rect.get("origin") or []
+    size = rect.get("size") or []
+    if not (isinstance(origin, list) and isinstance(size, list)):
+        return False
+    if len(origin) < 2 or len(size) < 2:
+        return False
+    try:
+        ox, oy = float(origin[0]), float(origin[1])
+        w, h = float(size[0]), float(size[1])
+    except (TypeError, ValueError):
+        return False
+    return ox <= x < ox + w and oy <= y < oy + h
+
+
+def dungeon_is_walkable(doc, x, y):
+    """True when (x, y) is in a room or corridor and not in a pillar."""
+    for room in doc.get("rooms") or []:
+        if not isinstance(room, dict):
+            continue
+        for pillar in room.get("pillars") or []:
+            if isinstance(pillar, dict) and _rect_contains(pillar, x, y):
+                return False
+    for area in list(doc.get("rooms") or []) + list(doc.get("corridors") or []):
+        if isinstance(area, dict) and _rect_contains(area, x, y):
+            return True
+    return False
+
+
+def dungeon_bounds_contains(doc, x, y):
+    xs = []
+    ys = []
+    for area in list(doc.get("rooms") or []) + list(doc.get("corridors") or []):
+        if not isinstance(area, dict):
+            continue
+        origin = area.get("origin") or []
+        size = area.get("size") or []
+        if not (isinstance(origin, list) and isinstance(size, list)):
+            continue
+        if len(origin) < 2 or len(size) < 2:
+            continue
+        try:
+            ox, oy = float(origin[0]), float(origin[1])
+            w, h = float(size[0]), float(size[1])
+        except (TypeError, ValueError):
+            continue
+        xs.extend([ox, ox + w])
+        ys.extend([oy, oy + h])
+    if not xs:
+        return False
+    return min(xs) <= x <= max(xs) and min(ys) <= y <= max(ys)
+
+
+def check_sealed_relocate(doc, stem):
+    """Messages when a sealed_relocate point is unwalkable, out of bounds, or inside the sealed room."""
+    msgs = []
+    for room in doc.get("rooms") or []:
+        if not isinstance(room, dict) or "sealed_relocate" not in room:
+            continue
+        raw = room.get("sealed_relocate")
+        rid = room.get("id", "?")
+        loc = f"dungeons/{stem}.json: room {rid!r} sealed_relocate"
+        if not (isinstance(raw, list) and len(raw) >= 2):
+            msgs.append(f"{loc} must be a pair of numbers")
+            continue
+        try:
+            x, y = float(raw[0]), float(raw[1])
+        except (TypeError, ValueError):
+            msgs.append(f"{loc} must be a pair of numbers")
+            continue
+        if not dungeon_bounds_contains(doc, x, y):
+            msgs.append(f"{loc} {x},{y} is outside the dungeon bounds")
+            continue
+        if _rect_contains(room, x, y):
+            msgs.append(f"{loc} {x},{y} must be outside the sealed room")
+            continue
+        if not dungeon_is_walkable(doc, x, y):
+            msgs.append(f"{loc} {x},{y} is not walkable")
+    return msgs
+
+
+if patterns_path.exists():
+    for m in check_pattern_types(json.loads(patterns_path.read_text(encoding="utf-8")).get("patterns")):
+        err(m)
+
+dungeon_docs = {}
+if dungeons_dir.exists():
     for path in sorted(dungeons_dir.glob("*.json")):
-        doc = json.loads(path.read_text(encoding="utf-8"))
-        for room in doc.get("rooms") or []:
-            if not isinstance(room, dict):
-                continue
-            for spawn in room.get("spawns") or []:
-                if not isinstance(spawn, dict):
-                    continue
-                eid = spawn.get("enemy_id")
-                if eid and eid not in enemy_ids:
-                    err(
-                        f"{path}: spawn enemy_id {eid!r} is not in enemies.json"
-                    )
+        dungeon_docs[path.stem] = json.loads(path.read_text(encoding="utf-8"))
+if loot_path.exists():
+    for m in check_found_portal_dungeons(
+        json.loads(loot_path.read_text(encoding="utf-8")).get("tables"), set(dungeon_docs)
+    ):
+        err(m)
+if enemy_ids:
+    for stem, doc in dungeon_docs.items():
+        for m in check_dungeon_doc(doc, stem, enemy_ids):
+            err(m)
+        for m in check_sealed_relocate(doc, stem):
+            err(m)
+
+# The checks themselves must flag bad input.
+if check_pattern_types([{"id": "x", "type": "swirl"}]) == []:
+    err("check_pattern_types accepted an unknown pattern type")
+if check_pattern_types([{"id": "x", "type": "echo", "child": {"type": "swirl"}}]) == []:
+    err("check_pattern_types accepted an unknown child pattern type")
+if check_pattern_types([{"id": "x", "type": "echo", "child": {"type": "fan"}}]) != []:
+    err("check_pattern_types rejected a known pattern type")
+if check_pattern_types([{"id": "x", "type": "ring", "arms": 3}]) == []:
+    err("check_pattern_types accepted a spiral field on a ring")
+if check_pattern_types([{"id": "x", "type": "burst", "child": {"type": "fan", "interval_ticks": 4}}]) == []:
+    err("check_pattern_types accepted a field its type does not use on a child pattern")
+if check_pattern_types([{"id": "x", "type": "beam", "anything": 1}]) != []:
+    err("check_pattern_types field-checked a type that has no field table")
+if check_found_portal_dungeons({"t": {"found_portal_dungeon": "nowhere"}}, {"a"}) == []:
+    err("check_found_portal_dungeons accepted an unknown dungeon")
+if check_found_portal_dungeons({"t": {"found_portal_dungeon": "a"}}, {"a"}) != []:
+    err("check_found_portal_dungeons rejected a known dungeon")
+if check_found_portal_dungeons({"t": {"found_portal_chance": 0.1}}, {"a"}) == []:
+    err("check_found_portal_dungeons accepted a portal row with no found_portal_dungeon")
+if check_found_portal_dungeons({"t": {"found_portal_chance": 0.1, "found_portal_dungeon": "a"}}, {"a"}) != []:
+    err("check_found_portal_dungeons rejected a portal row with a known dungeon")
+if check_found_portal_dungeons({"t": {"item_chance": 0.04}}, {"a"}) != []:
+    err("check_found_portal_dungeons required found_portal_dungeon on a non-portal row")
+_unknown_spawn = check_dungeon_doc(
+    {"id": "a", "rooms": [{"id": "drip_hall", "spawns": [{"enemy_id": "zz"}]}]}, "a", {"e"}
+)
+if len(_unknown_spawn) != 1 or "drip_hall" not in _unknown_spawn[0] or "'zz'" not in _unknown_spawn[0]:
+    err("check_dungeon_doc did not report an unknown enemy id once, naming the room")
+_no_enemy = check_dungeon_doc(
+    {"id": "a", "rooms": [{"id": "drip_hall", "spawns": [{"enemy_id": ""}, {"x": 1}]}]}, "a", {"e"}
+)
+if len(_no_enemy) != 2 or any("drip_hall" not in m or "no enemy_id" not in m for m in _no_enemy):
+    err("check_dungeon_doc did not report an empty or missing enemy_id, naming the room")
+if check_dungeon_doc({"id": "a", "rooms": [{"id": "r", "spawns": [{"enemy_id": "e"}]}]}, "a", {"e"}) != []:
+    err("check_dungeon_doc rejected a known enemy id")
+if check_dungeon_doc({"id": "b", "rooms": []}, "a", {"e"}) == []:
+    err("check_dungeon_doc accepted an id that differs from the file name")
+
+_SEALED_DOC = {
+    "id": "a",
+    "rooms": [
+        {
+            "id": "arena",
+            "origin": [10.0, 0.0],
+            "size": [10.0, 10.0],
+            "sealed_relocate": [5.0, 5.0],
+        }
+    ],
+    "corridors": [
+        {"origin": [4.0, 4.0], "size": [6.0, 3.0]},
+    ],
+}
+if check_sealed_relocate(
+    {**_SEALED_DOC, "rooms": [{**_SEALED_DOC["rooms"][0], "sealed_relocate": [-999, -999]}]},
+    "a",
+) == []:
+    err("check_sealed_relocate accepted a point outside the dungeon bounds")
+if check_sealed_relocate(
+    {**_SEALED_DOC, "rooms": [{**_SEALED_DOC["rooms"][0], "sealed_relocate": [15.0, 5.0]}]},
+    "a",
+) == []:
+    err("check_sealed_relocate accepted a point inside the sealed room")
+if check_sealed_relocate(_SEALED_DOC, "a") != []:
+    err("check_sealed_relocate rejected a walkable point outside the sealed room")
+if check_sealed_relocate({"id": "a", "rooms": [{"id": "arena", "origin": [0, 0], "size": [10, 10]}]}, "a") != []:
+    err("check_sealed_relocate required a sealed_relocate field")
 
 # Negative checks: packed dungeon and practice portal fields are required.
 _DUNGEON_REQUIRED = ("id", "name", "base_level", "rooms", "corridors")
@@ -425,6 +678,76 @@ def _dungeon_schema_rejects_missing():
 
 
 _dungeon_schema_rejects_missing()
+
+# --- gear-tiers.md §8: g100 parity, band order, boss_deep weights ---
+gear_tiers_path = root / "gear_tiers.json"
+scaling_path = root / "scaling.json"
+if gear_tiers_path.exists() and scaling_path.exists():
+    gear = json.loads(gear_tiers_path.read_text(encoding="utf-8"))
+    scaling = json.loads(scaling_path.read_text(encoding="utf-8"))
+
+    def hundredths(x):
+        # Positive-side half-up of x * 100, matching SimScaling.round_half_up.
+        v = float(x) * 100.0
+        if v >= 0.0:
+            return int(v + 0.5)
+        return int(v - 0.5) if v % 1 == 0.5 else int(round(v))
+
+    g100 = gear.get("g100") or {}
+    got_i = int(g100.get("intercept", 0))
+    got_p = int(g100.get("per_tier", 0))
+    want_i = hundredths(scaling.get("g_intercept", 0))
+    want_p = hundredths(scaling.get("g_per_tier", 0))
+    if got_i != want_i:
+        err(
+            f"gear_tiers.json g100.intercept {got_i} != 100 × scaling.json "
+            f"g_intercept ({want_i})"
+        )
+    if got_p != want_p:
+        err(
+            f"gear_tiers.json g100.per_tier {got_p} != 100 × scaling.json "
+            f"g_per_tier ({want_p})"
+        )
+    bands = ((gear.get("tier_up") or {}).get("bands")) or []
+    prev = None
+    for i, b in enumerate(bands):
+        if not isinstance(b, dict):
+            err(f"gear_tiers.json tier_up.bands[{i}] is not an object")
+            continue
+        ft = int(b.get("from_tier", -1))
+        if i == 0 and ft != 0:
+            err("gear_tiers.json tier_up.bands[0].from_tier must be 0")
+        if prev is not None and ft <= prev:
+            err(
+                f"gear_tiers.json tier_up.bands[{i}].from_tier {ft} must be "
+                f"strictly greater than {prev}"
+            )
+        prev = ft
+        for pct_key in ("dust_pct", "glint_pct"):
+            pct = int(b.get(pct_key, 0))
+            if pct < 1:
+                err(f"gear_tiers.json tier_up.bands[{i}].{pct_key} is {pct}, expected ≥ 1")
+    rows = gear.get("tier_rows") or {}
+    # T_eff = min(T, T*(E) + 3); a drop row offset above that is not reachable.
+    t_eff_above_star = 3
+    for row_name, row in rows.items():
+        if not isinstance(row, list):
+            continue
+        total = 0
+        for i, entry in enumerate(row):
+            if not isinstance(entry, dict):
+                continue
+            total += int(entry.get("w", 0))
+            off = int(entry.get("offset", 0))
+            if off > t_eff_above_star:
+                err(
+                    f"gear_tiers.json tier_rows.{row_name}[{i}].offset {off} "
+                    f"is above {t_eff_above_star}"
+                )
+        if total != 100:
+            err(f"gear_tiers.json tier_rows.{row_name} weights sum to {total}, expected 100")
+    if "boss_deep" not in rows:
+        err("gear_tiers.json tier_rows.boss_deep is missing")
 
 print(f"data-validate: {len(data_files)} data files, {len(schemas)} schemas, {errors} errors")
 sys.exit(1 if errors else 0)

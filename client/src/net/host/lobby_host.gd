@@ -117,6 +117,8 @@ class HostConn:
 	var error_window_start: int = 0
 	var errors_in_window: int = 0
 	var last_instance_list_tick: int = -1000
+	## Last tick a ChangeClass from this peer was considered.
+	var last_change_class_tick: int = -1000
 
 
 ## One world the host runs: the overworld (index 0) or a portal dungeon.
@@ -194,6 +196,8 @@ class HostPlayer:
 	## Hearth: {"hp": int} (cap to max; a respawn asks for full), {"class_id":
 	## String} (the class-change arrival), {"hearth_entry": true}.
 	var arrival: Dictionary = {}
+	## Apply the session-only playtest kit after the step that seats this player.
+	var apply_playtest_preset: bool = false
 	## Class a rejoin asked for while the old body still lingered where the
 	## class is locked: applied by the Hearth arrival when the linger ends.
 	var pending_class_id: String = ""
@@ -295,6 +299,20 @@ var loadtest_distinct_admitted: bool = false
 ## Wilds instead of the Hearth (vision §7.1), so load rows and the Wilds and
 ## instance test suites start there. Rejoin routing is unchanged by it.
 var join_in_wilds: bool = false
+## Dev-only official Hollowmere Vault at E=10, M100=100 (CLI: --playtest-vault).
+## Off by default; refused in a release export. Testers join the pre-opened
+## vault with a session-only Lp and on-level gear kit; no ledger, bank or
+## trade writes.
+var playtest_vault: bool = false
+## Tests replace this to exercise the release-export gate. Empty means
+## OS.is_debug_build().
+var is_debug_build: Callable = Callable()
+## Bank or ledger writes of the playtest kit. Stays 0: the kit is session-only.
+var playtest_bank_writes: int = 0
+var _playtest_instance: HostInstance = null
+const PLAYTEST_DUNGEON_ID := "hollowmere_vault"
+const PLAYTEST_M100 := 100
+const PLAYTEST_LP := 10
 var _loadtest_admitted: Dictionary = {}  # lobby player id -> true
 const LINGER_TICKS: int = 5 * SimConstants.TICK_HZ
 const EMPTY_INSTANCE_CLOSE_TICKS: int = 60 * SimConstants.TICK_HZ
@@ -602,6 +620,8 @@ func _finish_arrival(p: HostPlayer, steps: Dictionary) -> void:
 ## Present: ItemState.pending, pending_glint and pending_riftstone.
 func _on_hearth_entry(p: HostPlayer) -> void:
 	hearth_entries += 1
+	# The playtest kit is session-only: it is never banked and never
+	# written to a ledger (playtest_bank_writes stays 0).
 	hearth_entered.emit(p.id)
 
 
@@ -686,6 +706,10 @@ func start() -> Error:
 		_create_loadtest_instance(i)
 	if loadtest_entrances > 0:
 		_open_loadtest_entrances()
+	if playtest_vault:
+		var vault_err := _open_playtest_vault()
+		if vault_err != OK:
+			return vault_err
 	var err := _tcp.listen(port, bind_address)
 	if err != OK:
 		return err
@@ -693,6 +717,151 @@ func start() -> Error:
 	_start_usec = clock.call()
 	_n = 1
 	return OK
+
+
+func _debug_build() -> bool:
+	if is_debug_build.is_valid():
+		return bool(is_debug_build.call())
+	return OS.is_debug_build()
+
+
+## Opens the official Hollowmere Vault at E=10, M100=100 with no portal or
+## Sigil. Refused in a release export. Idempotent if already open.
+func _open_playtest_vault() -> Error:
+	if not _debug_build():
+		return ERR_UNAVAILABLE
+	if _playtest_instance != null:
+		return OK
+	if catalog == null:
+		return ERR_UNCONFIGURED
+	var def: DungeonDef = catalog.dungeon(PLAYTEST_DUNGEON_ID)
+	if def == null:
+		return ERR_UNCONFIGURED
+	var xfer := PortalTransfer.new()
+	xfer.dungeon_id = PLAYTEST_DUNGEON_ID
+	xfer.seed = instance_seed
+	xfer.m100 = PLAYTEST_M100
+	xfer.opener_lp = PLAYTEST_LP
+	xfer.base_level = catalog.scaling.instance_base_level(def.base_level, PLAYTEST_LP)
+	xfer.content_level = catalog.scaling.portal_content_level(xfer.base_level, xfer.m100)
+	xfer.grants_persistent = def.grants_persistent
+	var at: Vector2 = def.arrival_point()
+	xfer.arrival_x = at.x
+	xfer.arrival_y = at.y
+	var inst := _create_dungeon_instance(xfer, def.grants_persistent)
+	if inst == null:
+		return ERR_CANT_CREATE
+	inst.portal_key = "playtest-vault"
+	_instance_by_portal[inst.portal_key] = inst
+	_playtest_instance = inst
+	return OK
+
+
+func _seat_in_playtest_vault(p: HostPlayer, character: Variant, class_id: String, identity: String) -> HostPlayer:
+	var dest := _playtest_instance
+	if dest == null:
+		return null
+	if not dest.sim_ids.has(p.id):
+		dest.sim_ids[p.id] = dest.sim.alloc_player_id()
+	var sid: int = int(dest.sim_ids[p.id])
+	var rec := _sim_character(character, dest.arrival_x, dest.arrival_y)
+	rec["class_id"] = class_id
+	rec["x"] = dest.arrival_x
+	rec["y"] = dest.arrival_y
+	rec.erase("hp")
+	if dest.sim.add_player(sid, rec) == false:
+		dest.sim_ids.erase(p.id)
+		_rollback_seat(p, false)
+		return null
+	dest.admitted[p.id] = true
+	_ability_stash.erase(identity)
+	_ability_stash_order.erase(identity)
+	p.instance = dest
+	p.sim_id = sid
+	p.character = character
+	p.class_id = class_id
+	p.x = dest.arrival_x
+	p.y = dest.arrival_y
+	p.apply_playtest_preset = true
+	p.join_tick = tick
+	players.append(p)
+	return p
+
+
+func _apply_playtest_preset(p: HostPlayer) -> void:
+	if p == null or p.instance == null:
+		return
+	var psim: LocalSim = p.instance.sim
+	var body := psim.get_player(p.sim_id)
+	if body == null:
+		return
+	var carry := PlayerCarry.from_sim(body, psim.ability_state(p.sim_id))
+	carry.level = PLAYTEST_LP
+	carry.xp_tenths = 0
+	carry.pending_glint = 0
+	carry.pending_riftstone = 0
+	carry.inventory = _make_playtest_inventory(p.sim_id, body.class_id, _playtest_content_level())
+	psim.apply_carried_progression(carry)
+	# Fill to the new max after the level and gear change; this is not a persist.
+	psim.place_player(p.sim_id, body.x, body.y, FULL_HP)
+	p.class_id = body.class_id
+
+
+func _playtest_content_level() -> int:
+	if _playtest_instance != null and _playtest_instance.created_from != null:
+		return _playtest_instance.created_from.content_level
+	if catalog == null:
+		return PLAYTEST_LP
+	return catalog.scaling.portal_content_level(
+			catalog.scaling.instance_base_level(_playtest_dungeon_base(), PLAYTEST_LP), PLAYTEST_M100)
+
+
+func _playtest_dungeon_base() -> int:
+	if catalog == null:
+		return PLAYTEST_LP
+	var def: DungeonDef = catalog.dungeon(PLAYTEST_DUNGEON_ID)
+	return def.base_level if def != null else PLAYTEST_LP
+
+
+func _make_playtest_inventory(owner_id: int, class_id: String, content_level: int) -> PlayerInventory:
+	var inv := PlayerInventory.new(catalog.loot.inventory_slots if catalog != null and catalog.loot != null else 8)
+	var tier: int = catalog.scaling.t_star(content_level) if catalog != null else 0
+	for slot in [ItemState.SLOT_WEAPON, ItemState.SLOT_ARMOR, ItemState.SLOT_CHARM]:
+		inv.set_equipped(slot, _make_playtest_item(slot, class_id, owner_id, tier, content_level))
+	return inv
+
+
+## Session-only kit item. The drop id is not a persistence id and is never
+## written to a ledger or banked.
+func _make_playtest_item(slot: String, class_id: String, owner_id: int, tier: int, content_level: int) -> ItemState:
+	var item := ItemState.new()
+	item.drop_id = "playtest:%d:%s" % [owner_id, slot]
+	item.slot = slot
+	item.tier = tier
+	item.content_level = content_level
+	item.owner_player_id = owner_id
+	item.pending = false
+	item.location = ItemState.LOC_EQUIPPED
+	item.state = ItemState.STATE_LIVE
+	var loot: LootTables = catalog.loot if catalog != null else null
+	if slot == ItemState.SLOT_WEAPON:
+		var cid := class_id if class_id != "" else DEFAULT_CLASS_ID
+		var w: Variant = loot.weapons.get(cid, {}) if loot != null else {}
+		if w is Dictionary and not w.is_empty():
+			item.base_id = String(w.get("id", cid))
+			item.display_base = String(w.get("name", item.base_id))
+		else:
+			item.base_id = cid
+			item.display_base = cid
+	elif slot == ItemState.SLOT_ARMOR:
+		item.base_id = loot.armor_id if loot != null else "wardweave"
+		item.display_base = loot.armor_name if loot != null and loot.armor_name != "" else item.base_id
+	else:
+		item.base_id = loot.charm_id if loot != null else "ember_charm"
+		item.display_base = loot.charm_name if loot != null and loot.charm_name != "" else item.base_id
+		item.charm_line = "hp"
+		item.charm_pct = 0
+	return item
 
 
 func stop() -> void:
@@ -706,6 +875,7 @@ func stop() -> void:
 	instances.resize(1)
 	_instance_by_portal.clear()
 	_portal_records.clear()
+	_playtest_instance = null
 	# The lobby is closing: saved ability states do not outlive it.
 	_ability_stash.clear()
 	_issued_player_ids.clear()
@@ -1139,11 +1309,40 @@ func _on_packet(c: HostConn, data: PackedByteArray) -> void:
 		if tick - c.last_instance_list_tick >= SimConstants.TICK_HZ / 2:
 			c.last_instance_list_tick = tick
 			c.ws.put_packet(_encode_instance_list(c.player))
+	elif c.player != null and msg.has_change_class():
+		_on_change_class(c, String(msg.get_change_class().get_class_id()))
 	elif c.player != null and (msg.has_open_portal() or msg.has_join_instance() \
 			or msg.has_leave_instance()):
 		# vision §6.1 rule 11: entry only at an entrance portal, no command
 		# to leave an instance, portals are opened in the world.
 		_send_error(c, PB.ErrorCode.COMMAND_NOT_ALLOWED, "command is not allowed")
+
+
+## ChangeClass from a connected peer. At most one consideration per half-
+## second; later messages in that window are ignored (no reply). A class
+## the current zone does not allow is COMMAND_NOT_ALLOWED. A same-class
+## request is a no-op. A change uses the same arrival path as a Hearth
+## class-change arrival, then the host class record follows the sim.
+func _on_change_class(c: HostConn, class_id: String) -> void:
+	if tick - c.last_change_class_tick < SimConstants.TICK_HZ / 2:
+		return
+	c.last_change_class_tick = tick
+	var p: HostPlayer = c.player
+	if p == null or p.is_lingering() or not p.in_sim:
+		_send_error(c, PB.ErrorCode.COMMAND_NOT_ALLOWED, "command is not allowed")
+		return
+	var sim: LocalSim = p.instance.sim
+	if not sim.class_change_allowed(p.sim_id, class_id):
+		_send_error(c, PB.ErrorCode.COMMAND_NOT_ALLOWED, "command is not allowed")
+		return
+	if class_id == p.class_id:
+		return
+	if not sim.apply_class_change_arrival(p.sim_id, class_id):
+		_send_error(c, PB.ErrorCode.COMMAND_NOT_ALLOWED, "command is not allowed")
+		return
+	var body := sim.get_player(p.sim_id)
+	if body != null:
+		p.class_id = body.class_id
 
 
 ## Shared by remote InputFrames and submit_local_input: applied once per seq,
@@ -1255,6 +1454,16 @@ func _add_player(character: Variant = null, identity: String = "", ready_if_new:
 	# vision §7.1: a join with no body in the Wilds to continue (a fresh
 	# join, or a rejoin whose body never reached the sim) lands in the Hearth.
 	# A body still in the Wilds (a cancelled leave) stays where it is.
+	# --playtest-vault seats a fresh join in the pre-opened official vault
+	# instead, with no portal or Sigil.
+	if (playtest_vault and _playtest_instance != null and not saved_usable
+			and (takes_builtin or sim.get_player(p.id) == null)):
+		if takes_builtin:
+			sim.remove_player(1)
+		var seated_vault := _seat_in_playtest_vault(p, character, class_id, identity)
+		if seated_vault == null and takes_builtin:
+			_builtin_taken = false
+		return seated_vault
 	if not join_in_wilds and (takes_builtin or sim.get_player(p.id) == null):
 		if takes_builtin:
 			sim.remove_player(1)  # the built-in placeholder never enters play
@@ -1737,6 +1946,9 @@ func _step_sim() -> Array[PackedFloat64Array]:
 				var steps := p.arrival
 				p.arrival = {}
 				_finish_arrival(p, steps)
+			if p.apply_playtest_preset:
+				p.apply_playtest_preset = false
+				_apply_playtest_preset(p)
 			p.x = sp.x
 			p.y = sp.y
 			p.aim_applied = sp.aim
@@ -2313,6 +2525,31 @@ func expire_instance_for_test(index: int) -> bool:
 ## state saved (it can no longer be hit or die), and its rejoin arrives in
 ## the Hearth as a living arrival, banked once then (§7.1).
 ## Persistent entrances (the practice door) keep their one instance.
+## The playtest vault is opened without a portal record, so the usual
+## entrance collapse loop would miss it.
+func _collapse_playtest_vault_if_expired() -> void:
+	var inst := _playtest_instance
+	if inst == null or not inst.is_dungeon():
+		return
+	if tick - inst.created_tick < INSTANCE_MAX_LIFETIME_TICKS:
+		return
+	collapses += 1
+	for p in players.duplicate():
+		if p.instance != inst:
+			continue
+		if p.is_lingering():
+			_end_linger(p)
+			continue
+		var body: SimPlayerState = inst.sim.get_player(p.sim_id)
+		if body != null:
+			_enter_hearth(p, body.hp <= 0 and inst.grants_persistent)
+	if _occupants(inst, -1) > 0:
+		return
+	instances.erase(inst)
+	_instance_by_portal.erase(inst.portal_key)
+	_playtest_instance = null
+
+
 func _collapse_expired_instances() -> void:
 	for record: PortalRecord in _portal_records.values():
 		var inst := record.instance
@@ -2336,6 +2573,10 @@ func _collapse_expired_instances() -> void:
 		record.instance = null
 		instances.erase(inst)
 		_instance_by_portal.erase(inst.portal_key)
+	# The playtest vault has no entrance record; it still follows the
+	# 30-minute instance lifetime.
+	if _playtest_instance != null:
+		_collapse_playtest_vault_if_expired()
 
 
 ## Instance lifetime follows vision §6.1: keep progress while empty,
@@ -2503,6 +2744,11 @@ func _encode_snapshot_for(bags: Array, inst: HostInstance = null, owner_id: int 
 func _shared_snapshot_body(inst: HostInstance) -> PackedByteArray:
 	var s = PB.Snapshot.new()
 	s.set_tick(tick)
+	var zone := _snapshot_zone_id(inst)
+	if zone != "":
+		s.set_zone_id(zone)
+	if inst.sim.is_town():
+		s.set_is_town(true)
 	for p in players:
 		if p.instance != inst:
 			continue
@@ -2514,19 +2760,24 @@ func _shared_snapshot_body(inst: HostInstance) -> PackedByteArray:
 	return s.to_bytes()
 
 
-## One viewer's own Snapshot fields: their bags and the entrances they may
-## still re-enter. Empty when there are none. Protobuf merges fields that
-## follow the shared body (repeated fields append), so the two concatenate.
+## One viewer's own Snapshot fields: their bags, the entrances they may
+## still re-enter, and their Hearth-gate deadline. Empty when there are
+## none. Protobuf merges fields that follow the shared body (repeated
+## fields append), so the two concatenate.
 func _viewer_snapshot_body(inst: HostInstance, bags: Array, owner_id: int, entrances: Variant = null) -> PackedByteArray:
 	var reenter: Array[int] = []
+	var gate_ready: int = _viewer_gate_ready_tick(inst, owner_id)
 	if owner_id >= 0:
 		for e in (entrances if entrances != null else _entrance_records(inst)):
 			if _may_reenter(e[1], owner_id):
 				reenter.append(e[0])
-	if bags.is_empty() and reenter.is_empty():
+	if bags.is_empty() and reenter.is_empty() and gate_ready == 0:
 		return PackedByteArray()  # the common case: nothing of their own
 	var s = PB.Snapshot.new()
 	var any := false
+	if gate_ready > 0:
+		s.set_gate_ready_tick(gate_ready)
+		any = true
 	for bag in bags:
 		if not inst.sim.ground_drops().has(bag):
 			continue
@@ -2542,6 +2793,33 @@ func _viewer_snapshot_body(inst: HostInstance, bags: Array, owner_id: int, entra
 		s.add_admitted_portal_ids(id)
 		any = true
 	return s.to_bytes() if any else PackedByteArray()
+
+
+## Snapshot zone_id: LocalSim.zone_id() when set (the Hearth is "hearth");
+## otherwise "wilds" for the overworld and the packed dungeon id for a
+## dungeon instance.
+func _snapshot_zone_id(inst: HostInstance) -> String:
+	var zone := inst.sim.zone_id()
+	if zone != "":
+		return zone
+	if inst.is_overworld():
+		return "wilds"
+	if inst.is_dungeon() and inst.dungeon_id != "":
+		return inst.dungeon_id
+	return zone
+
+
+## This viewer's own gate deadline tick, or 0 when they may cross again
+## or are not a player in `inst`.
+func _viewer_gate_ready_tick(inst: HostInstance, owner_id: int) -> int:
+	if owner_id < 0:
+		return 0
+	var viewer := _find_player(owner_id)
+	if viewer == null or viewer.instance != inst:
+		return 0
+	if tick >= viewer.gate_ready_tick:
+		return 0
+	return viewer.gate_ready_tick
 
 
 ## [portal id, record] for each entrance in `inst` the host has a record for.
@@ -2591,12 +2869,13 @@ func _encode_instance_list(viewer: HostPlayer) -> PackedByteArray:
 			info.set_player_count(_occupants(inst, -1))
 		info.set_capacity(record.capacity if record != null else _settings.max_players)
 		info.set_admitted_count(_admitted_count(record) if record != null else _occupants(inst, -1))
+		if inst.is_hearth():
+			info.set_display_name("The Hearth")
 	return msg.to_bytes()
 
 
+## Historical unique admissions, the same on every door type.
 func _admitted_count(record: PortalRecord) -> int:
-	if record.persistent:
-		return _occupants(record.instance, -1) if record.instance != null else 0
 	return record.admitted.size()
 
 
@@ -2708,7 +2987,8 @@ func _encode_shared_snapshots() -> Dictionary:
 
 
 ## Sends each viewer their instance's shared Snapshot; a viewer with own
-## fields (bags, re-enterable entrances) gets them appended to that body.
+## fields (bags, re-enterable entrances, their gate deadline) gets them
+## appended to that body.
 func _send(shared: Dictionary) -> int:
 	var sent: int = 0
 	_tick_viewer_bytes = 0

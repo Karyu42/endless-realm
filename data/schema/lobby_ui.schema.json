@@ -4,8 +4,13 @@
   "title": "Endless Realm lobby UI strings and touch sizes",
   "type": "object",
   "additionalProperties": false,
-  "required": ["touch", "strings", "import_messages", "error_messages"],
+  "required": ["touch", "class_change_pending_ticks", "strings", "import_messages", "error_messages"],
   "properties": {
+    "class_change_pending_ticks": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Ticks after a ChangeClass send during which a COMMAND_NOT_ALLOWED is treated as a class-change refusal. Must exceed the host 0.5s debounce plus a round trip."
+    },
     "touch": {
       "type": "object",
       "additionalProperties": false,
@@ -75,7 +80,9 @@
         "gate_to_hearth",
         "gate_to_wilds",
         "gate_neutral",
-        "class_change_hint"
+        "gate_cooldown",
+        "class_change_hint",
+        "class_change_refused"
       ],
       "properties": {
         "imports_ok": { "type": "string", "minLength": 1 },
@@ -119,7 +126,9 @@
         "gate_to_hearth": { "type": "string", "minLength": 1 },
         "gate_to_wilds": { "type": "string", "minLength": 1 },
         "gate_neutral": { "type": "string", "minLength": 1 },
-        "class_change_hint": { "type": "string", "minLength": 1 }
+        "gate_cooldown": { "type": "string", "minLength": 1 },
+        "class_change_hint": { "type": "string", "minLength": 1 },
+        "class_change_refused": { "type": "string", "minLength": 1 }
       }
     },
     "import_messages": {

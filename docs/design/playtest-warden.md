@@ -7,7 +7,13 @@ This is one session's worth of measuring and tuning for the Tallow Warden. It ad
 ## 1. Session setup
 
 - **Content:** the official Hollowmere Vault at `E = 10`, `M = 1.00` (found portal, so no deposit). Players have on-level gear (`T = T*(10)`) and `Lp ≥ 10`. The practice vault is not used (it is `E = 1`).
-- **Dev-only host flag `--playtest-vault`:** off by default and never in release exports. It opens the official 6-room Hollowmere Vault at `E = 10`, `M100 = 100`, without a portal or Sigil. It gives testers a preset of `Lp = 10` and `T*(10)` gear in every slot. The preset is session-only: no ledger writes, banking, trades or persistence.
+- **Dev-only host flag `--playtest-vault`:** not yet implemented in v0.1 code. Off by default, never in release exports, and it cannot be enabled from a client. It opens the official 6-room Hollowmere Vault at `E = 10`, `M100 = 100`, without a portal or Sigil. Rooms 4–6 (Censer Gallery, Wax Chapel, Warden's Sanctum) arrive with PR #120. Until that PR lands, the packed layout is still 3 rooms (Antechamber, Drip Hall, Wick Kennels), and this flag uses the existing layout. It gives testers a preset of `Lp = 10` and `T*(10)` gear in every slot. The preset is session-only: no ledger writes, banking, trades or persistence.
+- **`--warden-log`:** debug builds only, off by default, writes to host stdout only and is never sent to clients. It cannot be enabled from a client. It includes the full playtest §2 fight fields and identifies players only by slot and class, with no player ids, names, tokens, lobby ids or IPs.
+- **Official packed layout (PR #120):** rooms run west to east, joined by 3-tile corridors. Spawns use themed stands. The Warden and the exit sit at the sanctum centre (109.5, 10.5). Four 2×2 pillars sit off the door lane, at (104, 2), (115, 2), (104, 17) and (115, 17).
+- **v0.1 AI:** only `chase_hover`, `rooted` and `boss` are used. There is no orbit or lunge AI in v0.1.
+  - Cinderwisp: `chase_hover` 4, with `wisp_spiral` every 80 ticks and its first shot at tick 80.
+  - Gloomlantern: `chase_hover` 5, with aggro 10.
+  - Wickhound: `chase_hover` 0, with `wick_burst` on death.
 - **Runs** (a run is one seal-to-end attempt of room 6):
 
 | Group | `n_peak` | Players | Attempts | Required? |
@@ -26,7 +32,7 @@ This is one session's worth of measuring and tuning for the Tallow Warden. It ad
 
 At the time of writing, `origin/main` has no boss-fight telemetry (only host start-up lines such as `HOST_READY`). The lines below are the **minimal set** the checklist needs. Until they exist, run the session with a stopwatch and a screen recording and record the results by hand (the template in section 6 still applies).
 
-**Format:** one line per event on the host's log (stdout), `WARDEN_<EVENT> key=value ...`, tick-stamped, enabled by `--warden-log` (host-only, slot and class only, off by default). Players are identified by **slot** (`s0`, `s1`, ...) and class only, never by character or account id. Nothing is sent to clients.
+**Format:** one line per event on the host's log (stdout), `WARDEN_<EVENT> key=value ...`, tick-stamped. `--warden-log` is debug builds only, off by default, writes to host stdout only and is never sent to clients. It cannot be enabled from a client. It includes the full field set in this section and identifies players only by **slot** (`s0`, `s1`, ...) and class, with no player ids, names, tokens, lobby ids or IPs.
 
 | Line | Fields | Emitted when | Feeds |
 |---|---|---|---|

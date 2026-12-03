@@ -4,32 +4,64 @@
   "title": "Endless Realm dungeon layouts",
   "type": "object",
   "additionalProperties": false,
-  "required": ["id", "name", "base_level", "grants_persistent", "rooms", "corridors"],
+  "required": [
+    "id",
+    "name",
+    "base_level",
+    "grants_persistent",
+    "rooms",
+    "corridors"
+  ],
   "properties": {
-    "id": { "type": "string", "minLength": 1 },
-    "name": { "type": "string", "minLength": 1 },
-    "base_level": { "type": "integer", "minimum": 1 },
-    "grants_persistent": { "type": "boolean" },
+    "id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "base_level": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "grants_persistent": {
+      "type": "boolean"
+    },
     "rooms": {
       "type": "array",
       "minItems": 1,
-      "items": { "$ref": "#/$defs/room" }
+      "items": {
+        "$ref": "#/$defs/room"
+      }
     },
     "corridors": {
       "type": "array",
-      "items": { "$ref": "#/$defs/rect" }
+      "items": {
+        "$ref": "#/$defs/rect"
+      }
     },
-    "practice_yard_portal": { "$ref": "#/$defs/practice_portal" }
+    "practice_yard_portal": {
+      "$ref": "#/$defs/practice_portal"
+    }
   },
   "allOf": [
     {
       "if": {
         "type": "object",
-        "properties": { "id": { "const": "hollowmere_vault" } },
-        "required": ["id"]
+        "properties": {
+          "id": {
+            "const": "hollowmere_vault"
+          }
+        },
+        "required": [
+          "id"
+        ]
       },
       "then": {
-        "required": ["practice_yard_portal"]
+        "required": [
+          "practice_yard_portal"
+        ]
       }
     }
   ],
@@ -38,80 +70,198 @@
       "type": "array",
       "minItems": 2,
       "maxItems": 2,
-      "items": { "type": "number" }
+      "items": {
+        "type": "number"
+      }
     },
     "rect": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["origin", "size"],
+      "required": [
+        "origin",
+        "size"
+      ],
       "properties": {
-        "origin": { "$ref": "#/$defs/vec2" },
-        "size": { "$ref": "#/$defs/vec2" }
+        "origin": {
+          "$ref": "#/$defs/vec2"
+        },
+        "size": {
+          "$ref": "#/$defs/vec2"
+        }
       }
     },
     "spawn": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["enemy_id", "x", "y"],
+      "required": [
+        "enemy_id",
+        "x",
+        "y"
+      ],
       "properties": {
-        "enemy_id": { "type": "string", "minLength": 1 },
-        "x": { "type": "number" },
-        "y": { "type": "number" }
+        "enemy_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "wave": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Encounter wave. 1 (default) spawns on room entry; later waves wait for the prior wave to die or wave_wake_after_ticks."
+        }
       }
     },
     "boss_placeholder": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "name", "x", "y"],
+      "required": [
+        "id",
+        "name",
+        "x",
+        "y"
+      ],
       "properties": {
-        "id": { "type": "string", "minLength": 1 },
-        "name": { "type": "string", "minLength": 1 },
-        "x": { "type": "number" },
-        "y": { "type": "number" }
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        }
       }
     },
     "exit_portal": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["x", "y", "radius"],
+      "required": [
+        "x",
+        "y",
+        "radius"
+      ],
       "properties": {
-        "x": { "type": "number" },
-        "y": { "type": "number" },
-        "radius": { "type": "number", "exclusiveMinimum": 0 }
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "radius": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
       }
     },
     "practice_portal": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["x", "y", "radius", "m100", "practice_base_level", "grants_persistent", "placeholder"],
+      "required": [
+        "x",
+        "y",
+        "radius",
+        "m100",
+        "practice_base_level",
+        "grants_persistent",
+        "placeholder"
+      ],
       "properties": {
-        "x": { "type": "number" },
-        "y": { "type": "number" },
-        "radius": { "type": "number", "exclusiveMinimum": 0 },
-        "persistent": { "type": "boolean" },
-        "reset_when_empty": { "type": "boolean" },
-        "m100": { "type": "integer" },
-        "practice_base_level": { "type": "integer", "minimum": 1 },
-        "grants_persistent": { "type": "boolean" },
-        "placeholder": { "type": "string", "minLength": 1 }
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "radius": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "persistent": {
+          "type": "boolean"
+        },
+        "reset_when_empty": {
+          "type": "boolean"
+        },
+        "m100": {
+          "type": "integer"
+        },
+        "practice_base_level": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "grants_persistent": {
+          "type": "boolean"
+        },
+        "placeholder": {
+          "type": "string",
+          "minLength": 1
+        }
       }
     },
     "room": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "name", "origin", "size"],
+      "required": [
+        "id",
+        "name",
+        "origin",
+        "size"
+      ],
       "properties": {
-        "id": { "type": "string", "minLength": 1 },
-        "name": { "type": "string", "minLength": 1 },
-        "origin": { "$ref": "#/$defs/vec2" },
-        "size": { "$ref": "#/$defs/vec2" },
-        "arrival": { "$ref": "#/$defs/vec2" },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "origin": {
+          "$ref": "#/$defs/vec2"
+        },
+        "size": {
+          "$ref": "#/$defs/vec2"
+        },
+        "arrival": {
+          "$ref": "#/$defs/vec2"
+        },
         "spawns": {
           "type": "array",
-          "items": { "$ref": "#/$defs/spawn" }
+          "items": {
+            "$ref": "#/$defs/spawn"
+          }
         },
-        "boss_placeholder": { "$ref": "#/$defs/boss_placeholder" },
-        "exit_portal": { "$ref": "#/$defs/exit_portal" }
+        "boss_placeholder": {
+          "$ref": "#/$defs/boss_placeholder"
+        },
+        "exit_portal": {
+          "$ref": "#/$defs/exit_portal"
+        },
+        "pillars": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/rect"
+          }
+        },
+        "sealed_relocate": {
+          "$ref": "#/$defs/vec2",
+          "description": "Walkable fallback just outside the sealed arena door, used when the computed doorway stand-off is not walkable."
+        },
+        "wave_wake_after_ticks": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "If a later wave has not yet woken, it wakes this many ticks after room activation even if the prior wave is still alive."
+        }
       }
     }
   }

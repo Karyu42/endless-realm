@@ -119,6 +119,9 @@ var _instance_content_level: int = 0
 var _opener_id: int = 0
 var _opener_lp: int = 0
 var _room_activated: Dictionary = {} # room id -> true
+var _room_activate_tick: Dictionary = {} # room id -> sim tick
+var _room_wave_spawned: Dictionary = {} # room id -> highest wave spawned
+var _room_wave_spawn_tick: Dictionary = {} # room id -> tick the last wave spawned
 var _exit_spawned: bool = false
 var _boss_defeated: bool = false
 ## Boss-arena n_peak (vision §3.5). 0 means the encounter has not started.
@@ -134,6 +137,12 @@ var _boss_damage_by: Dictionary = {} # player_id -> damage dealt during the figh
 var _boss_near_ticks: Dictionary = {} # player_id -> ticks within 12 tiles
 var _boss_ally_heals: Dictionary = {} # player_id -> ally-affecting casts during the fight
 var _hazards: Array[HazardState] = []
+var _beams: Array[BeamState] = []
+var _pending_echoes: Array[PendingEcho] = []
+var _pending_walls: Array[WallState] = []
+var _wall_k: Dictionary = {}
+var _wall_gap_prev: Dictionary = {}
+var _wall_hits: Dictionary = {}
 var _pattern_jobs: Array[PatternJob] = []
 var _lobby_settings: LobbySettings = null
 ## Off-by-default Warden playtest log (playtest-warden.md §2).
@@ -627,7 +636,11 @@ func step() -> void:
 	_refresh_encounter_scaling()
 	_tick_pattern_jobs(sim_tick)
 	_tick_hazards(sim_tick)
-	_warden_tick_pools(sim_tick)
+	_tick_beams(sim_tick)
+	_tick_echoes(sim_tick)
+	_tick_walls(sim_tick)
+	if warden_log_enabled():
+		_warden_tick_pools(sim_tick)
 	_apply_combat(sim_tick)
 	_sample_boss_fight_tick(sim_tick)
 	_tick_ability_clocks()
@@ -635,6 +648,7 @@ func step() -> void:
 	_regen_focus()
 	_expire_ground_drops(sim_tick)
 	_activate_rooms()
+	_tick_room_waves()
 	_refresh_encounter_scaling()
 	for id in _sorted_ids:
 		var p: SimPlayerState = _players[id]
@@ -644,6 +658,9 @@ func step() -> void:
 	_cull_projectiles(sim_tick)
 	_cull_pattern_bullets(sim_tick)
 	_cull_hazards(sim_tick)
+	_cull_beams(sim_tick)
+	_cull_echoes(sim_tick)
+	_cull_walls(sim_tick)
 	_cull_pattern_jobs()
 	_cull_enemies()
 	_maybe_lift_empty_arena(sim_tick)
@@ -668,6 +685,7 @@ func world_view(player_id: int) -> WorldSnapshot:
 	var viewer: SimPlayerState = _players.get(player_id, null) as SimPlayerState
 	if viewer != null:
 		snap.player_id = viewer.id
+		snap.player_class_id = viewer.class_id
 		snap.player_x = viewer.x
 		snap.player_y = viewer.y
 		snap.player_aim = viewer.aim
@@ -715,6 +733,8 @@ func world_view(player_id: int) -> WorldSnapshot:
 	snap.enemies = enemy_snaps
 	snap.portals = _portals.duplicate()
 	snap.hazards = _hazards.duplicate()
+	snap.beams = _beams.duplicate()
+	snap.walls = _pending_walls.duplicate()
 	snap.zone_id = _zone_id
 	snap.is_town = is_town()
 	snap.zone_known = true
@@ -1169,12 +1189,19 @@ func _pattern_shots_vs_players(sim_tick: int) -> void:
 					attacker_level = src.content_level
 					if src.def != null:
 						dmg = src.def.damage_for(b.damage_key)
-				if _warden_log.enabled():
+				if b.wall_emission_id != 0 and _wall_already_hit(b.wall_emission_id, p.id):
+					continue
+				if warden_log_enabled():
 					_warden_log.begin_hit(b.pattern_id, b.damage_key, b.ring_serial)
 				if _hurt_player(p, dmg, DamageSource.ENEMY, b.source_id, attacker_level):
-					b.consumed = true
-				_warden_log.clear_hit()
-				break
+					if b.wall_emission_id != 0:
+						_mark_wall_hit(b.wall_emission_id, p.id)
+					else:
+						b.consumed = true
+				if warden_log_enabled():
+					_warden_log.clear_hit()
+				if b.wall_emission_id == 0:
+					break
 
 
 func _contact_vs_players() -> void:
@@ -1194,11 +1221,12 @@ func _contact_vs_players() -> void:
 				if _ability_of(p.id).invuln_ticks > 0:
 					continue
 				var dmg: int = e.def.contact_damage if e.def != null else 0
-				if _warden_log.enabled():
+				if warden_log_enabled():
 					_warden_log.begin_hit("contact", "contact")
 				if _hurt_player(p, dmg, DamageSource.ENEMY, e.id, e.content_level):
 					e.contact_cooldown = _config.contact_cooldown_ticks
-				_warden_log.clear_hit()
+				if warden_log_enabled():
+					_warden_log.clear_hit()
 				break
 
 
@@ -1603,6 +1631,19 @@ func warden_log_enabled() -> bool:
 	return _warden_log.enabled()
 
 
+## Log bookkeeping only; for tests. Combat fields are not included.
+func warden_log_bookkeeping() -> Dictionary:
+	var d: Dictionary = _warden_log.bookkeeping_snapshot()
+	var flags: Array = []
+	for h in _hazards:
+		flags.append({
+			"log_active_emitted": h.log_active_emitted,
+			"log_expired_emitted": h.log_expired_emitted,
+		})
+	d["hazard_log_flags"] = flags
+	return d
+
+
 ## Test hook: override the soft-enrage delay (ticks after seal). Pass
 ## a negative value to use the encounter data again.
 func set_test_warden_enrage_after(ticks: int) -> void:
@@ -1812,6 +1853,9 @@ func configure_dungeon(
 	_opener_id = opener_id
 	_opener_lp = opener_lp
 	_room_activated.clear()
+	_room_activate_tick.clear()
+	_room_wave_spawned.clear()
+	_room_wave_spawn_tick.clear()
 	_exit_spawned = false
 	_boss_defeated = false
 	_boss_n_peak = 0
@@ -1824,6 +1868,9 @@ func configure_dungeon(
 	_projectiles.clear()
 	_pattern_bullets.clear()
 	_hazards.clear()
+	_beams.clear()
+	_pending_echoes.clear()
+	_clear_wall_state()
 	_pattern_jobs.clear()
 	_ground_drops.clear()
 	_granted_drop_ids.clear()
@@ -1917,13 +1964,19 @@ func grant_xp_tenths(amount: int) -> int:
 
 func _grant_xp_tenths_to(p: SimPlayerState, amount: int) -> int:
 	## Apply a raw tenths grant and resolve any number of level-ups. Returns levels gained.
+	## Level-ups stop at E_MAX (gear-tiers.md P3).
 	if amount <= 0:
 		return 0
+	if p.level >= Int64Math.e_max():
+		return 0
 	var old_max: int = _current_max_hp(p)
-	p.xp_tenths += amount
+	p.xp_tenths = Int64Math.add_sat(p.xp_tenths, amount)
 	var gained: int = 0
 	var guard: int = 0
 	while guard < 100000:
+		if p.level >= Int64Math.e_max():
+			p.xp_tenths = 0
+			break
 		var need: int = _scaling.xp_to_next_tenths(p.level)
 		if p.xp_tenths < need:
 			break
@@ -1967,10 +2020,10 @@ func _gear_hp(p: SimPlayerState) -> int:
 	var hp: int = 0
 	var armor: ItemState = p.inventory.equipped_armor
 	if armor != null:
-		hp += SimScaling.round_half_up(_loot.armor_hp_coef * _scaling.g(armor.tier))
+		hp += _scaling.scaled_stat(int(_loot.armor_hp_coef), armor.tier)
 	var charm: ItemState = p.inventory.equipped_charm
 	if charm != null and charm.charm_line == "hp":
-		hp += SimScaling.round_half_up(_loot.charm_hp_coef() * _scaling.g(charm.tier))
+		hp += _scaling.scaled_stat(int(_loot.charm_hp_coef()), charm.tier)
 	return hp
 
 
@@ -2048,9 +2101,13 @@ func _grant_kill_rewards(e: EnemyState, sim_tick: int) -> void:
 		var le: int = _player_le(p)
 		var xp: int = _scaling.credited_kill_tenths(e.content_level, le, rank)
 		_grant_xp_tenths_to(p, xp)
-		p.pending_glint += _loot.glint_for_kill(e.content_level, rank, _scaling)
+		p.pending_glint = Int64Math.add_sat(
+			p.pending_glint, _loot.glint_for_kill(e.content_level, rank, _scaling)
+		)
 		if rank == "boss":
-			p.pending_riftstone += _scaling.riftstone_yield(_instance_m100)
+			p.pending_riftstone = Int64Math.add_sat(
+				p.pending_riftstone, _scaling.riftstone_yield(_instance_m100)
+			)
 		var rolls: int = _loot.roll_count(rank, _instance_m100)
 		var looter_class: String = p.class_id if p.class_id != "" else "thornguard"
 		for i in range(rolls):
@@ -2326,6 +2383,7 @@ func _blink_destination(sx: float, sy: float, dx: float, dy: float, dist: float)
 		t_end = _clip_segment_t(sy, ey, _bound_min_y + r, _bound_max_y - r, t_end)
 	t_end = _clip_blocked_tiles_t(sx, sy, ex, ey, t_end)
 	t_end = _clip_arena_seal_t(sx, sy, ex, ey, t_end)
+	t_end = _clip_sanctum_door_t(sx, sy, ex, ey, t_end)
 	return PackedFloat64Array([sx + (ex - sx) * t_end, sy + (ey - sy) * t_end])
 
 
@@ -2578,6 +2636,11 @@ func _sealed_arena_outside_door_xy() -> PackedFloat64Array:
 			sx += -standoff if sx <= acx else standoff
 			sy += -standoff if sy <= acy else standoff
 			guard += 1
+		if not _dungeon.is_walkable(sx, sy):
+			var fallback: Vector2 = _dungeon.sealed_relocate_of(room)
+			if fallback != Vector2.INF and _dungeon.is_walkable(fallback.x, fallback.y):
+				sx = fallback.x
+				sy = fallback.y
 	return PackedFloat64Array([sx, sy])
 
 
@@ -2741,19 +2804,149 @@ func _activate_rooms() -> void:
 		if not entered:
 			continue
 		_room_activated[rid] = true
-		var spawns: Variant = room.get("spawns", [])
-		if not (spawns is Array):
+		_room_activate_tick[rid] = _tick
+		_spawn_room_wave(room, 1)
+
+
+func _spawn_room_wave(room: Dictionary, wave: int) -> void:
+	var rid: String = String(room.get("id", ""))
+	var spawns: Variant = room.get("spawns", [])
+	if not (spawns is Array):
+		return
+	var spawned_any: bool = false
+	for spawn in spawns:
+		if not (spawn is Dictionary):
 			continue
-		for spawn in spawns:
-			if not (spawn is Dictionary):
+		var w: int = int(spawn.get("wave", 1))
+		if w != wave:
+			continue
+		var eid: String = String(spawn.get("enemy_id", ""))
+		if eid == "":
+			continue
+		var sid: int = spawn_enemy(eid, float(spawn["x"]), float(spawn["y"]), _instance_content_level)
+		if sid == 0:
+			continue
+		for e in _enemies:
+			if e.id != sid:
 				continue
-			var eid: String = String(spawn.get("enemy_id", ""))
-			if eid == "":
-				continue
-			var sid: int = spawn_enemy(eid, float(spawn["x"]), float(spawn["y"]), _instance_content_level)
-			var spawned: EnemyState = _enemy_by_id(sid)
-			if spawned != null:
-				spawned.room_id = rid
+			e.room_id = rid
+			e.spawn_wave = wave
+			spawned_any = true
+			break
+	if spawned_any or wave == 1:
+		_room_wave_spawned[rid] = maxi(int(_room_wave_spawned.get(rid, 0)), wave)
+		_room_wave_spawn_tick[rid] = _tick
+
+
+func _room_has_wave(room: Dictionary, wave: int) -> bool:
+	var spawns: Variant = room.get("spawns", [])
+	if not (spawns is Array):
+		return false
+	for spawn in spawns:
+		if spawn is Dictionary and int(spawn.get("wave", 1)) == wave:
+			return true
+	return false
+
+
+func _wave_living(room_id: String, wave: int) -> int:
+	var n: int = 0
+	for e in _enemies:
+		if e.alive and e.room_id == room_id and e.spawn_wave == wave:
+			n += 1
+	return n
+
+
+func _tick_room_waves() -> void:
+	if _dungeon == null:
+		return
+	for room in _dungeon.rooms:
+		var rid: String = String(room.get("id", ""))
+		if rid == "" or not _room_activated.has(rid):
+			continue
+		var spawned: int = int(_room_wave_spawned.get(rid, 0))
+		var nxt: int = spawned + 1
+		if not _room_has_wave(room, nxt):
+			continue
+		# Never wake a later wave on the same tick the previous one spawned.
+		if int(_room_wave_spawn_tick.get(rid, -1)) == _tick:
+			continue
+		var wake_after: int = int(room.get("wave_wake_after_ticks", 0))
+		var due: bool = _wave_living(rid, spawned) == 0
+		if not due and wake_after > 0:
+			var started: int = int(_room_activate_tick.get(rid, _tick))
+			if _tick - started >= wake_after:
+				due = true
+		if due:
+			_spawn_room_wave(room, nxt)
+
+
+const _SANCTUM_PREP_ROOMS: PackedStringArray = [
+	"drip_hall", "wick_kennels", "censer_gallery", "wax_chapel",
+]
+
+
+func _sanctum_room() -> Dictionary:
+	if _dungeon == null:
+		return {}
+	for room in _dungeon.rooms:
+		if String(room.get("id", "")) == "warden_sanctum":
+			return room
+	return {}
+
+
+func _sanctum_door_open() -> bool:
+	if _dungeon == null or _sanctum_room().is_empty():
+		return true
+	for rid in _SANCTUM_PREP_ROOMS:
+		var room: Dictionary = {}
+		for item in _dungeon.rooms:
+			if String(item.get("id", "")) == rid:
+				room = item
+				break
+		if room.is_empty():
+			return true
+		if not _room_activated.has(rid):
+			return false
+		if _room_has_wave(room, int(_room_wave_spawned.get(rid, 0)) + 1):
+			return false
+		for e in _enemies:
+			if e.alive and e.room_id == rid and not e.is_boss():
+				return false
+	return true
+
+
+func _clip_sanctum_door_t(sx: float, sy: float, ex: float, ey: float, t_end: float) -> float:
+	# content-v0.1 §3.1: room 6's door opens once rooms 2–5 are all cleared.
+	# Placement and teleports are not clipped; only walked / blinked motion is.
+	if t_end <= 0.0 or _sanctum_door_open():
+		return t_end
+	var room: Dictionary = _sanctum_room()
+	if room.is_empty() or _dungeon == null:
+		return t_end
+	var start_in: bool = _dungeon.room_contains(room, sx, sy)
+	if start_in:
+		return t_end
+	var dest_in: bool = _dungeon.room_contains(room, sx + (ex - sx) * t_end, sy + (ey - sy) * t_end)
+	if not dest_in:
+		return t_end
+	var lo: float = 0.0
+	var hi: float = t_end
+	for _i in range(24):
+		var mid: float = (lo + hi) * 0.5
+		if _dungeon.room_contains(room, sx + (ex - sx) * mid, sy + (ey - sy) * mid):
+			hi = mid
+		else:
+			lo = mid
+	return maxf(0.0, lo)
+
+
+func _fire_on_death_pattern(e: EnemyState, sim_tick: int) -> void:
+	if e == null or e.def == null or e.def.on_death_pattern_id == "" or _catalog == null:
+		return
+	var def: PatternDef = _catalog.pattern(e.def.on_death_pattern_id)
+	if def == null:
+		return
+	_fire_pattern(e, def, sim_tick, e.aim, 0)
 
 
 func _maybe_spawn_exit() -> void:
@@ -2815,20 +3008,8 @@ func _build_dungeon_walls(def: DungeonDef) -> void:
 	var max_ty: int = int(ceil(r.position.y + r.size.y))
 	for ty in range(min_ty, max_ty):
 		for tx in range(min_tx, max_tx):
-			var cx: float = float(tx) + 0.5
-			var cy: float = float(ty) + 0.5
-			if not _dungeon_walkable(def, cx, cy):
+			if not def.tile_extent_is_walkable(tx, ty):
 				_blocking_tiles[Vector2i(tx, ty)] = true
-
-
-func _dungeon_walkable(def: DungeonDef, x: float, y: float) -> bool:
-	for room in def.rooms:
-		if def.room_contains(room, x, y):
-			return true
-	for corridor in def.corridors:
-		if def.room_contains(corridor, x, y):
-			return true
-	return false
 
 
 func _rebuild_ids() -> void:
@@ -3051,9 +3232,16 @@ func _reset_abandoned_boss_fight(sim_tick: int) -> void:
 	_boss_untouched_until = sim_tick + BOSS_RESET_UNTOUCHED_TICKS
 	_pattern_bullets.clear()
 	_hazards.clear()
+	_beams.clear()
+	_pending_echoes.clear()
+	_clear_wall_state()
 	for e in _enemies:
 		if e.is_boss():
 			_cancel_jobs_from(e.id)
+
+			_cancel_beams_from(e.id)
+			_cancel_echoes_from(e.id)
+			_cancel_walls_from(e.id)
 			e.seal_tick = -1
 			e.damaged_by.clear()
 			e.rewards_granted = false
@@ -3071,6 +3259,9 @@ func _reset_abandoned_boss_fight(sim_tick: int) -> void:
 			e.flash_ticks = 0
 			_cancel_jobs_from(e.id)
 
+			_cancel_beams_from(e.id)
+			_cancel_echoes_from(e.id)
+			_cancel_walls_from(e.id)
 
 func _tick_boss_untouched(sim_tick: int) -> void:
 	if _boss_untouched_until < 0:
@@ -3253,7 +3444,8 @@ func _hurt_enemy(e: EnemyState, amount: int, attacker_id: int, sim_tick: int) ->
 		if e.is_boss() and dealt > 0:
 			var acc: int = int(_boss_damage_by.get(attacker_id, 0))
 			_boss_damage_by[attacker_id] = acc + dealt
-			_warden_log.add_boss_dmg(attacker_id, dealt)
+			if warden_log_enabled():
+				_warden_log.add_boss_dmg(attacker_id, dealt)
 	e.flash_ticks = _config.player_flash_ticks
 	if dealt > 0:
 		_record_hit(HitEvent.KIND_DEALT, e.id, e.x, e.y, dealt)
@@ -3273,10 +3465,12 @@ func _kill_enemy(e: EnemyState, sim_tick: int) -> void:
 	e.invulnerable = false
 	if e.flash_ticks <= 0:
 		e.flash_ticks = _config.player_flash_ticks
+	_fire_on_death_pattern(e, sim_tick)
 	if e.is_boss() and not _boss_defeated:
 		_on_boss_defeated(e, sim_tick)
 	elif e.summoned:
-		_warden_log.emit_add(sim_tick, "death", e.summon_index, e.max_hp())
+		if warden_log_enabled():
+			_warden_log.emit_add(sim_tick, "death", e.summon_index, e.max_hp())
 	_grant_kill_rewards(e, sim_tick)
 	if e.is_boss():
 		_reset_boss_fight_trackers()
@@ -3289,7 +3483,14 @@ func _on_boss_defeated(e: EnemyState, sim_tick: int) -> void:
 	_boss_untouched_until = -1
 	_pattern_bullets.clear()
 	_hazards.clear()
+	_beams.clear()
+	_pending_echoes.clear()
+	_clear_wall_state()
 	_cancel_jobs_from(e.id)
+
+	_cancel_beams_from(e.id)
+	_cancel_echoes_from(e.id)
+	_cancel_walls_from(e.id)
 	# Living Waxen Acolytes die on the same tick, with no loot or XP, and
 	# play the normal death flash (content-v0.1, Design).
 	for other in _enemies:
@@ -3318,6 +3519,10 @@ func _maybe_boss_transition(e: EnemyState) -> void:
 
 func _enter_boss_phase(e: EnemyState, index: int) -> void:
 	_cancel_jobs_from(e.id)
+
+	_cancel_beams_from(e.id)
+	_cancel_echoes_from(e.id)
+	_cancel_walls_from(e.id)
 	e.phase_index = index
 	e.phase_age = 0
 	e.loop_once_fired.clear()
@@ -3380,7 +3585,8 @@ func _summon_at_corners(boss: EnemyState, enemy_id: String, count: int, loot: bo
 		add.room_id = boss.room_id
 		_apply_n_peak(add, maxi(_boss_n_peak, 1))
 		add.hp = add.scaled_max_hp
-		_warden_log.emit_add(_tick, "spawn", i, add.max_hp())
+		if warden_log_enabled():
+			_warden_log.emit_add(_tick, "spawn", i, add.max_hp())
 
 
 func _step_boss(e: EnemyState, sim_tick: int) -> void:
@@ -3522,7 +3728,7 @@ func _boss_aim(e: EnemyState, def: PatternDef, sim_tick: int) -> float:
 	var tid: int = _pick_boss_aim_target(e, sim_tick)
 	if tid == 0:
 		return e.aim
-	if def != null:
+	if def != null and warden_log_enabled():
 		_warden_log.emit_target(sim_tick, def.id, tid, _class_id_of(tid), _count_living_in_arena())
 	var p: SimPlayerState = _players.get(tid, null) as SimPlayerState
 	if p == null:
@@ -3598,6 +3804,15 @@ func _fire_pattern(e: EnemyState, def: PatternDef, sim_tick: int, aim: float, vo
 	if def.type == "hazard":
 		_spawn_hazards(e, def, sim_tick)
 		return
+	if def.type == "beam":
+		_spawn_beam(e, def, sim_tick, aim)
+		return
+	if def.type == "echo":
+		_fire_echo(e, def, sim_tick, aim, volley)
+		return
+	if def.type == "wall":
+		_spawn_wall(e, def, sim_tick, volley)
+		return
 	if def.type == "burst":
 		_start_burst_job(e, def, sim_tick, aim)
 		return
@@ -3611,7 +3826,7 @@ func _emit_pattern_now(e: EnemyState, def: PatternDef, sim_tick: int, aim: float
 	var seed: int = _mix_seed(_world_seed, e.id, sim_tick + volley)
 	var bullets := def.emit(seed, e.x, e.y, aim, volley)
 	var ring_serial: int = -1
-	if def.id == "warden_gapring":
+	if def.id == "warden_gapring" and warden_log_enabled():
 		ring_serial = _warden_log.next_gap_ring(sim_tick, def.ring_gap_start(seed))
 	for b in bullets:
 		b.id = _alloc_id()
@@ -3750,8 +3965,9 @@ func _spawn_hazards(e: EnemyState, def: PatternDef, sim_tick: int) -> void:
 		h.spawn_tick = sim_tick
 		h.target_id = pid
 		_hazards.append(h)
-		_warden_log.emit_target(sim_tick, def.id, pid, _class_id_of(pid), ids.size())
-		_warden_log.emit_pool(sim_tick, pid, _class_id_of(pid), "placed")
+		if warden_log_enabled():
+			_warden_log.emit_target(sim_tick, def.id, pid, _class_id_of(pid), ids.size())
+			_warden_log.emit_pool(sim_tick, pid, _class_id_of(pid), "placed")
 
 
 func _tick_hazards(sim_tick: int) -> void:
@@ -3769,12 +3985,13 @@ func _tick_hazards(sim_tick: int) -> void:
 			if p.hp <= 0:
 				continue
 			if h.contains(p.x, p.y):
-				if _warden_log.enabled():
+				if warden_log_enabled():
 					_warden_log.begin_hit("warden_pools", h.damage_key)
 				if _hurt_player(p, amount, DamageSource.ENEMY, h.source_id, attacker_level):
 					if h.target_id == p.id and h.first_hit_tick < 0:
 						h.first_hit_tick = sim_tick
-				_warden_log.clear_hit()
+				if warden_log_enabled():
+					_warden_log.clear_hit()
 
 
 func _cull_hazards(sim_tick: int) -> void:
@@ -3784,6 +4001,318 @@ func _cull_hazards(sim_tick: int) -> void:
 			_hazards[write] = h
 			write += 1
 	_hazards.resize(write)
+
+
+func _spawn_beam(e: EnemyState, def: PatternDef, sim_tick: int, aim: float) -> void:
+	if e == null or def == null:
+		return
+	var beam := BeamState.new()
+	beam.id = _alloc_id()
+	beam.source_id = e.id
+	beam.def = def
+	beam.spawn_tick = sim_tick
+	if def.aim == "fixed":
+		beam.theta0 = deg_to_rad(def.start_angle_deg)
+	else:
+		beam.theta0 = aim
+	beam.live = true
+	_beams.append(beam)
+
+
+func _tick_beams(sim_tick: int) -> void:
+	for beam in _beams:
+		if not beam.live:
+			continue
+		var src: EnemyState = _enemy_by_id(beam.source_id)
+		if src == null or not src.alive:
+			beam.live = false
+			continue
+		if not beam.is_active(sim_tick):
+			continue
+		var k: int = beam.active_k(sim_tick)
+		var amount: int = 0
+		var attacker_level: int = 1
+		if src.def != null:
+			amount = src.def.damage_for(beam.def.damage_key)
+			attacker_level = src.content_level
+		var n: int = beam.def.beam_count if beam.def.beam_count > 0 else 1
+		var ticks: int = beam.def.sweep_ticks
+		for i in range(n):
+			var ang: float = BeamState.angle_rad(
+				beam.theta0, i, n, beam.def.sweep_deg, ticks, k, beam.def.alternate_dir
+			)
+			for id in _sorted_ids:
+				var p: SimPlayerState = _players[id]
+				if p.hp <= 0:
+					continue
+				if not BeamState.hits_target(
+					src.x, src.y, ang, beam.def.length_tiles, beam.def.beam_width, p.x, p.y
+				):
+					continue
+				if not beam.can_hit(i, id, sim_tick):
+					continue
+				beam.mark_hit(i, id, sim_tick)
+				_hurt_player(p, amount, DamageSource.ENEMY, src.id, attacker_level)
+
+
+func _cancel_beams_from(source_id: int) -> void:
+	for beam in _beams:
+		if beam.source_id == source_id:
+			beam.live = false
+
+
+func _cull_beams(sim_tick: int) -> void:
+	var write: int = 0
+	for beam in _beams:
+		if beam.live and not beam.expired(sim_tick):
+			_beams[write] = beam
+			write += 1
+	_beams.resize(write)
+
+
+func live_beams() -> Array[BeamState]:
+	return _beams
+
+
+func live_pending_echoes() -> Array[PendingEcho]:
+	return _pending_echoes
+
+
+func live_pending_walls() -> Array[WallState]:
+	return _pending_walls
+
+
+func _arena_origin(e: EnemyState) -> Vector2:
+	var room: Dictionary = _room_containing(e.x, e.y) if e != null else {}
+	if room.is_empty() and e != null:
+		# 27-tile arena centered on the enemy's home when no room is packed.
+		return Vector2(e.home_x - 13.5, e.home_y - 13.5)
+	var origin: Variant = room.get("origin", [0.0, 0.0])
+	if origin is Array and (origin as Array).size() >= 2:
+		return Vector2(float(origin[0]), float(origin[1]))
+	return Vector2.ZERO
+
+
+func _clear_wall_state() -> void:
+	_pending_walls.clear()
+	_wall_k.clear()
+	_wall_gap_prev.clear()
+	_wall_hits.clear()
+
+
+func _next_wall_k(source_id: int) -> int:
+	var k: int = int(_wall_k.get(source_id, 0))
+	_wall_k[source_id] = k + 1
+	return k
+
+
+func _spawn_wall(e: EnemyState, def: PatternDef, sim_tick: int, volley: int) -> void:
+	if e == null or def == null or def.from_cycle.is_empty():
+		return
+	var k: int = _next_wall_k(e.id)
+	var side: String = WallState.side_for_k(def.from_cycle, k)
+	if side == "":
+		return
+	var seed: int = _mix_seed(_world_seed, e.id, sim_tick + volley)
+	var rng := PCG32.new(seed, 1)
+	var r: int = WallState.roll_r(rng, def.gap_min, def.gap_max, def.gap_step)
+	var rolled: float = WallState.gap_from_r(def.gap_min, def.gap_step, r)
+	var side_key: int = k % 2
+	var prevs: Dictionary = _wall_gap_prev.get(e.id, {})
+	var has_prev: bool = prevs.has(side_key)
+	var prev_c: float = float(prevs.get(side_key, 0.0))
+	var gap_c: float = WallState.apply_shift(rolled, prev_c, def.gap_shift_max, has_prev)
+	prevs[side_key] = gap_c
+	_wall_gap_prev[e.id] = prevs
+	var wall := WallState.new()
+	wall.source_id = e.id
+	wall.def = def
+	wall.spawn_tick = sim_tick
+	wall.emit_tick = sim_tick + def.telegraph_ticks
+	wall.k = k
+	wall.side = side
+	wall.gap_c = gap_c
+	wall.emission_id = _alloc_id()
+	var origin: Vector2 = _arena_origin(e)
+	wall.origin_x = origin.x
+	wall.origin_y = origin.y
+	wall.live = true
+	_pending_walls.append(wall)
+
+
+func _tick_walls(sim_tick: int) -> void:
+	for wall in _pending_walls:
+		if not wall.live:
+			continue
+		var src: EnemyState = _enemy_by_id(wall.source_id)
+		if src == null or not src.alive:
+			wall.live = false
+			continue
+		if sim_tick < wall.emit_tick:
+			continue
+		_emit_pending_wall(wall, sim_tick)
+		wall.live = false
+
+
+func _emit_pending_wall(wall: WallState, sim_tick: int) -> void:
+	if wall.def == null:
+		return
+	var positions := WallState.row_positions(WallState.ROW_START, wall.def.spacing, WallState.ROW_COUNT)
+	var angle: float = PI * 0.5 if wall.side == "north" else 0.0
+	var lifetime: int = PatternDef.lifetime_ticks(wall.def.range_tiles, wall.def.speed)
+	var radius: float = PatternDef.size_radius(wall.def.size)
+	for i in range(positions.size()):
+		var along: float = positions[i]
+		if WallState.in_gap(along, wall.gap_c, wall.def.gap_width):
+			continue
+		var b := PatternBullet.new()
+		b.id = _alloc_id()
+		b.index = i
+		b.spawn_tick = sim_tick
+		b.angle_rad = angle
+		if wall.side == "north":
+			b.origin_x = wall.origin_x + along
+			b.origin_y = wall.origin_y + WallState.ROW_START
+		else:
+			b.origin_x = wall.origin_x + WallState.ROW_START
+			b.origin_y = wall.origin_y + along
+		b.speed = wall.def.speed
+		b.range_tiles = wall.def.range_tiles
+		b.lifetime_ticks = lifetime
+		b.radius_tiles = radius
+		b.damage_key = wall.def.damage_key
+		b.pattern_id = wall.def.id
+		b.source_id = wall.source_id
+		b.wall_emission_id = wall.emission_id if wall.def.one_hit_per_target else 0
+		_pattern_bullets.append(b)
+
+
+func _cancel_walls_from(source_id: int) -> void:
+	for wall in _pending_walls:
+		if wall.source_id == source_id:
+			wall.live = false
+	_wall_k.erase(source_id)
+	_wall_gap_prev.erase(source_id)
+
+
+func _cull_walls(_sim_tick: int) -> void:
+	var write: int = 0
+	for wall in _pending_walls:
+		if wall.live:
+			_pending_walls[write] = wall
+			write += 1
+	_pending_walls.resize(write)
+
+
+func _wall_already_hit(emission_id: int, player_id: int) -> bool:
+	if emission_id == 0 or not _wall_hits.has(emission_id):
+		return false
+	return bool((_wall_hits[emission_id] as Dictionary).get(player_id, false))
+
+
+func _mark_wall_hit(emission_id: int, player_id: int) -> void:
+	if emission_id == 0:
+		return
+	if not _wall_hits.has(emission_id):
+		_wall_hits[emission_id] = {}
+	(_wall_hits[emission_id] as Dictionary)[player_id] = true
+
+
+
+func _fire_echo(e: EnemyState, def: PatternDef, sim_tick: int, aim: float, volley: int) -> void:
+	if e == null or def == null or def.child == null:
+		return
+	var seed: int = _mix_seed(_world_seed, e.id, sim_tick + volley)
+	var bullets: Array[PatternBullet] = def.emit(seed, e.x, e.y, aim, volley)
+	var angles: Array[float] = []
+	for b in bullets:
+		b.id = _alloc_id()
+		b.spawn_tick = sim_tick
+		b.source_id = e.id
+		if b.pattern_id == "":
+			b.pattern_id = def.id
+		_pattern_bullets.append(b)
+		angles.append(b.angle_rad)
+	var pending := PendingEcho.new()
+	pending.source_id = e.id
+	pending.def = def
+	pending.fire_tick = sim_tick + def.delay_ticks
+	pending.mode = def.echo_mode
+	pending.center = _arena_center(e)
+	pending.spawn_x = e.x
+	pending.spawn_y = e.y
+	pending.angles = angles
+	if bullets.size() > 0:
+		pending.speed = bullets[0].speed
+		pending.range_tiles = bullets[0].range_tiles
+		pending.size = def.child.size
+		pending.damage_key = bullets[0].damage_key
+	else:
+		pending.speed = def.child.speed
+		pending.range_tiles = def.child.range_tiles
+		pending.size = def.child.size
+		pending.damage_key = def.child.damage_key
+	pending.pattern_id = def.id
+	pending.live = true
+	_pending_echoes.append(pending)
+
+
+func _tick_echoes(sim_tick: int) -> void:
+	for pending in _pending_echoes:
+		if not pending.live:
+			continue
+		var src: EnemyState = _enemy_by_id(pending.source_id)
+		if src == null or not src.alive:
+			pending.live = false
+			continue
+		if sim_tick < pending.fire_tick:
+			continue
+		_emit_pending_echo(pending, sim_tick)
+		pending.live = false
+
+
+func _emit_pending_echo(pending: PendingEcho, sim_tick: int) -> void:
+	var origins: Array[Vector2] = []
+	var rotate: bool = false
+	if pending.mode == "points":
+		for pt in pending.def.echo_points:
+			origins.append(pending.center + pt)
+	else:
+		origins.append(pending.mirror_origin())
+		rotate = true
+	for origin in origins:
+		for i in range(pending.angles.size()):
+			var b := PatternBullet.new()
+			b.id = _alloc_id()
+			b.index = i
+			b.spawn_tick = sim_tick
+			b.angle_rad = pending.angles[i] + PI if rotate else pending.angles[i]
+			b.origin_x = origin.x
+			b.origin_y = origin.y
+			b.speed = pending.speed
+			b.range_tiles = pending.range_tiles
+			b.lifetime_ticks = PatternDef.lifetime_ticks(pending.range_tiles, pending.speed)
+			b.radius_tiles = PatternDef.size_radius(pending.size)
+			b.damage_key = pending.damage_key
+			b.pattern_id = pending.pattern_id
+			b.source_id = pending.source_id
+			_pattern_bullets.append(b)
+
+
+func _cancel_echoes_from(source_id: int) -> void:
+	for pending in _pending_echoes:
+		if pending.source_id == source_id:
+			pending.live = false
+
+
+func _cull_echoes(_sim_tick: int) -> void:
+	var write: int = 0
+	for pending in _pending_echoes:
+		if pending.live:
+			_pending_echoes[write] = pending
+			write += 1
+	_pending_echoes.resize(write)
+
 
 
 func _warden_tick_pools(sim_tick: int) -> void:
@@ -3881,6 +4410,8 @@ func _warden_on_fight_tick(sim_tick: int) -> void:
 
 
 func _warden_end_fight(outcome: String, sim_tick: int) -> void:
+	if not warden_log_enabled():
+		return
 	_warden_log.end_fight(sim_tick, outcome, _warden_phase_id())
 
 

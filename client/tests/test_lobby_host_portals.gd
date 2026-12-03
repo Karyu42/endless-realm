@@ -785,17 +785,57 @@ func test_persistent_capacity_counts_occupants_and_keeps_reentry_ids() -> void:
 
 # --- persistent entrance: state, lifetime, data source ----------------------
 
+
+func _vault_def() -> DungeonDef:
+	return _host.catalog.dungeon("hollowmere_vault")
+
+
+func _vault_room(id: String) -> Dictionary:
+	for room in _vault_def().rooms:
+		if String(room.get("id", "")) == id:
+			return room
+	return {}
+
+
+func _vault_room_center(id: String) -> Vector2:
+	var room: Dictionary = _vault_room(id)
+	var origin: Array = room.get("origin", [0.0, 0.0])
+	var size: Array = room.get("size", [0.0, 0.0])
+	return Vector2(float(origin[0]) + float(size[0]) * 0.5, float(origin[1]) + float(size[1]) * 0.5)
+
+
+func _sanctum_stand() -> Vector2:
+	# Inside the sanctum, clear of the Warden at room center and the pillars.
+	var c := _vault_room_center("warden_sanctum")
+	return Vector2(c.x - 6.0, 6.0)
+
+
+func _sanctum_inside() -> Vector2:
+	return _vault_room_center("warden_sanctum")
+
+
+func _sealed_stand() -> Vector2:
+	var room: Dictionary = _vault_room("warden_sanctum")
+	return Vector2(float(room["origin"][0]) - 0.5, 6.0)
+
+
 ## Walks `id` through every vault room (activating their spawns), then
-## defeats everything and lets the sim cull it.
+## defeats everything and lets the sim cull it. Kennels wave 2 is drained
+## by the repeated defeat passes.
 func _clear_vault(id: int) -> int:
 	var p := _host._find_player(id)
 	var dsim: LocalSim = p.instance.sim
-	for at in [Vector2(23.0, 6.0), Vector2(40.0, 6.0)]:
+	for rid in ["drip_hall", "wick_kennels", "censer_gallery", "wax_chapel", "warden_sanctum"]:
+		var at: Vector2 = _sanctum_stand() if rid == "warden_sanctum" else _vault_room_center(rid)
 		dsim.place_player(p.sim_id, at.x, at.y)
+		var sp: SimPlayerState = dsim.get_player(p.sim_id)
+		if sp != null:
+			sp.hp = maxi(sp.hp, 9999)
 		_host.run_tick()
 	var spawned := dsim.enemy_count()
-	dsim.defeat_all_enemies()
-	_ticks(3)
+	for _w in range(3):
+		dsim.defeat_all_enemies()
+		_ticks(3)
 	return spawned
 
 
@@ -1186,7 +1226,7 @@ func test_practice_reset_rebuilds_trash_boss_and_exit() -> void:
 	var inst := _instance_of(a)
 	assert_false(inst.sim.boss_defeated())
 	var p := _host._find_player(a)
-	inst.sim.place_player(p.sim_id, 40.0, 6.0)
+	inst.sim.place_player(p.sim_id, _sanctum_stand().x, _sanctum_stand().y)
 	_ticks(2)
 	assert_eq(_bosses_alive(inst.sim), 1, "Warden is up")
 	assert_gt(_clear_vault(a), 0)
@@ -1204,7 +1244,7 @@ func test_practice_reset_rebuilds_trash_boss_and_exit() -> void:
 	assert_eq(_exit_portals(inst.sim), 0, "exit closed again")
 	assert_false(rec.cleared, "cleared flag reset")
 	p = _host._find_player(a)
-	inst.sim.place_player(p.sim_id, 40.0, 6.0)
+	inst.sim.place_player(p.sim_id, _sanctum_stand().x, _sanctum_stand().y)
 	_ticks(2)
 	assert_eq(_bosses_alive(inst.sim), 1, "Warden back")
 	assert_gt(_clear_vault(a), 0, "trash back")
@@ -1758,7 +1798,7 @@ func test_practice_reset_configures_the_rebuilt_sim() -> void:
 	var old := inst.sim
 	var p := _host._find_player(a)
 	var w: EnemyState = null
-	inst.sim.place_player(p.sim_id, 40.0, 6.0)
+	inst.sim.place_player(p.sim_id, _sanctum_stand().x, _sanctum_stand().y)
 	_ticks(2)
 	for e in inst.sim._enemies:
 		if e.is_boss():
@@ -1786,7 +1826,7 @@ func test_host_placement_into_sealed_arena_lands_outside() -> void:
 	_enter(a, portal)
 	var inst := _instance_of(a)
 	var pa := _host._find_player(a)
-	inst.sim.place_player(pa.sim_id, 40.0, 6.0)
+	inst.sim.place_player(pa.sim_id, _sanctum_stand().x, _sanctum_stand().y)
 	_ticks(2)
 	var w: EnemyState = null
 	for e in inst.sim._enemies:
@@ -1798,10 +1838,11 @@ func test_host_placement_into_sealed_arena_lands_outside() -> void:
 	var b := _join_near_portal(portal)
 	var pb := _host._find_player(b)
 	var bid := inst.sim.alloc_player_id()
-	assert_true(_host._move_player(pb, inst, bid, 40.0, 6.0, true))
+	assert_true(_host._move_player(pb, inst, bid, _sanctum_inside().x, _sanctum_inside().y, true))
 	inst.sim.get_player(pa.sim_id).hp = 9999
 	_ticks(3)
-	assert_lt(inst.sim.get_player(bid).x, 34.0, "placed outside the sealed door")
+	assert_almost_eq(inst.sim.get_player(bid).x, _sealed_stand().x, 1e-6, "placed outside the sealed door")
+	assert_almost_eq(inst.sim.get_player(bid).y, _sealed_stand().y, 1e-6)
 	assert_eq(inst.sim.boss_n_peak(), peak, "n_peak unchanged")
 
 
@@ -1819,10 +1860,12 @@ func test_rule_7_activity_tracks_received_input_frames_through_the_host() -> voi
 	var sid: int = hp.sim_id
 	var sp := sim.get_player(sid)
 	assert_not_null(sp)
-	sp.x = 36.0
-	sp.y = 6.0
+	var stand := _sanctum_stand()
+	sp.x = stand.x
+	sp.y = stand.y
 	sp.prev_x = sp.x
 	sp.prev_y = sp.y
+	sp.hp = maxi(sp.hp, 9999)
 	_host.run_tick()
 	var wid: int = 0
 	for e in sim.snapshot().enemies:
@@ -1855,7 +1898,7 @@ func test_host_position_matches_sim_after_sealed_arena_placement() -> void:
 	_enter(a, portal)
 	var inst := _instance_of(a)
 	var pa := _host._find_player(a)
-	inst.sim.place_player(pa.sim_id, 40.0, 6.0)
+	inst.sim.place_player(pa.sim_id, _sanctum_stand().x, _sanctum_stand().y)
 	_ticks(2)
 	var w: EnemyState = null
 	for e in inst.sim._enemies:
@@ -1867,10 +1910,11 @@ func test_host_position_matches_sim_after_sealed_arena_placement() -> void:
 	var pb := _host._find_player(b)
 	var bid := inst.sim.alloc_player_id()
 	var t := _host.tick
-	assert_true(_host._move_player(pb, inst, bid, 40.0, 6.0, true))
+	assert_true(_host._move_player(pb, inst, bid, _sanctum_inside().x, _sanctum_inside().y, true))
 	assert_eq(_host.tick, t, "no step in between")
 	var sp := inst.sim.get_player(bid)
-	assert_lt(sp.x, 34.0, "the sim moved the placement out of the sealed arena")
+	assert_almost_eq(sp.x, _sealed_stand().x, 1e-6, "the sim moved the placement out of the sealed arena")
+	assert_almost_eq(sp.y, _sealed_stand().y, 1e-6)
 	assert_almost_eq(pb.x, sp.x, 1e-9, "host x follows the sim placement")
 	assert_almost_eq(pb.y, sp.y, 1e-9, "host y follows the sim placement")
 
@@ -2139,6 +2183,14 @@ func _reference_snapshot(inst: LobbyHost.HostInstance, bags: Array, viewer: int)
 			b.set_spawn_tick(maxi(bag.spawn_tick, 0))
 	for portal in inst.sim.portals():
 		_host._encode_portal(s.add_portals(), portal, inst)
+	var zone := _host._snapshot_zone_id(inst)
+	if zone != "":
+		s.set_zone_id(zone)
+	if inst.sim.is_town():
+		s.set_is_town(true)
+	var gate_ready: int = _host._viewer_gate_ready_tick(inst, viewer)
+	if gate_ready > 0:
+		s.set_gate_ready_tick(gate_ready)
 	for e in _host._entrance_records(inst):
 		if _host._may_reenter(e[1], viewer):
 			s.add_admitted_portal_ids(e[0])
@@ -2514,6 +2566,71 @@ func test_list_instances_shows_capacity_but_hides_live_count_of_worlds_never_adm
 	assert_eq(info.get_admitted_count(), 1, "the one admitted player is counted")
 	assert_eq(info.get_seed(), 0)
 	r.ws.close()
+
+
+func _list_info(r: _Remote, index: int):
+	r.list = null
+	var m = PB.ClientMessage.new()
+	m.new_list_instances()
+	r.ws.send(m.to_bytes())
+	assert_true(_pump(r, func() -> bool: return r.list != null))
+	for i in r.list.get_instances():
+		if int(i.get_instance()) == index:
+			return i
+	return null
+
+
+func test_admitted_count_is_historical_on_every_door() -> void:
+	_assert_historical_admitted(_open_and_fill.bind(true))
+	_assert_historical_admitted(_open_and_fill.bind(false))
+
+
+func _open_and_fill(persistent: bool) -> Array:
+	_host = _new_host()
+	assert_eq(_host.start(), OK)
+	var outsider := _connect_remote()
+	var portal := _open_portal(persistent)
+	var a := _join_near_portal(portal)
+	var b := _join_near_portal(portal)
+	_enter(a, portal)
+	_enter(b, portal, 1)
+	return [outsider, portal, a, b]
+
+
+func _assert_historical_admitted(setup: Callable) -> void:
+	var r: Array = setup.call()
+	var outsider: _Remote = r[0]
+	var portal: PortalSnapshot = r[1]
+	var a: int = r[2]
+	var b: int = r[3]
+	var inst := _instance_of(a)
+	assert_eq(_instance_of(b), inst)
+	_exit_here(b, 5)
+	_host.run_tick()
+	assert_ne(_instance_of(b), inst, "left the instance")
+	assert_eq(_host._occupants(inst, -1), 1, "one player still inside")
+	var rec: LobbyHost.PortalRecord = _host._portal_records[inst.portal_key]
+	assert_eq(rec.admitted.size(), 2)
+	var pt = _wire_portal(_fresh_snapshot(outsider), portal.id)
+	assert_not_null(pt, "the entrance is in the outsider's snapshot")
+	assert_eq(pt.get_admitted_count(), 2, "snapshot: historical admitted count")
+	var hidden = _list_info(outsider, inst.index)
+	assert_not_null(hidden, "an entrance in view is listed")
+	assert_eq(hidden.get_admitted_count(), 2, "list: historical admitted count")
+	assert_eq(hidden.get_player_count(), 0, "live count hidden from a viewer never admitted")
+	var inside: LobbyHost.HostPlayer = _host._find_player(a)
+	var listing = PB.ServerMessage.new()
+	listing.from_bytes(_host._encode_instance_list(inside))
+	var shown = null
+	for i in listing.get_instance_list().get_instances():
+		if int(i.get_instance()) == inst.index:
+			shown = i
+	assert_not_null(shown)
+	assert_eq(shown.get_admitted_count(), 2)
+	assert_eq(shown.get_player_count(), 1, "live count drops for an admitted viewer")
+	outsider.ws.close()
+	_host.stop()
+	_host = null
 
 
 func test_empty_class_maps_to_default() -> void:
