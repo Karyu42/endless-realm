@@ -198,29 +198,6 @@
           ]
         }
       ]
-    },
-    {
-      "id": "spyglass_sentry",
-      "name": "Spyglass Sentry",
-      "rank": "normal",
-      "base": {
-        "hp": 240,
-        "ward": 10,
-        "contact": 0,
-        "damage": {
-          "beam": 22
-        }
-      },
-      "move_speed": 0,
-      "radius": 0.55,
-      "aggro_radius": 10,
-      "deaggro_radius": 14,
-      "leash": 16,
-      "ai": {
-        "type": "rooted",
-        "pattern": "sentry_beam",
-        "fire_interval_ticks": 60
-      }
     }
   ]
 }

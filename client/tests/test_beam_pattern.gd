@@ -21,23 +21,36 @@ func _sim_at(x: float, y: float) -> LocalSim:
 
 
 
+
+func _beam_source(sim: LocalSim, x: float, y: float) -> EnemyState:
+	# Test-only source. Official trash rows land in GE-6.
+	var def := EnemyDef.from_json({
+		"id": "beam_source",
+		"name": "Beam Source",
+		"rank": "normal",
+		"base": {"hp": 240, "ward": 10, "contact": 0, "damage": {"beam": 22, "p1_beam": 20}},
+		"move_speed": 0,
+		"radius": 0.55,
+		"aggro_radius": 10,
+		"ai": {"type": "rooted", "pattern": "sentry_beam", "fire_interval_ticks": 60},
+	})
+	var eid: int = sim.spawn_enemy_from_def(def, x, y, 1)
+	var e: EnemyState = sim.get_enemy(eid)
+	assert_not_null(e)
+	return e
+
+
 func _angles_match(got_deg: float, want_deg: float, msg: String) -> void:
 	var delta: float = fposmod(got_deg - want_deg + 180.0, 360.0) - 180.0
 	assert_almost_eq(delta, 0.0, 1e-6, msg)
 
 
-func test_official_beam_patterns_and_sentry_load() -> void:
+func test_official_beam_patterns_load() -> void:
 	var cat := _catalog()
 	for pid in ["sentry_beam", "seer_sweep", "regent_sweep", "regent_eclipse"]:
 		var def := cat.pattern(pid)
 		assert_not_null(def, pid)
 		assert_eq(def.type, "beam", pid)
-	var sentry := cat.enemy("spyglass_sentry")
-	assert_not_null(sentry)
-	assert_eq(sentry.display_name, "Spyglass Sentry")
-	assert_true(sentry.is_rooted())
-	assert_eq(sentry.fire_interval_ticks, 60)
-	assert_eq(sentry.damage_for("beam"), 22)
 
 
 func test_regent_sweep_angles_match_the_golden_fixture() -> void:
@@ -68,9 +81,7 @@ func test_beam_is_silent_during_the_telegraph_then_hits_on_the_line() -> void:
 	# Test 12: silent for 30 telegraph ticks; a target 5 tiles out is hit at k=0.
 	var sim := _sim_at(13.5, 13.5)
 	var pid := _pid(sim)
-	var eid: int = sim.spawn_enemy("spyglass_sentry", 18.5, 13.5, 1)
-	var e: EnemyState = sim.get_enemy(eid)
-	assert_not_null(e)
+	var e: EnemyState = _beam_source(sim, 18.5, 13.5)
 	# Give the Sentry the Regent sweep and the matching damage key so HP can be used.
 	var p := sim.get_player(pid)
 	p.x = 13.5
@@ -96,8 +107,7 @@ func test_beam_hit_interval_allows_the_first_hit_at_once() -> void:
 	# Test 12: a target on the line is hit once, and not again for 10 ticks.
 	var sim := _sim_at(13.5, 13.5)
 	var pid := _pid(sim)
-	var eid: int = sim.spawn_enemy("spyglass_sentry", 18.5, 13.5, 1)
-	var e: EnemyState = sim.get_enemy(eid)
+	var e: EnemyState = _beam_source(sim, 18.5, 13.5)
 	var p := sim.get_player(pid)
 	p.x = 13.5
 	p.y = 13.5
@@ -150,8 +160,7 @@ func test_a_target_outside_the_telegraphed_wedge_is_never_hit() -> void:
 		var theta0: float = deg_to_rad(float(aim_v))
 		var sim := _sim_at(0.0, 0.0)
 		var pid := _pid(sim)
-		var eid: int = sim.spawn_enemy("spyglass_sentry", 18.5, 13.5, 1)
-		var e: EnemyState = sim.get_enemy(eid)
+		var e: EnemyState = _beam_source(sim, 18.5, 13.5)
 		# A point 8 tiles from the source, 90° opposite the clockwise sweep.
 		var safe_ang: float = theta0 - deg_to_rad(90.0)
 		var p := sim.get_player(pid)
@@ -175,15 +184,14 @@ func test_a_target_outside_the_telegraphed_wedge_is_never_hit() -> void:
 func test_beam_cancels_when_its_source_dies() -> void:
 	var sim := _sim_at(13.5, 13.5)
 	var pid := _pid(sim)
-	var eid: int = sim.spawn_enemy("spyglass_sentry", 18.5, 13.5, 1)
-	var e: EnemyState = sim.get_enemy(eid)
+	var e: EnemyState = _beam_source(sim, 18.5, 13.5)
 	var p := sim.get_player(pid)
 	p.x = 13.5
 	p.y = 13.5
 	p.hp = 9999
 	e.aim = atan2(p.y - e.y, p.x - e.x)
 	sim._fire_pattern(e, _catalog().pattern("sentry_beam"), sim.tick(), e.aim, 0)
-	sim.hurt_enemy(eid, e.hp, pid)
+	sim.hurt_enemy(e.id, e.hp, pid)
 	assert_false(e.alive)
 	var hp0: int = p.hp
 	for _i in range(40):
