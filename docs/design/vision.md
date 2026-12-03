@@ -288,7 +288,7 @@ Whoever opens a portal (a dungeon instance; a whole server instance or shard is 
 11. **Entering and leaving (Godot host):**
    - **Leaving:** a player leaves an instance only by its exit portal, by death, by the return to the Hearth after linger (§7.3), by instance collapse (rule 8), which moves them to the Hearth, or by a different-class join after linger (content-v0.1 §1, class lock), which also moves them to the Hearth. The proto `LeaveInstance` command is refused.
    - **Entering:** a player enters an instance only at its entrance portal (including the Hearth portal board for rule 9 re-entry). Joining an instance by id (proto `JoinInstance`) is disabled.
-   - **Dungeon list (`ListInstances`, informational only, #91):** each dungeon's capacity and admitted count are public. Only the live player count is per-viewer: it is shown only to players who were admitted to that dungeon.
+   - **Dungeon list (`ListInstances`, informational only, #91):** each dungeon's capacity and admitted count are public. The admitted count is the number of unique characters ever admitted to that instance, on every door type, persistent ones (the practice vault) included; it is not current occupancy. Only the live player count is per-viewer: it is shown only to players who were admitted to that dungeon.
    - The entrance rules above (rules 2, 5, 6a, 8 and 9), the #55 host routing, and the practice-vault rules (content-v0.1 §2.5) apply to every entry and exit.
 
 ## 7. Death modes [v0.1]
