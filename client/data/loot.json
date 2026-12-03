@@ -10,12 +10,6 @@
       { "offset": 0, "w": 50 },
       { "offset": 1, "w": 40 },
       { "offset": 2, "w": 10 }
-    ],
-    "boss_deep": [
-      { "offset": 0, "w": 40 },
-      { "offset": 1, "w": 35 },
-      { "offset": 2, "w": 20 },
-      { "offset": 3, "w": 5 }
     ]
   },
   "slot_weights": { "weapon": 40, "armor": 35, "charm": 25 },
@@ -46,7 +40,7 @@
   "tables": {
     "wilds_normal": { "item_chance": 0.04, "rolls": 1, "row": "normal" },
     "vault_normal": { "item_chance": 0.04, "rolls": 1, "row": "normal" },
-    "matron": { "item_chance": 0.04, "rolls": 1, "row": "normal", "found_portal_chance": 0.10 },
+    "matron": { "item_chance": 0.04, "rolls": 1, "row": "normal", "found_portal_chance": 0.10, "found_portal_dungeon": "hollowmere_vault" },
     "tallow_warden": {
       "item_chance": 1.0,
       "rolls": 2,

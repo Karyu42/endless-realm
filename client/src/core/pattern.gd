@@ -38,6 +38,23 @@ var max_targets: int = 0
 var telegraph_ticks: int = 0
 var tick_interval_ticks: int = 0
 var slow_pct: float = 0.0
+var beam_count: int = 0
+var sweep_deg: float = 0.0
+var sweep_ticks: int = 0
+var length_tiles: float = 0.0
+var beam_width: float = 0.0
+var alternate_dir: bool = false
+var delay_ticks: int = 0
+var echo_mode: String = ""
+var echo_points: Array[Vector2] = []
+var from_cycle: Array[String] = []
+var spacing: float = 0.0
+var gap_width: float = 0.0
+var gap_min: float = 0.0
+var gap_max: float = 0.0
+var gap_step: float = 0.0
+var gap_shift_max: float = 0.0
+var one_hit_per_target: bool = false
 var _present: Dictionary = {}
 
 
@@ -95,6 +112,30 @@ static func from_json(d: Dictionary) -> PatternDef:
 	p.telegraph_ticks = int(d.get("telegraph_ticks", 0))
 	p.tick_interval_ticks = int(d.get("tick_interval_ticks", 0))
 	p.slow_pct = float(d.get("slow_pct", 0.0))
+	p.beam_count = int(d.get("beams", 0))
+	p.sweep_deg = float(d.get("sweep_deg", 0.0))
+	p.sweep_ticks = int(d.get("sweep_ticks", 0))
+	p.length_tiles = float(d.get("length", 0.0))
+	p.beam_width = float(d.get("width", 0.0))
+	p.alternate_dir = bool(d.get("alternate_dir", false))
+	p.delay_ticks = int(d.get("delay_ticks", 0))
+	p.echo_mode = String(d.get("mode", ""))
+	var points_raw: Variant = d.get("points", [])
+	if points_raw is Array:
+		for item in points_raw:
+			if item is Array and (item as Array).size() >= 2:
+				p.echo_points.append(Vector2(float(item[0]), float(item[1])))
+	var cycle_sides: Variant = d.get("from_cycle", [])
+	if cycle_sides is Array:
+		for item in cycle_sides:
+			p.from_cycle.append(String(item))
+	p.spacing = float(d.get("spacing", 0.0))
+	p.gap_width = float(d.get("gap_width", 0.0))
+	p.gap_min = float(d.get("gap_min", 0.0))
+	p.gap_max = float(d.get("gap_max", 0.0))
+	p.gap_step = float(d.get("gap_step", 0.0))
+	p.gap_shift_max = float(d.get("gap_shift_max", 0.0))
+	p.one_hit_per_target = bool(d.get("one_hit_per_target", false))
 	var child_raw: Variant = d.get("child", null)
 	if child_raw is Dictionary:
 		p.child = PatternDef.from_json(child_raw)
@@ -123,9 +164,24 @@ func missing_pack_ids() -> PackedStringArray:
 	return out
 
 
+## Deterministic gap start for a ring with skip.start = rng. Matches emit().
+func ring_gap_start(seed: int) -> int:
+	if skip_start_rng and count > 0:
+		return int(PCG32.new(seed, 1).uint32() % (count as int))
+	return skip_start
+
+
 func emit(seed: int, origin_x: float, origin_y: float, aim_rad: float, volley_index: int) -> Array[PatternBullet]:
-	if type == "hazard":
+	if type == "hazard" or type == "beam" or type == "wall":
 		return []
+	if type == "echo":
+		if child == null:
+			return []
+		var bullets: Array[PatternBullet] = child.emit(seed, origin_x, origin_y, aim_rad, volley_index)
+		for b in bullets:
+			if b.pattern_id == "":
+				b.pattern_id = id
+		return bullets
 	if type == "burst":
 		return _emit_burst(seed, origin_x, origin_y, aim_rad, volley_index)
 	var base: float = _base_angle(aim_rad, volley_index)

@@ -100,7 +100,7 @@
         "additionalProperties": false,
         "required": ["offset", "w"],
         "properties": {
-          "offset": { "type": "integer" },
+          "offset": { "type": "integer", "maximum": 3 },
           "w": { "type": "integer", "minimum": 0 }
         }
       }

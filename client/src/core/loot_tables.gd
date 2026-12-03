@@ -329,9 +329,7 @@ func _weighted(rng: PCG32, weights: Array) -> int:
 
 func glint_for_kill(content_level: int, rank: String, scaling: SimScaling) -> int:
 	# vision §5: ceil(m(E)) per eligible player, boss ×30.
-	# Integer: ceil(m100 / 100), so no float rounding can add a unit.
-	var m100: int = scaling.m100_of_level(content_level)
-	var g: int = (maxi(m100, 0) + 99) / 100
+	var g: int = int(ceil(scaling.m(content_level)))
 	if rank == "boss":
-		g = Int64Math.mul_sat(g, glint_kill_boss_mult)
+		g *= glint_kill_boss_mult
 	return g

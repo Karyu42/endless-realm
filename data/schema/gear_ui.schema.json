@@ -1,0 +1,213 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://endless-realm.local/schema/gear_ui.schema.json",
+  "title": "Endless Realm gear UI strings, bag colours and number format",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "bag_colors",
+    "ledger_commands",
+    "strings"
+  ],
+  "properties": {
+    "format": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tier_prefix",
+        "thousands_separator",
+        "default_batch_steps"
+      ],
+      "properties": {
+        "tier_prefix": {
+          "type": "string",
+          "minLength": 1
+        },
+        "thousands_separator": {
+          "type": "string"
+        },
+        "default_batch_steps": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        }
+      }
+    },
+    "bag_colors": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "brown",
+        "teal",
+        "gold"
+      ],
+      "properties": {
+        "brown": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "teal": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "gold": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        }
+      }
+    },
+    "ledger_commands": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tier_up",
+        "salvage",
+        "sell",
+        "vendor_buy"
+      ],
+      "properties": {
+        "tier_up": {
+          "type": "boolean"
+        },
+        "salvage": {
+          "type": "boolean"
+        },
+        "sell": {
+          "type": "boolean"
+        },
+        "vendor_buy": {
+          "type": "boolean"
+        }
+      }
+    },
+    "strings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "no_extra_power",
+        "action_unavailable",
+        "hearth_only",
+        "tier_up_one",
+        "tier_up_batch",
+        "tier_up_max",
+        "tier_up_invalid_steps",
+        "salvage",
+        "sell",
+        "vendor_price",
+        "vendor_max",
+        "vendor_too_high",
+        "compare_header",
+        "compare_same",
+        "stat_damage",
+        "stat_hp",
+        "stat_ward",
+        "stat_focus_regen",
+        "stat_stride",
+        "stat_tempo",
+        "stat_delta",
+        "bag_brown",
+        "bag_teal",
+        "bag_gold"
+      ],
+      "properties": {
+        "no_extra_power": {
+          "type": "string",
+          "minLength": 1
+        },
+        "action_unavailable": {
+          "type": "string",
+          "minLength": 1
+        },
+        "hearth_only": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tier_up_one": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tier_up_batch": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tier_up_max": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tier_up_invalid_steps": {
+          "type": "string",
+          "minLength": 1
+        },
+        "salvage": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sell": {
+          "type": "string",
+          "minLength": 1
+        },
+        "vendor_price": {
+          "type": "string",
+          "minLength": 1
+        },
+        "vendor_max": {
+          "type": "string",
+          "minLength": 1
+        },
+        "vendor_too_high": {
+          "type": "string",
+          "minLength": 1
+        },
+        "compare_header": {
+          "type": "string",
+          "minLength": 1
+        },
+        "compare_same": {
+          "type": "string",
+          "minLength": 1
+        },
+        "stat_damage": {
+          "type": "string",
+          "minLength": 1
+        },
+        "stat_hp": {
+          "type": "string",
+          "minLength": 1
+        },
+        "stat_ward": {
+          "type": "string",
+          "minLength": 1
+        },
+        "stat_focus_regen": {
+          "type": "string",
+          "minLength": 1
+        },
+        "stat_stride": {
+          "type": "string",
+          "minLength": 1
+        },
+        "stat_tempo": {
+          "type": "string",
+          "minLength": 1
+        },
+        "stat_delta": {
+          "type": "string",
+          "minLength": 1
+        },
+        "bag_brown": {
+          "type": "string",
+          "minLength": 1
+        },
+        "bag_teal": {
+          "type": "string",
+          "minLength": 1
+        },
+        "bag_gold": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  }
+}

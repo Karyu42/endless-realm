@@ -27,7 +27,8 @@ const handshakeTimeout = 5 * time.Second
 var errPortalRuntime = fmt.Errorf("portal runtime is not implemented on the Go test harness")
 
 // errCommandNotAllowed is returned for reserved commands that are refused by
-// design (vision §6.1 rule 11): OpenPortal, JoinInstance and LeaveInstance.
+// design (vision §6.1 rule 11): OpenPortal, JoinInstance and LeaveInstance,
+// and for ChangeClass (the Go process has no Hearth / town).
 var errCommandNotAllowed = errors.New("command is not allowed")
 
 // Server is the HTTP + WebSocket front door to the process-default instance.
@@ -268,7 +269,8 @@ func (s *Server) handleClient(id uint64, cm *protocolv1.ClientMessage) (*protoco
 		}
 		return nil, errCommandNotAllowed
 	case *protocolv1.ClientMessage_JoinInstance,
-		*protocolv1.ClientMessage_LeaveInstance:
+		*protocolv1.ClientMessage_LeaveInstance,
+		*protocolv1.ClientMessage_ChangeClass:
 		return nil, errCommandNotAllowed
 	case *protocolv1.ClientMessage_ListInstances:
 		return nil, errPortalRuntime

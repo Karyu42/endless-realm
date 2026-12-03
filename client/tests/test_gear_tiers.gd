@@ -185,3 +185,74 @@ func test_int64_width_at_t_max_and_half_up_edges() -> void:
 	assert_eq(SimScaling.div_half_up(49, 100), 0)
 	assert_eq(SimScaling.div_half_up(51, 100), 1)
 	assert_eq(SimScaling.div_half_up(100, 100), 1)
+
+
+func test_tier_and_level_rails_and_div_half_up() -> void:
+	var catalog := _catalog()
+	var s: SimScaling = catalog.scaling
+	var gt: GearTiers = catalog.gear_tiers
+	var t_max: int = gt.t_max
+	var e_max: int = gt.e_max
+	var imax: int = GearTiers.INT64_MAX
+	assert_eq(t_max, 250000)
+	assert_eq(e_max, 1000000)
+	# T_MAX+1 stays on the packed T_MAX goldens.
+	assert_eq(s.g100(t_max + 1), 6250100)
+	assert_eq(gt.g100(t_max + 1), 6250100)
+	assert_eq(s.scaled_stat(30, t_max + 1), 1875030, "armor HP at T_MAX+1")
+	assert_eq(s.g100(imax), 6250100)
+	assert_eq(s.scaled_stat(30, imax), 1875030)
+	assert_eq(s.weapon_damage_hundredths(30, t_max + 1), s.weapon_damage_hundredths(30, t_max))
+	assert_eq(s.weapon_damage_x2(30, t_max + 1), s.weapon_damage_x2(30, t_max))
+	# E past e_max uses the same values as E = e_max.
+	assert_eq(s.t_star(1000005), s.t_star(1000000))
+	assert_eq(s.t_star(1000005), 200000)
+	assert_eq(s.t_star(e_max + 1), 200000)
+	assert_eq(s.t_star(imax), 200000)
+	assert_eq(s.t_eff(t_max, 1000005), 200003)
+	assert_eq(s.t_eff(imax, imax), 200003)
+	assert_eq(s.m100_of_level(1000005), s.m100_of_level(1000000))
+	assert_eq(s.m100_of_level(1000000), 5000095)
+	assert_eq(s.scaled_hp(140, 1000005, 0), s.scaled_hp(140, 1000000, 0))
+	assert_eq(s.portal_content_level(1000005, 100), s.portal_content_level(1000000, 100))
+	assert_eq(s.portal_content_level(1000000, 100), 1000000)
+	assert_eq(s.encounter_hp(5500, 1000005, 1, "boss"), s.encounter_hp(5500, 1000000, 1, "boss"))
+	# Huge coef: the product saturates; the result stays in [0, INT64_MAX].
+	var huge_stat: int = s.scaled_stat(imax, t_max)
+	assert_gt(huge_stat, 0)
+	assert_lte(huge_stat, imax)
+	assert_eq(huge_stat, SimScaling.div_half_up(imax, 100))
+	assert_eq(s.weapon_damage_hundredths(imax, t_max), imax)
+	var huge_x2: int = s.weapon_damage_x2(imax, 1)
+	assert_gt(huge_x2, 0)
+	assert_lte(huge_x2, imax)
+	assert_eq(huge_x2, imax / 50)
+	# Negative inputs use the existing floors (T or E at or below 0).
+	assert_eq(s.g100(-1), s.g100(0))
+	assert_eq(gt.g100(-3), 100)
+	assert_eq(s.scaled_stat(-30, 10), 0)
+	assert_eq(s.weapon_damage_hundredths(-12, 10), 0)
+	assert_eq(s.weapon_damage_x2(-12, 10), 0)
+	assert_eq(s.t_star(-1), 0)
+	assert_eq(s.t_star(-imax), 0)
+	assert_eq(s.t_eff(-5, -5), 0)
+	# Remainder div_half_up: sell T1 stays 13; values near int64 max do not wrap.
+	assert_eq(SimScaling.div_half_up(gt.sell_glint_coef * s.g100(1), 100), 13)
+	assert_eq(SimScaling.div_half_up(imax, 1), imax)
+	assert_eq(SimScaling.div_half_up(imax, 2), 4611686018427387904)
+	var n50: int = imax - 57
+	assert_eq(n50 % 100, 50)
+	assert_eq(SimScaling.div_half_up(n50, 100), n50 / 100 + 1)
+	var n49: int = n50 - 1
+	assert_eq(SimScaling.div_half_up(n49, 100), n49 / 100)
+	assert_eq(SimScaling.div_half_up(-50, 100), -1)
+	assert_eq(SimScaling.div_half_up(-49, 100), 0)
+	assert_eq(SimScaling.div_half_up(-51, 100), -1)
+	assert_eq(SimScaling.div_half_up(-150, 100), -2)
+	assert_eq(SimScaling.div_half_up(-imax, 1), -imax)
+	# Limits are read from the bound DataCatalog.gear_tiers object.
+	gt.e_max = 20
+	assert_eq(s.t_star(100), 4)
+	gt.t_max = 2
+	assert_eq(s.g100(100), s.g100(2))
+	assert_eq(s.g100(2), 150)

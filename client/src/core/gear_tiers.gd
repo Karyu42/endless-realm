@@ -7,6 +7,26 @@ extends RefCounted
 const T_EFF_ABOVE_STAR: int = 3
 const INT64_MAX: int = 9223372036854775807
 
+
+## Product of two non-negative ints, clamped at INT64_MAX. Negatives yield 0.
+static func sat_mul(a: int, b: int) -> int:
+	if a <= 0 or b <= 0:
+		return 0
+	if a > INT64_MAX / b:
+		return INT64_MAX
+	return a * b
+
+
+## Sum of two non-negative ints, clamped at INT64_MAX. Negatives are treated as 0.
+static func sat_add(a: int, b: int) -> int:
+	if a < 0:
+		a = 0
+	if b < 0:
+		b = 0
+	if a > INT64_MAX - b:
+		return INT64_MAX
+	return a + b
+
 var e_max: int = 0
 var t_max: int = 0
 var tier_up_batch_max: int = 0
@@ -128,9 +148,10 @@ func missing_pack_ids() -> PackedStringArray:
 	return ids
 
 
-## g100(T) = intercept + per_tier × T, integer, T ≥ 0 (gear-tiers.md §2).
+## g100(T) = intercept + per_tier × T, integer, T in [0, t_max] (gear-tiers.md §2).
 func g100(tier: int) -> int:
-	return g100_intercept + g100_per_tier * maxi(tier, 0)
+	var t: int = clampi(tier, 0, maxi(t_max, 0))
+	return sat_add(g100_intercept, sat_mul(g100_per_tier, t))
 
 
 ## Last band with from_tier ≤ into_tier (a step into T'). Empty if none.

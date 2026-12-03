@@ -23,6 +23,10 @@ extends SceneTree
 ##                          LOAD TEST: admit every remote player to a distinct
 ##                          subset of those entrances (per-viewer worst case)
 ##   --loadtest-join-wilds  LOAD TEST: fresh joins land in the Wilds, not the Hearth
+##   --playtest-vault       DEV ONLY: open the official Hollowmere Vault at E=10,
+##                          M100=100 with no portal or Sigil, and give testers a
+##                          session-only on-level kit. Off by default; refused in
+##                          a release export.
 ##   --arena TILES          square arena edge in tiles (default 48)
 ##   --expect-clients N     record stats only while >= N players are connected
 ##   --run-seconds S        hard stop after S seconds (default 0 = no limit)
@@ -73,6 +77,8 @@ func _initialize() -> void:
 				_host.loadtest_distinct_admitted = true
 			"--loadtest-join-wilds":
 				_host.join_in_wilds = true
+			"--playtest-vault":
+				_host.playtest_vault = true
 			"--arena":
 				_host.arena_size = float(v); i += 1
 			"--expect-clients":
@@ -102,6 +108,16 @@ func _initialize() -> void:
 		_host.set_loadtest_unsafe_max_players(n)
 	var err := _host.start()
 	if err != OK:
+		if err == ERR_UNAVAILABLE:
+			printerr("HOST_ERROR --playtest-vault is not available in release exports")
+			_host = null
+			quit(2)
+			return
+		if err == ERR_UNCONFIGURED or err == ERR_CANT_CREATE:
+			printerr("HOST_ERROR --playtest-vault could not open the vault")
+			_host = null
+			quit(2)
+			return
 		printerr("HOST_ERROR listen %s:%d failed: %s" % [_host.bind_address, _host.port, error_string(err)])
 		quit(1)
 		return

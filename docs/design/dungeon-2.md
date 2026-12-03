@@ -74,7 +74,7 @@ All normal enemies are inside the 1–5 s target and the Seer is inside the 20�
 
 **Spyglass Sentry** (a brass spyglass on a pedestal)
 - AI: never moves. It wakes when a player is within 10 tiles.
-- `sentry_beam`: a telegraphed beam (§3.1). A 1.0 s telegraph with a thin line on the floor, then a 0.5 s beam, 10 tiles long and 0.5 wide, aimed at the target's position when the telegraph starts, with no sweep. 22 damage per hit, and a player can be hit at most once per 0.5 s. Then a 3.0 s pause.
+- `sentry_beam`: a telegraphed beam (§3.1). A 1.0 s telegraph with a thin line on the floor, then a 0.5 s beam, 10 tiles long and 0.5 wide, aimed at the target's position when the telegraph starts, with no sweep. 22 damage per hit, and a player can be hit at most once per 0.5 s. Then a 1.5 s pause (60 ticks fire-to-fire, matching `fire_interval_ticks` 60 in §9).
 
 **Mirror Cantor** (a robed singer with a mirror for a face)
 - AI: hovers 7 tiles away and side-steps 2 tiles every 3 s. Aggro radius 8.
@@ -107,7 +107,7 @@ A beam is **not a bullet**. It is a line from the source that damages everything
 At 1.8° per tick (the Regent's P1 sweep), a beam moves at 6.3 tiles/s at 10 tiles from the source. That is faster than any class's Stride, so **the wedge, not outrunning it, is the answer**: the telegraph shows which part of the arena will be crossed, and a player outside the wedge is safe. It slows to 3.8 tiles/s at 6 tiles and to 1.9 tiles/s at 3 tiles, so players near the Regent can also walk with it.
 
 ### 3.2 `echo` (a delayed mirrored copy of a shot)
-`echo` wraps a `child` pattern (inline, as `burst` does). The child fires normally at its spawn tick. Then it fires again, **once**, at each echo origin, `delay_ticks` later.
+`echo` wraps a `child` pattern (inline, as `burst` does). The child fires normally at its spawn tick. Then it fires again, **once**, at each echo origin, `delay_ticks` later. The child's `trigger` is optional and defaults to `timer`.
 - **What is copied:** the angles, resolved at the original spawn tick. An aimed child is aimed once. Echoes never re-aim and never echo again. Speed, range, size and damage are those of the child.
 - **`mode: mirror_point`:** one echo, from the point reflection of the source's spawn position through the **center** (the center of the room's rectangle, the arena center in room 6, or the lair point for a Wilds enemy). Every angle is rotated by 180°. In short: the same shot, from the opposite side, flying the opposite way, so it crosses the middle of the room.
 - **`mode: points`:** one echo from each of `points` (offsets from the arena center), with the **same** absolute angles as the original. Four parallel copies of one fan.
@@ -232,7 +232,7 @@ Each hit uses the vision §3.2 formula with `attackerLevel = E`, so these base n
 ---
 
 ## 6. How you get in
-There are two ways in, as for the Warden (content §3.5). Vision §6 and §5 would need to name the Orrery explicitly, and the changes are listed in §10.
+There are two ways in, as for the Warden (content §3.5). Vision §5–§6 and content §3.5 name both dungeons and a Sigil per dungeon.
 
 ### 6.1 Found portal: the Glasswater Seer (Wilds, free, M = 1.00)
 A new elite lives in ring 4 (the Hollow Heart, E 16–20), next to the Mirebell Matron.
@@ -273,7 +273,7 @@ So the Orrery's free portal is about **1.6× rarer** than the Warden's (36.1 vs 
 **Sigil income check (L20 player, on-level).** A run pays `ceil(m(20)) = 2` Glint per kill, so `32 × 2 + 60 = 124` Glint in the Orrery against `29 × 2 + 60 = 118` in the Warden's vault. That is 11.8 Glint/min against 13.1 Glint/min. **Sigil price:** see §6.3. The two Sigils cost 341 against 293 Glint at level 20, which is about 29 min and 22 min of on-level runs.
 
 ### 6.3 Opened portal and its own Sigil
-- **Own Sigil.** Content §3.5 says a Sigil opens "a Hollowmere Vault portal". The Orrery needs a separate item, the **Orrery Sigil**, so one Sigil can't open a harder dungeon. It follows every Vault Sigil rule (vision §5, §6, content §0.3, §3.5): bought from the Hearth vendor, **bound to the buyer**, not tradeable, stacks to 10 per slot, consumed at the portal board, `CONSUMED` tombstone if the buyer is Fallen or deleted, and restored by a hardcore incident revert.
+- **Own Sigil.** Each dungeon has its own Sigil (content §3.5, vision §5–§6). The **Orrery Sigil** opens the Sunken Orrery; a Vault Sigil cannot. It follows every Sigil rule (vision §5, §6, content §0.3, §3.5): bought from the Hearth vendor, **bound to the buyer**, not tradeable, stacks to 10 per slot, consumed at the portal board, `CONSUMED` tombstone if the buyer is Fallen or deleted, and restored by a hardcore incident revert.
 - **Price:** `175 × m(Lp)` Glint, computed as `(175 × (100 + 5 × (Lp − 1)) + 50) div 100`, at the buyer's real level (L1 → 175, L20 → 341, L50 → 604, L100 → 1,041). The Vault Sigil is 150, so the Orrery Sigil is 17% dearer, in line with its 17% longer run and its higher tier row. Both prices are `price_coef × m(Lp)` in `scaling.json`.
 - **Opening:** at the Hearth portal board, the opener picks the dungeon (the board now lists two), consumes the matching Sigil, picks M and pays the Riftstone deposit if M > 1. Everything is taken in one transaction with the instance's creation (vision §6). The deposit, refund and forfeit rules are unchanged.
 - **Base level:** `B = max(20, opener's real Lp)`. A level-10 opener gets `E = 20` at M 1.00.
@@ -298,12 +298,12 @@ Slot weights, weapon-class weights, the charm table and the tier roll are as in 
 
 | M | E | T* | Boss item rolls | Normal row range | Boss row range | Boss XP at E (per eligible player) |
 |---|---|---|---|---|---|---|
-| 0.50 | 10 | T2 | 2 | T1–T4 | T2–T4 | 725.0 |
-| 1.00 | 20 | T4 | 2 | T3–T6 | T4–T6 | 975.0 |
-| 1.25 | 25 | T5 | 3 | T4–T7 | T5–T7 | 1,100.0 |
-| 1.50 | 30 | T6 | 4 | T5–T8 | T6–T8 | 1,225.0 |
+| 0.50 | 10 | T2 | 2 | T1–T4 | T2–T5 | 725.0 |
+| 1.00 | 20 | T4 | 2 | T3–T6 | T4–T7 | 975.0 |
+| 1.25 | 25 | T5 | 3 | T4–T7 | T5–T8 | 1,100.0 |
+| 1.50 | 30 | T6 | 4 | T5–T8 | T6–T9 | 1,225.0 |
 
-The Warden at M 1.00 and `B = 10` gives `T2–T4`, so the Orrery's boss row at M 1.00 (`T4–T6`) is one tier above the Warden's at M 1.50 (`T3–T5`). Boss XP is `killXP(E) × 50`. The Regent uses the vision §4.2 `boss` row. If PR #106 (`gear-tiers.md`) merges, its proposed `boss_deep` row (`T*+0` 40, `T*+1` 35, `T*+2` 20, `T*+3` 5) is adopted for the Regent, and the boss ranges above become `T*` to `T*+3`.
+The Warden at M 1.00 and `B = 10` uses the `boss` row and gives `T2–T4`. The Regent uses the `boss_deep` row (`T*+0` 40, `T*+1` 35, `T*+2` 20, `T*+3` 5; mean offset +0.90), so boss item tiers are `T*` to `T*+3`. At M 1.00 that is `T4–T7`. Boss XP is `killXP(E) × 50`.
 
 **Glint:** `ceil(m(E))` per non-boss kill, `× 30` for the boss. At E 20 that is 2 and 60.
 
@@ -413,7 +413,8 @@ These blocks follow the schema in content §5 and use the same field names as th
 ] }
 ```
 
-`loot.json` (new `tables`)
+`loot.json` (new `tables`). `found_portal_dungeon` is required on every loot table row that drops a portal (`found_portal_chance` > 0), with no default. The Seer row is `"sunken_orrery"`; the existing Matron row is `"hollowmere_vault"` (content §4.2, §5). `validate-data` rejects a portal-dropping row that leaves the field out, or that names a dungeon file that does not exist.
+
 ```json
 {
   "tables": {
@@ -432,7 +433,7 @@ These blocks follow the schema in content §5 and use the same field names as th
     "orrery_regent": {
       "item_chance": 1.0,
       "rolls": 2,
-      "row": "boss",
+      "row": "boss_deep",
       "m_extra_step": 25,
       "riftstone": {
         "yield_coef": 4,
@@ -487,12 +488,8 @@ These blocks follow the schema in content §5 and use the same field names as th
 ---
 
 ## 10. Integration with the vision and content docs
-This file is a new document because other PRs are editing `vision.md` and `content-v0.1.md`. These are the small text changes a later docs PR needs, **none of which changes a formula**:
-- vision §1 step 4 and the §1 intro: "v0.1 has one dungeon" becomes two, and the Orrery is added.
-- vision §5, **Vault Sigil**: "a Hollowmere Vault portal" becomes "the dungeon's portal", with a separate Orrery Sigil and the per-dungeon price (`150` and `175`).
-- vision §6, base level and found portals: the Hollowmere base level 10 becomes per-dungeon, and "an elite has a 10% chance" becomes per elite and dungeon: the Matron leaves a Vault portal at 10%, and the Seer an Orrery portal at 15%.
-- content §2.1 and §2.2: the Seer's lairs and stat row. Content §3.5 and §4.2: the Orrery's source and loot tables.
-- content §5: the new pattern types of §3 and the `cell` hazard shape.
+This file is a new document because other PRs are editing `vision.md` and `content-v0.1.md`. The wording below is now in those files (two dungeons, per-dungeon Sigils and prices, per-elite found portals, and the new pattern types including the `cell` hazard shape). Still to land in content:
+- content §2.1 and §2.2: the Seer's lairs and stat row. Content §4.2: the Orrery's loot tables (the Regent uses the `boss_deep` row in this file's §7 and §9).
 
 ## 11. Claims
 Small, independently mergeable issues. Each lists its own acceptance tests from §8. Nothing in this section needs a change to vision rules.
@@ -513,6 +510,6 @@ Small, independently mergeable issues. Each lists its own acceptance tests from 
 - **SE-3 · Portal board and rate limits.** One open portal per player and one 60 s cooldown across both dungeons.
 - **SE-4 · Seer in the Wilds.** Lairs, one alive at a time, the 5 min respawn, the Hearth announcement and the 15% found-portal roll, with `dungeon_id` on the portal record. Test 11.
 - **SE-5 · Loot tables.** `orrery_normal`, `glasswater_seer` and `orrery_regent` in `loot.json`, the extra-boss-roll rule, Riftstone yield and deposit, and the refund. Test 8.
-- **SE-6 · Data validation.** Extend `validate-data.py` so a pattern's `type` must be one of the table, `found_portal_dungeon` must name a dungeon file, and each dungeon's enemy ids resolve.
+- **SE-6 · Data validation.** Extend `validate-data.py` so a pattern's `type` must be one of the table, `found_portal_dungeon` is required on every portal-dropping row with no default and must name a dungeon file, and each dungeon's enemy ids resolve.
 
 **Design (this PR's follow-ups).** The integration edits in §10 in a later docs PR, and the tuning checklist for the first playtest of both bosses.
