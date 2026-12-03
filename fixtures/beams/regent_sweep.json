@@ -1,0 +1,32 @@
+{
+  "notes": "Golden beam angles from docs/design/dungeon-2.md \u00a78 test 12. Shared fixture for GDScript (and a future Go runner).",
+  "cases": [
+    {
+      "name": "regent_sweep_theta0_and_active_k",
+      "pattern_id": "regent_sweep",
+      "source": [
+        18.5,
+        13.5
+      ],
+      "target": [
+        8.5,
+        13.5
+      ],
+      "theta0_deg": 180.0,
+      "active_k": [
+        0,
+        49
+      ],
+      "expected_deg": {
+        "0": [
+          180.0,
+          0.0
+        ],
+        "49": [
+          268.2,
+          -88.2
+        ]
+      }
+    }
+  ]
+}
