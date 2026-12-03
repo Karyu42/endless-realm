@@ -43,6 +43,8 @@ var last_hit_tick: int = -1
 ## Packed portal / ErrorReply copy for the local player; empty when none.
 var portal_error_text: String = ""
 var portal_error_code: int = 0
+## True after a ChangeClass send until its COMMAND_NOT_ALLOWED is applied.
+var _class_change_pending: bool = false
 ## Packed Hello-time join refusal copy; empty when none. Not portal copy.
 var join_error_text: String = ""
 var join_error_code: int = 0
@@ -228,6 +230,9 @@ func _on_host_portal_rejected(player_id: int, code: int, _reason: String) -> voi
 
 
 func _on_client_portal_error(code: int, _reason: String) -> void:
+	if _take_class_change_refusal(code):
+		apply_class_change_error()
+		return
 	apply_portal_error(code)
 
 
@@ -289,7 +294,8 @@ func request_change_class(class_id: String) -> void:
 	if class_id == "":
 		return
 	if lobby_client != null:
-		lobby_client.send_change_class(class_id)
+		if lobby_client.send_change_class(class_id):
+			_class_change_pending = true
 		return
 	if lobby_host != null:
 		_host_local_change_class(class_id)
@@ -312,7 +318,29 @@ func _sim_change_class(sim: LocalSim, player_id: int, class_id: String) -> void:
 	if sim.class_change_allowed(player_id, class_id):
 		sim.set_player_class_for(player_id, class_id)
 	else:
-		apply_portal_error(PB.ErrorCode.COMMAND_NOT_ALLOWED)
+		apply_class_change_error()
+
+
+func _take_class_change_refusal(code: int) -> bool:
+	if not _class_change_pending:
+		return false
+	if code != PB.ErrorCode.COMMAND_NOT_ALLOWED:
+		return false
+	_class_change_pending = false
+	return true
+
+
+## Packed class-change refusal. Empty when the pack has no line (no fallback).
+func apply_class_change_error() -> String:
+	var ui := LobbyUiSettings.load_default()
+	var text: String = ClassChangeClient.refusal_message(ui)
+	if text == "":
+		DataCatalog.report_unknown_id("lobby_ui.strings.class_change_refused")
+	portal_error_text = text
+	portal_error_code = PB.ErrorCode.COMMAND_NOT_ALLOWED
+	interact_pressed = false
+	interact_target_id = 0
+	return portal_error_text
 
 
 ## Show packed copy for this ErrorCode and unlock interact so the player can retry.

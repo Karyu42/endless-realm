@@ -76,7 +76,8 @@
         "gate_to_wilds",
         "gate_neutral",
         "gate_cooldown",
-        "class_change_hint"
+        "class_change_hint",
+        "class_change_refused"
       ],
       "properties": {
         "imports_ok": { "type": "string", "minLength": 1 },
@@ -121,7 +122,8 @@
         "gate_to_wilds": { "type": "string", "minLength": 1 },
         "gate_neutral": { "type": "string", "minLength": 1 },
         "gate_cooldown": { "type": "string", "minLength": 1 },
-        "class_change_hint": { "type": "string", "minLength": 1 }
+        "class_change_hint": { "type": "string", "minLength": 1 },
+        "class_change_refused": { "type": "string", "minLength": 1 }
       }
     },
     "import_messages": {

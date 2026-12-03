@@ -52,7 +52,8 @@
     "gate_to_wilds": "E to enter the Wilds",
     "gate_neutral": "E to use the gate",
     "gate_cooldown": "Gate ready in %.1fs",
-    "class_change_hint": "Class changes are available here"
+    "class_change_hint": "Class changes are available here",
+    "class_change_refused": "You can only change class in the Hearth."
   },
   "import_messages": {
     "IMPORT_RESULT_OK": "Character imported.",

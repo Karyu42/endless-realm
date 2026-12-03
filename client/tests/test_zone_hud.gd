@@ -3,6 +3,11 @@ extends GutTest
 ## taken-damage feedback in town.
 
 
+func after_each() -> void:
+	GameSession.clear_portal_error()
+	GameSession._class_change_pending = false
+
+
 func _catalog() -> DataCatalog:
 	return DataCatalog.load_default()
 
@@ -251,9 +256,35 @@ func test_class_change_skips_the_same_class_and_debounces() -> void:
 	assert_true(client.should_send("gleamwright", "", 2.0), "empty current class is not a skip")
 
 
-func test_class_change_refusal_uses_the_packed_command_not_allowed_line() -> void:
+func test_class_change_refusal_uses_a_dedicated_packed_line() -> void:
 	var ui := _ui()
 	const PB := preload("res://src/net/proto/protocol_v1_pb.gd")
-	assert_eq(ClassChangeClient.refusal_message(ui), ui.error_message(PB.ErrorCode.COMMAND_NOT_ALLOWED))
-	assert_false(ClassChangeClient.refusal_message(ui).is_empty())
+	var class_line: String = ui.text("class_change_refused")
+	var portal_line: String = ui.error_message(PB.ErrorCode.COMMAND_NOT_ALLOWED)
+	assert_eq(class_line, "You can only change class in the Hearth.")
+	assert_eq(portal_line, "You can only enter or leave an area through its portal.")
+	assert_ne(class_line, portal_line)
+	assert_eq(ClassChangeClient.refusal_message(ui), class_line)
 	assert_eq(ClassChangeClient.refusal_message(null), "")
+
+	GameSession.clear_portal_error()
+	GameSession._class_change_pending = false
+	assert_eq(GameSession.apply_portal_error(PB.ErrorCode.COMMAND_NOT_ALLOWED), portal_line)
+	assert_eq(GameSession.portal_error_text, portal_line)
+
+	GameSession.clear_portal_error()
+	assert_eq(GameSession.apply_class_change_error(), class_line)
+	assert_eq(GameSession.portal_error_text, class_line)
+	assert_ne(GameSession.portal_error_text, portal_line)
+
+	GameSession.clear_portal_error()
+	GameSession._class_change_pending = true
+	GameSession._on_client_portal_error(PB.ErrorCode.COMMAND_NOT_ALLOWED, "host reason")
+	assert_eq(GameSession.portal_error_text, class_line)
+	assert_false(GameSession.portal_error_text.contains("host reason"))
+	assert_false(GameSession._class_change_pending)
+
+	GameSession.clear_portal_error()
+	GameSession._on_client_portal_error(PB.ErrorCode.COMMAND_NOT_ALLOWED, "host reason")
+	assert_eq(GameSession.portal_error_text, portal_line)
+	GameSession.clear_portal_error()
