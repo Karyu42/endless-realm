@@ -136,6 +136,10 @@ var _boss_ally_heals: Dictionary = {} # player_id -> ally-affecting casts during
 var _hazards: Array[HazardState] = []
 var _pattern_jobs: Array[PatternJob] = []
 var _lobby_settings: LobbySettings = null
+## Host playtest log hook, empty unless the host sets it (--warden-log).
+## Gameplay code should call log_warden_event; the sink logs only a slot
+## id and a class id, and never sends anything to clients.
+var warden_log: Callable = Callable()
 
 
 func _init(config: SimConfig = null, start_x: float = 0.0, start_y: float = 0.0, catalog: DataCatalog = null) -> void:
@@ -1577,6 +1581,14 @@ func dungeon_id() -> String:
 ## Read-only view for the host's instance-lifetime code. Does not mutate sim state.
 func boss_defeated() -> bool:
 	return _boss_defeated
+
+
+## Hook for the host's Warden playtest log. No-op unless the host attached
+## a sink. Pass the sim player id of the subject, or -1 when there is none.
+## The sink records only a slot id and a class id.
+func log_warden_event(event: String, player_id: int = -1) -> void:
+	if warden_log.is_valid():
+		warden_log.call(event, player_id)
 
 
 ## Read-only view for the host's instance-lifetime code. Does not mutate sim state.
