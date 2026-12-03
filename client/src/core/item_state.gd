@@ -27,7 +27,7 @@ var tombstone_reason: String = ""
 
 
 func display_name() -> String:
-	return "%s T%d" % [display_base, tier]
+	return GearFormat.display_name(display_base, tier, null)
 
 
 func bag_color_kind(t_star: int) -> String:
