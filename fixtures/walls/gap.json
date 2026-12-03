@@ -1,0 +1,63 @@
+{
+  "notes": "Golden wall gap geometry from docs/design/dungeon-2.md \u00a78 tests 13 and 14.",
+  "row_start": 0.25,
+  "spacing": 0.5,
+  "count": 54,
+  "gap_width": 3.0,
+  "gap_min": 2.0,
+  "gap_max": 25.0,
+  "gap_step": 0.5,
+  "gap_shift_max": 8.0,
+  "lifetime_ticks": 184,
+  "cases": [
+    {
+      "name": "c_10",
+      "c": 10.0,
+      "removed": [
+        8.75,
+        9.25,
+        9.75,
+        10.25,
+        10.75,
+        11.25
+      ],
+      "emitted": 48
+    },
+    {
+      "name": "c_2",
+      "c": 2.0,
+      "removed": [
+        0.75,
+        1.25,
+        1.75,
+        2.25,
+        2.75,
+        3.25
+      ],
+      "kept_edge": 0.25,
+      "emitted": 48
+    },
+    {
+      "name": "shift_clamped",
+      "prev": 5.0,
+      "rolled": 20.0,
+      "c": 13.0
+    },
+    {
+      "name": "shift_kept",
+      "prev": 5.0,
+      "rolled": 8.0,
+      "c": 8.0
+    },
+    {
+      "name": "r_0",
+      "r": 0,
+      "c": 2.0
+    },
+    {
+      "name": "r_46",
+      "r": 46,
+      "c": 25.0
+    }
+  ]
+}

@@ -343,6 +343,27 @@
         "size": "M",
         "damage_key": "p3_lens"
       }
+    },
+    {
+      "id": "regent_walls",
+      "type": "wall",
+      "from_cycle": [
+        "north",
+        "west"
+      ],
+      "spacing": 0.5,
+      "gap_width": 3.0,
+      "gap_min": 2.0,
+      "gap_max": 25.0,
+      "gap_step": 0.5,
+      "gap_shift_max": 8.0,
+      "telegraph_ticks": 20,
+      "speed": 3.0,
+      "range": 27.5,
+      "size": "M",
+      "one_hit_per_target": true,
+      "damage_key": "p2_wall",
+      "trigger": "timer"
     }
   ]
 }
