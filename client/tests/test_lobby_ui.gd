@@ -19,6 +19,7 @@ func after_each() -> void:
 		_host = null
 	GameSession.clear_portal_error()
 	GameSession.clear_join_error()
+	GameSession.class_change.reset()
 	GameSession.interact_pressed = false
 	GameSession.interact_target_id = 0
 

@@ -362,20 +362,6 @@ if enemies_path.exists():
         if isinstance(e, dict) and e.get("id")
     }
 dungeons_dir = root / "dungeons"
-if dungeons_dir.exists() and enemy_ids:
-    for path in sorted(dungeons_dir.glob("*.json")):
-        doc = json.loads(path.read_text(encoding="utf-8"))
-        for room in doc.get("rooms") or []:
-            if not isinstance(room, dict):
-                continue
-            for spawn in room.get("spawns") or []:
-                if not isinstance(spawn, dict):
-                    continue
-                eid = spawn.get("enemy_id")
-                if eid and eid not in enemy_ids:
-                    err(
-                        f"{path}: spawn enemy_id {eid!r} is not in enemies.json"
-                    )
 
 # --- dungeon-2 SE-6: pattern types, found-portal dungeon, dungeon file ids ---
 # The pattern type table: content-v0.1 §5 plus the additions in dungeon-2 §3.
@@ -386,8 +372,31 @@ PATTERN_TYPES = frozenset({
 })
 
 
+# Fields each pattern type may carry. Shared schema properties would otherwise let a ring carry
+# spiral fields, which the sim ignores. A type with no entry here (the dungeon-2 additions) is not
+# field-checked until its schema entries land with the gameplay claim.
+_PATTERN_BASE_FIELDS = frozenset({"id", "type", "trigger"})
+_PATTERN_SHOT_FIELDS = frozenset({"aim", "damage_key", "range", "size", "speed", "start_angle_deg"})
+PATTERN_TYPE_FIELDS = {
+    "fan": _PATTERN_BASE_FIELDS | _PATTERN_SHOT_FIELDS | {"count", "spread_deg"},
+    "ring": _PATTERN_BASE_FIELDS | _PATTERN_SHOT_FIELDS | {
+        "count", "interval_ticks", "rotate_per_fire_deg", "angle_offset_cycle_deg", "skip",
+    },
+    "spiral": _PATTERN_BASE_FIELDS | _PATTERN_SHOT_FIELDS | {
+        "arms", "duration_ticks", "emit_interval_ticks", "rotate_per_emit_deg",
+    },
+    "burst": _PATTERN_BASE_FIELDS | {
+        "child", "interval_ticks", "repeats", "reaim", "angle_offset_per_repeat_deg",
+    },
+    "hazard": _PATTERN_BASE_FIELDS | {
+        "damage_key", "duration_ticks", "max_targets", "placement", "radius", "shape",
+        "slow_pct", "telegraph_ticks", "tick_interval_ticks",
+    },
+}
+
+
 def check_pattern_types(patterns, where="patterns.json"):
-    """Messages for every pattern (and nested child) whose type is not in the table."""
+    """Messages for every pattern (and nested child) with an unknown type or a field its type does not use."""
     msgs = []
 
     def walk(item, loc):
@@ -396,6 +405,10 @@ def check_pattern_types(patterns, where="patterns.json"):
         t = item.get("type")
         if t is not None and t not in PATTERN_TYPES:
             msgs.append(f"{loc}: pattern type {t!r} is not one of {sorted(PATTERN_TYPES)}")
+        allowed = PATTERN_TYPE_FIELDS.get(t) if isinstance(t, str) else None
+        if allowed is not None:
+            for field in sorted(set(item) - allowed):
+                msgs.append(f"{loc}: field {field!r} is not used by pattern type {t!r}")
         child = item.get("child")
         if isinstance(child, dict):
             walk(child, f"{loc}.child")
@@ -431,14 +444,17 @@ def check_dungeon_doc(doc, stem, enemy_ids):
     msgs = []
     if doc.get("id") != stem:
         msgs.append(f"dungeons/{stem}.json: id {doc.get('id')!r} must equal the file name {stem!r}")
-    for room in doc.get("rooms") or []:
+    for i, room in enumerate(doc.get("rooms") or []):
         if not isinstance(room, dict):
             continue
-        for spawn in room.get("spawns") or []:
+        rid = room.get("id", f"[{i}]")
+        for j, spawn in enumerate(room.get("spawns") or []):
             eid = spawn.get("enemy_id") if isinstance(spawn, dict) else None
-            if eid and eid not in enemy_ids:
+            if not isinstance(eid, str) or not eid:
+                msgs.append(f"dungeons/{stem}.json: room {rid!r} spawn [{j}] has no enemy_id")
+            elif eid not in enemy_ids:
                 msgs.append(
-                    f"dungeons/{stem}.json: room {room.get('id')!r} spawn enemy_id {eid!r} is not in enemies.json"
+                    f"dungeons/{stem}.json: room {rid!r} spawn enemy_id {eid!r} is not in enemies.json"
                 )
     return msgs
 
@@ -468,6 +484,12 @@ if check_pattern_types([{"id": "x", "type": "echo", "child": {"type": "swirl"}}]
     err("check_pattern_types accepted an unknown child pattern type")
 if check_pattern_types([{"id": "x", "type": "echo", "child": {"type": "fan"}}]) != []:
     err("check_pattern_types rejected a known pattern type")
+if check_pattern_types([{"id": "x", "type": "ring", "arms": 3}]) == []:
+    err("check_pattern_types accepted a spiral field on a ring")
+if check_pattern_types([{"id": "x", "type": "burst", "child": {"type": "fan", "interval_ticks": 4}}]) == []:
+    err("check_pattern_types accepted a field its type does not use on a child pattern")
+if check_pattern_types([{"id": "x", "type": "beam", "anything": 1}]) != []:
+    err("check_pattern_types field-checked a type that has no field table")
 if check_found_portal_dungeons({"t": {"found_portal_dungeon": "nowhere"}}, {"a"}) == []:
     err("check_found_portal_dungeons accepted an unknown dungeon")
 if check_found_portal_dungeons({"t": {"found_portal_dungeon": "a"}}, {"a"}) != []:
@@ -478,8 +500,18 @@ if check_found_portal_dungeons({"t": {"found_portal_chance": 0.1, "found_portal_
     err("check_found_portal_dungeons rejected a portal row with a known dungeon")
 if check_found_portal_dungeons({"t": {"item_chance": 0.04}}, {"a"}) != []:
     err("check_found_portal_dungeons required found_portal_dungeon on a non-portal row")
-if check_dungeon_doc({"id": "a", "rooms": [{"spawns": [{"enemy_id": "zz"}]}]}, "a", {"e"}) == []:
-    err("check_dungeon_doc accepted an unknown enemy id")
+_unknown_spawn = check_dungeon_doc(
+    {"id": "a", "rooms": [{"id": "drip_hall", "spawns": [{"enemy_id": "zz"}]}]}, "a", {"e"}
+)
+if len(_unknown_spawn) != 1 or "drip_hall" not in _unknown_spawn[0] or "'zz'" not in _unknown_spawn[0]:
+    err("check_dungeon_doc did not report an unknown enemy id once, naming the room")
+_no_enemy = check_dungeon_doc(
+    {"id": "a", "rooms": [{"id": "drip_hall", "spawns": [{"enemy_id": ""}, {"x": 1}]}]}, "a", {"e"}
+)
+if len(_no_enemy) != 2 or any("drip_hall" not in m or "no enemy_id" not in m for m in _no_enemy):
+    err("check_dungeon_doc did not report an empty or missing enemy_id, naming the room")
+if check_dungeon_doc({"id": "a", "rooms": [{"id": "r", "spawns": [{"enemy_id": "e"}]}]}, "a", {"e"}) != []:
+    err("check_dungeon_doc rejected a known enemy id")
 if check_dungeon_doc({"id": "b", "rooms": []}, "a", {"e"}) == []:
     err("check_dungeon_doc accepted an id that differs from the file name")
 

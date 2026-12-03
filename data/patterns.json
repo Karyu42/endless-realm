@@ -240,6 +240,130 @@
       "tick_interval_ticks": 10,
       "damage_key": "p3_beam",
       "trigger": "timer"
+    },
+    {
+      "id": "cantor_echo",
+      "type": "echo",
+      "delay_ticks": 20,
+      "mode": "mirror_point",
+      "trigger": "timer",
+      "child": {
+        "type": "fan",
+        "count": 1,
+        "spread_deg": 0,
+        "aim": "aimed",
+        "speed": 9.0,
+        "range": 10.0,
+        "size": "M",
+        "damage_key": "bolt"
+      }
+    },
+    {
+      "id": "seer_echo_fan",
+      "type": "echo",
+      "delay_ticks": 30,
+      "mode": "mirror_point",
+      "trigger": "ai_step",
+      "child": {
+        "type": "fan",
+        "count": 5,
+        "spread_deg": 50,
+        "aim": "aimed",
+        "speed": 7.5,
+        "range": 11.0,
+        "size": "M",
+        "damage_key": "echo"
+      }
+    },
+    {
+      "id": "regent_echo_fan",
+      "type": "echo",
+      "delay_ticks": 30,
+      "mode": "mirror_point",
+      "trigger": "timer",
+      "child": {
+        "type": "fan",
+        "count": 3,
+        "spread_deg": 24,
+        "aim": "aimed",
+        "speed": 7.0,
+        "range": 16.0,
+        "size": "M",
+        "damage_key": "p1_echo"
+      }
+    },
+    {
+      "id": "regent_echo_fan_p2",
+      "type": "echo",
+      "delay_ticks": 30,
+      "mode": "mirror_point",
+      "trigger": "timer",
+      "child": {
+        "type": "fan",
+        "count": 3,
+        "spread_deg": 24,
+        "aim": "aimed",
+        "speed": 7.0,
+        "range": 16.0,
+        "size": "M",
+        "damage_key": "p2_echo"
+      }
+    },
+    {
+      "id": "regent_lens_fan",
+      "type": "echo",
+      "delay_ticks": 40,
+      "mode": "points",
+      "points": [
+        [
+          -11,
+          -11
+        ],
+        [
+          11,
+          -11
+        ],
+        [
+          -11,
+          11
+        ],
+        [
+          11,
+          11
+        ]
+      ],
+      "trigger": "timer",
+      "child": {
+        "type": "fan",
+        "count": 3,
+        "spread_deg": 30,
+        "aim": "aimed",
+        "speed": 7.0,
+        "range": 16.0,
+        "size": "M",
+        "damage_key": "p3_lens"
+      }
+    },
+    {
+      "id": "regent_walls",
+      "type": "wall",
+      "from_cycle": [
+        "north",
+        "west"
+      ],
+      "spacing": 0.5,
+      "gap_width": 3.0,
+      "gap_min": 2.0,
+      "gap_max": 25.0,
+      "gap_step": 0.5,
+      "gap_shift_max": 8.0,
+      "telegraph_ticks": 20,
+      "speed": 3.0,
+      "range": 27.5,
+      "size": "M",
+      "one_hit_per_target": true,
+      "damage_key": "p2_wall",
+      "trigger": "timer"
     }
   ]
 }

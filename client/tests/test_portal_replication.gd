@@ -442,3 +442,52 @@ func test_session_stop_resets_unknown_id_log_limits() -> void:
 	assert_push_error("DataCatalog: unknown id after_stop")
 	assert_push_error_count(SnapshotDecode.UNKNOWN_ID_LOG_CAP + 2)
 	client.free()
+
+
+func test_instance_row_shows_a_non_empty_display_name() -> void:
+	var listing = PB.InstanceList.new()
+	var info = listing.add_instances()
+	info.set_instance(1)
+	info.set_base_level(1)
+	info.set_capacity(8)
+	info.set_admitted_count(2)
+	info.set_display_name("The Hearth")
+	var rows: Array = SnapshotDecode.instances_from_list(listing)
+	assert_eq(rows.size(), 1)
+	assert_eq(String(rows[0]["display_name"]), "The Hearth")
+	var text := InstanceRowFormat.format(rows[0], _ui)
+	assert_string_contains(text, "The Hearth")
+	assert_string_contains(text, "E1")
+	assert_string_contains(text, "2/8")
+	assert_eq(text.find("The Hearth"), 0)
+	var nameless: Dictionary = (rows[0] as Dictionary).duplicate()
+	nameless["display_name"] = ""
+	var plain: String = InstanceRowFormat.format(nameless, _ui)
+	assert_eq(plain.find("The Hearth"), -1)
+	assert_string_contains(plain, "E1")
+	var missing: Dictionary = nameless.duplicate()
+	missing.erase("display_name")
+	assert_eq(InstanceRowFormat.format(missing, _ui).find("The Hearth"), -1)
+
+
+func test_client_world_source_copies_zone_fields() -> void:
+	var client := LobbyClient.new()
+	var s = PB.Snapshot.new()
+	s.set_tick(9)
+	s.set_zone_id("hearth")
+	s.set_is_town(true)
+	s.set_gate_ready_tick(14)
+	client.last_snapshot = s
+	client.last_tick = 9
+	var src := ClientWorldSource.new(client, _catalog)
+	var snap: WorldSnapshot = src.snapshot()
+	assert_eq(snap.tick, 9)
+	assert_true(snap.zone_known)
+	assert_eq(snap.zone_id, "hearth")
+	assert_true(snap.is_town)
+	assert_eq(snap.gate_ready_tick, 14)
+	# A later call must not share a mutable snapshot.
+	snap.zone_id = "mutated"
+	var again: WorldSnapshot = src.snapshot()
+	assert_eq(again.zone_id, "hearth")
+	client.free()

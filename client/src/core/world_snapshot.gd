@@ -36,6 +36,7 @@ var invuln_ticks: int = 0
 var portals: Array[PortalSnapshot] = []
 var hazards: Array[HazardState] = []
 var beams: Array[BeamState] = []
+var walls: Array[WallState] = []
 ## Host-set zone id from LocalSim.configure_zone(); empty is the Wilds default.
 var zone_id: String = ""
 ## True only for the Hearth (configure_zone(ZONE_HEARTH) and not a dungeon).
@@ -47,6 +48,9 @@ var zone_known: bool = false
 ## Viewer gate deadline from Snapshot.gate_ready_tick (proto field 8);
 ## 0 means the gate is ready. Compare with `tick`.
 var gate_ready_tick: int = 0
+## Viewer's current class id, when the local sim has one. Empty on a
+## decoded remote snapshot, which has no class field yet.
+var player_class_id: String = ""
 var dungeon_id: String = ""
 var dungeon_name: String = ""
 ## vision §6.1 rule 6a: the boss arena is sealed from first damage until it lifts.
@@ -105,6 +109,7 @@ func duplicate_snapshot() -> WorldSnapshot:
 	copy.is_town = is_town
 	copy.zone_known = zone_known
 	copy.gate_ready_tick = gate_ready_tick
+	copy.player_class_id = player_class_id
 	copy.dungeon_id = dungeon_id
 	copy.dungeon_name = dungeon_name
 	copy.arena_sealed = arena_sealed

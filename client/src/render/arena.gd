@@ -45,11 +45,17 @@ var _seal_cue_left: float = 0.0
 var _saw_sealed: bool = false
 var _zone: Label
 var _class_hint: Label
+var _class_picker: ItemList
+var _class_picker_ready: bool = false
 var _hp: Label
 var _level: Label
 var _xp: Label
 var _xp_bar: ProgressBar
 var _inv: Label
+var _gear: Label
+var _gear_ui: GearUiSettings
+var _gear_hud: GearHudFormat
+var _gear_inspect_slot: int = 0
 var _bags: Node2D
 var _bag_views: Dictionary = {}
 var _bag_free: Array[Polygon2D] = []
@@ -138,6 +144,11 @@ func _ready() -> void:
 	_class_hint.add_theme_font_size_override("font_size", 14)
 	_class_hint.add_theme_color_override("font_color", Color(0.82, 0.9, 0.88))
 	_class_hint.visible = false
+	_class_picker = ItemList.new()
+	_class_picker.name = "ClassPicker"
+	_class_picker.visible = false
+	_class_picker.custom_minimum_size = Vector2(0, 72)
+	_class_picker.item_selected.connect(_on_class_picked)
 	_hp = Label.new()
 	_hp.name = "HP"
 	_hp.add_theme_font_size_override("font_size", 16)
@@ -161,6 +172,12 @@ func _ready() -> void:
 	_inv.name = "Inventory"
 	_inv.add_theme_font_size_override("font_size", 14)
 	_inv.add_theme_color_override("font_color", Color(0.82, 0.9, 0.88))
+	_gear = Label.new()
+	_gear.name = "GearInspect"
+	_gear.add_theme_font_size_override("font_size", 13)
+	_gear.add_theme_color_override("font_color", Color(0.82, 0.9, 0.88))
+	_gear.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_gear.visible = false
 	_ability = Label.new()
 	_ability.name = "Ability"
 	_ability.add_theme_font_size_override("font_size", 14)
@@ -170,6 +187,9 @@ func _ready() -> void:
 	_prompt.add_theme_font_size_override("font_size", 18)
 	_prompt.add_theme_color_override("font_color", Color(0.85, 0.95, 0.98))
 	_lobby_ui = LobbyUiSettings.load_default()
+	_gear_ui = GearUiSettings.load_default()
+	if GameSession.catalog != null and _gear_ui != null and _gear_ui.is_valid():
+		_gear_hud = GearHudFormat.new(GameSession.catalog, _gear_ui)
 	_apply_prompt_wrap()
 	_loot_btn = Button.new()
 	_loot_btn.name = "LootButton"
@@ -201,11 +221,13 @@ func _ready() -> void:
 	vbox.add_child(_hint)
 	vbox.add_child(_zone)
 	vbox.add_child(_class_hint)
+	vbox.add_child(_class_picker)
 	vbox.add_child(_hp)
 	vbox.add_child(_level)
 	vbox.add_child(_xp)
 	vbox.add_child(_xp_bar)
 	vbox.add_child(_inv)
+	vbox.add_child(_gear)
 	vbox.add_child(_ability)
 	vbox.add_child(_prompt)
 	vbox.add_child(_loot_btn)
@@ -353,6 +375,7 @@ func _sample_input(delta: float) -> void:
 	for i in range(1, 9):
 		if Input.is_action_just_pressed("inventory_%d" % i):
 			GameSession.inventory_slot = i
+			_gear_inspect_slot = i
 	var feel: FeelSettings = GameSession.feel()
 	var dead: float = feel.gamepad_aim_deadzone if feel != null else 0.0
 	var look := Input.get_vector("aim_left", "aim_right", "aim_up", "aim_down", dead)
@@ -669,6 +692,7 @@ func _update_hud() -> void:
 	var class_text: String = ZoneHudFormat.class_change_hint(snap, _lobby_ui)
 	_class_hint.text = class_text
 	_class_hint.visible = class_text != ""
+	_refresh_class_picker(snap)
 	_hp.text = "HP %d / %d" % [snap.player_hp, snap.player_max_hp]
 	_level.text = "Lv %d" % snap.player_level
 	var need: int = snap.xp_to_next_tenths
@@ -694,7 +718,8 @@ func _update_hud() -> void:
 		eq += " " + snap.equipped_charm.display_name()
 	_inv.text = " ".join(parts) + "  " + eq
 	if snap.pending_glint > 0:
-		_inv.text += "  Glint %d (pending)" % snap.pending_glint
+		_inv.text += "  Glint %s (pending)" % GearFormat.format_amount(snap.pending_glint, _gear_ui)
+	_update_gear_inspect(snap)
 	var focus_show: int = int(snap.player_focus)
 	var ability_name: String = snap.ability_name if snap.ability_name != "" else "Ability"
 	# Remaining cooldown can exceed the current ability's max after a class
@@ -742,6 +767,58 @@ func _update_hud() -> void:
 	_refresh_instance_list()
 
 
+func _refresh_class_picker(snap: WorldSnapshot) -> void:
+	if _class_picker == null:
+		return
+	var enabled: bool = ClassChangeClient.picker_enabled(snap)
+	_class_picker.visible = enabled
+	if not enabled:
+		return
+	if not _class_picker_ready:
+		_fill_class_picker()
+	# Keep the current class highlighted without sending.
+	var current: String = GameSession.class_change.current_class(
+		snap.player_class_id if snap != null else ""
+	)
+	if current != "":
+		for i in range(_class_picker.item_count):
+			if String(_class_picker.get_item_metadata(i)) == current:
+				_class_picker.set_block_signals(true)
+				_class_picker.select(i)
+				_class_picker.set_block_signals(false)
+				break
+
+
+func _fill_class_picker() -> void:
+	_class_picker.clear()
+	if GameSession.catalog == null:
+		return
+	var ids: Array = GameSession.catalog.classes.keys()
+	ids.sort()
+	for id in ids:
+		var def: ClassDef = GameSession.catalog.class_def(String(id))
+		if def == null:
+			continue
+		var label: String = def.display_name if def.display_name != "" else def.id
+		var idx: int = _class_picker.add_item(label)
+		_class_picker.set_item_metadata(idx, def.id)
+	_class_picker_ready = _class_picker.item_count > 0
+
+
+func _on_class_picked(index: int) -> void:
+	if _class_picker == null or index < 0 or index >= _class_picker.item_count:
+		return
+	var class_id: String = String(_class_picker.get_item_metadata(index))
+	var snap := GameSession.curr_snapshot
+	if not ClassChangeClient.picker_enabled(snap):
+		return
+	var now_sec: float = Time.get_ticks_msec() / 1000.0
+	var snap_class: String = snap.player_class_id if snap != null else ""
+	if not GameSession.class_change.should_send(class_id, snap_class, now_sec, GameSession._now_tick()):
+		return
+	GameSession.request_change_class(class_id)
+
+
 func _refresh_instance_list() -> void:
 	if _instance_list == null:
 		return
@@ -760,7 +837,58 @@ func _refresh_instance_list() -> void:
 	_instance_list.visible = _instance_list.item_count > 0
 
 
+func _update_gear_inspect(snap: WorldSnapshot) -> void:
+	if _gear == null:
+		return
+	if _gear_hud == null and GameSession.catalog != null and _gear_ui != null and _gear_ui.is_valid():
+		_gear_hud = GearHudFormat.new(GameSession.catalog, _gear_ui)
+	var item: ItemState = null
+	if snap != null and _gear_inspect_slot >= 1 and _gear_inspect_slot <= snap.inventory.size():
+		item = snap.inventory[_gear_inspect_slot - 1]
+	if item == null or _gear_hud == null:
+		_gear.text = ""
+		_gear.visible = false
+		return
+	var equipped: ItemState = _equipped_for_slot(snap, item.slot)
+	var text: String = _gear_hud.panel_text(item, equipped, _gear_content_level(snap), snap.player_level, _in_hearth(snap))
+	_gear.text = text
+	_gear.visible = text != ""
+
+
+func _equipped_for_slot(snap: WorldSnapshot, slot: String) -> ItemState:
+	if snap == null:
+		return null
+	match slot:
+		ItemState.SLOT_WEAPON:
+			return snap.equipped_weapon
+		ItemState.SLOT_ARMOR:
+			return snap.equipped_armor
+		ItemState.SLOT_CHARM:
+			return snap.equipped_charm
+	return null
+
+
+func _gear_content_level(snap: WorldSnapshot) -> int:
+	if snap == null:
+		return 1
+	if snap.dungeon_id != "" or (snap.zone_known and snap.zone_id != "" and snap.zone_id != "wilds" and snap.zone_id != LocalSim.ZONE_HEARTH):
+		for enemy in snap.enemies:
+			if enemy != null and enemy.content_level > 0:
+				return enemy.content_level
+	return maxi(snap.player_level, 1)
+
+
+func _in_hearth(snap: WorldSnapshot) -> bool:
+	if snap == null or not snap.zone_known:
+		return false
+	return snap.is_town or snap.zone_id == LocalSim.ZONE_HEARTH
+
+
 func _bag_color(kind: String) -> Color:
+	if _gear_ui != null and _gear_ui.is_valid():
+		var packed: Color = _gear_ui.bag_color(kind)
+		if packed.a > 0.0:
+			return packed
 	match kind:
 		"teal":
 			return BAG_TEAL
