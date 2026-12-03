@@ -34,6 +34,8 @@ static func load_from(data_dir: String) -> DataCatalog:
 	cat.scaling = SimScaling.from_json(DataCatalog._read_json(data_dir.path_join("scaling.json")))
 	cat.loot = LootTables.from_json(DataCatalog._read_json(data_dir.path_join("loot.json")))
 	cat.feel = FeelSettings.from_json(DataCatalog._read_json(data_dir.path_join("feel.json")))
+	cat.gear_tiers = GearTiers.from_json(DataCatalog._read_json(data_dir.path_join("gear_tiers.json")))
+	cat._check_g100_parity()
 	cat.report_unknown_ids()
 	cat._warn_loop_interval_conflicts()
 	return cat
@@ -47,6 +49,7 @@ var dungeons: Dictionary = {} # String -> DungeonDef
 var scaling: SimScaling = SimScaling.new()
 var loot: LootTables = LootTables.new()
 var feel: FeelSettings = FeelSettings.new()
+var gear_tiers: GearTiers = GearTiers.new()
 
 
 ## Merge an extra { "patterns": [...] } file, used for fixtures-only defs.
@@ -248,6 +251,11 @@ func unknown_reference_ids() -> PackedStringArray:
 			if not seen.has(mid):
 				ids.append(mid)
 				seen[mid] = true
+	if gear_tiers != null:
+		for mid in gear_tiers.missing_pack_ids():
+			if not seen.has(mid):
+				ids.append(mid)
+				seen[mid] = true
 	for did in dungeons.keys():
 		var ddef: DungeonDef = dungeons[did] as DungeonDef
 		if ddef == null:
@@ -268,6 +276,18 @@ func unknown_reference_ids() -> PackedStringArray:
 					ids.append(eid)
 					seen[eid] = true
 	return ids
+
+
+func _check_g100_parity() -> void:
+	# gear-tiers.md §8.1: g100 must equal 100 × scaling.json g_intercept / g_per_tier.
+	if gear_tiers == null or scaling == null:
+		return
+	if not gear_tiers._present.has("g100.intercept") or not gear_tiers._present.has("g100.per_tier"):
+		return
+	if gear_tiers.g100_intercept != scaling.g100_intercept:
+		report_unknown_id("gear_tiers.g100.intercept")
+	if gear_tiers.g100_per_tier != scaling.g100_per_tier:
+		report_unknown_id("gear_tiers.g100.per_tier")
 
 
 func report_unknown_ids() -> void:

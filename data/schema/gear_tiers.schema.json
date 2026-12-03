@@ -1,0 +1,109 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://endless-realm.local/schema/gear_tiers.schema.json",
+  "title": "Endless Realm gear tier limits, costs and the boss_deep row",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "limits",
+    "g100",
+    "tier_up",
+    "salvage",
+    "sell",
+    "vendor",
+    "tier_rows"
+  ],
+  "properties": {
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["e_max", "t_max", "tier_up_batch_max"],
+      "properties": {
+        "e_max": { "type": "integer", "minimum": 1 },
+        "t_max": { "type": "integer", "minimum": 0 },
+        "tier_up_batch_max": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "g100": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["intercept", "per_tier"],
+      "properties": {
+        "intercept": { "type": "integer" },
+        "per_tier": { "type": "integer" }
+      }
+    },
+    "tier_up": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["dust_coef", "glint_coef", "bands"],
+      "properties": {
+        "dust_coef": { "type": "integer" },
+        "glint_coef": { "type": "integer" },
+        "bands": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "from_tier", "dust_pct", "glint_pct"],
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "from_tier": { "type": "integer", "minimum": 0 },
+              "dust_pct": { "type": "integer", "minimum": 1 },
+              "glint_pct": { "type": "integer", "minimum": 1 }
+            }
+          }
+        }
+      }
+    },
+    "salvage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["dust_coef"],
+      "properties": {
+        "dust_coef": { "type": "integer" }
+      }
+    },
+    "sell": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["glint_coef"],
+      "properties": {
+        "glint_coef": { "type": "integer" }
+      }
+    },
+    "vendor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["glint_coef", "max_tier_offset"],
+      "properties": {
+        "glint_coef": { "type": "integer" },
+        "max_tier_offset": { "type": "integer" }
+      }
+    },
+    "tier_rows": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["boss_deep"],
+      "properties": {
+        "boss_deep": { "$ref": "#/$defs/tier_row" }
+      }
+    }
+  },
+  "$defs": {
+    "tier_row": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["offset", "w"],
+        "properties": {
+          "offset": { "type": "integer" },
+          "w": { "type": "integer", "minimum": 0 }
+        }
+      }
+    }
+  }
+}

@@ -7,6 +7,11 @@ var m_intercept: float = 1.0
 var m_per_level: float = 0.05
 var g_intercept: float = 1.0
 var g_per_tier: float = 0.25
+## Integer form of g: g100(T) = intercept + per_tier × T (gear-tiers.md §2).
+## Filled from scaling.json as 100 × the floats, then checked against
+## data/gear_tiers.json in DataCatalog.
+var g100_intercept: int = 0
+var g100_per_tier: int = 0
 var kill_xp_coef: float = 10.0
 var kills_to_level_base: float = 10.0
 var kills_to_level_coef: float = 2.0
@@ -50,6 +55,8 @@ static func from_json(d: Dictionary) -> SimScaling:
 	s.m_per_level = float(d.get("m_per_level", 0.05))
 	s.g_intercept = float(d.get("g_intercept", 1.0))
 	s.g_per_tier = float(d.get("g_per_tier", 0.25))
+	s.g100_intercept = round_half_up(s.g_intercept * 100.0)
+	s.g100_per_tier = round_half_up(s.g_per_tier * 100.0)
 	var xp: Variant = d.get("xp", {})
 	if xp is Dictionary:
 		s.kill_xp_coef = float(xp.get("kill_xp_coef", 10.0))
@@ -119,10 +126,48 @@ func g(tier: int) -> float:
 	return g_intercept + g_per_tier * float(maxi(tier, 0))
 
 
+## g100(T) = 100 + 25 T at the packed coefficients. Integer, T ≥ 0.
+func g100(tier: int) -> int:
+	return g100_intercept + g100_per_tier * maxi(tier, 0)
+
+
 func t_star(content_level: int) -> int:
 	if content_level <= 0:
 		return 0
 	return int(content_level / 5)
+
+
+## T_eff = min(T, T*(E) + 3) (vision §4.1). T and E are clamped at 0.
+func t_eff(tier: int, content_level: int) -> int:
+	var t: int = maxi(tier, 0)
+	return mini(t, t_star(content_level) + GearTiers.T_EFF_ABOVE_STAR)
+
+
+## Half-up of coef × g(T) in integer hundredths: (coef × g100 + 50) div 100.
+## Used for armor HP/Ward and charm HP/Ward (gear-tiers.md §2).
+func scaled_stat(coef: int, tier: int) -> int:
+	return div_half_up(coef * g100(tier), 100)
+
+
+## Weapon projectile damage in hundredths: base × g100. Exact, never rounded.
+func weapon_damage_hundredths(base: int, tier: int) -> int:
+	return base * g100(tier)
+
+
+## Twice the projectile damage. Exact for the packed even bases (12, 14, 30),
+## so a half-damage like 37.5 is 75 (gear-tiers.md §9 w.*.x2 goldens).
+func weapon_damage_x2(base: int, tier: int) -> int:
+	return (2 * base * g100(tier)) / 100
+
+
+## Integer half-up division: (n × 2 + d) div (2 d) for d > 0 (gear-tiers.md §5).
+static func div_half_up(numer: int, denom: int) -> int:
+	if denom <= 0:
+		push_error("SimScaling.div_half_up: non-positive denom %s" % denom)
+		return 0
+	if numer >= 0:
+		return (numer * 2 + denom) / (2 * denom)
+	return -(((-numer) * 2 + denom) / (2 * denom))
 
 
 func type_mult(rank: String) -> int:
