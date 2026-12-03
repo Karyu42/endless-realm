@@ -288,7 +288,7 @@ Whoever opens a portal (a dungeon instance; a whole server instance or shard is 
 11. **Entering and leaving (Godot host):**
    - **Leaving:** a player leaves an instance only by its exit portal, by death, by the return to the Hearth after linger (§7.3), by instance collapse (rule 8), which moves them to the Hearth, or by a different-class join after linger (content-v0.1 §1, class lock), which also moves them to the Hearth. The proto `LeaveInstance` command is refused.
    - **Entering:** a player enters an instance only at its entrance portal (including the Hearth portal board for rule 9 re-entry). Joining an instance by id (proto `JoinInstance`) is disabled.
-   - **Dungeon list (`ListInstances`, informational only, #91):** each dungeon's capacity and admitted count are public. Only the live player count is per-viewer: it is shown only to players who were admitted to that dungeon.
+   - **Dungeon list (`ListInstances`, informational only, #91):** each dungeon's capacity and admitted count are public. The admitted count is the number of unique characters ever admitted to that instance, on every door type, persistent ones (the practice vault) included; it is not current occupancy. Only the live player count is per-viewer: it is shown only to players who were admitted to that dungeon.
    - The entrance rules above (rules 2, 5, 6a, 8 and 9), the #55 host routing, and the practice-vault rules (content-v0.1 §2.5) apply to every entry and exit.
 
 ## 7. Death modes [v0.1]
@@ -303,7 +303,8 @@ Each character is created as **Standard** or **Hardcore**. The mode is fixed for
 - **Safe zone:** the Hearth has no enemies, and nothing damages players there, from any source. There is no PvP in v0.1 (§3.2). Players may fire and use abilities in the Hearth; these deal no damage and still spend Focus and cooldown. The rule 7 activity stamp (§6.1) is per instance and re-seeded at each sim entry, so Hearth activity never counts toward boss credit.
 - **Hearth arrivals:** these all land in the Hearth:
   - **Fresh join:** full max HP. Focus and cooldown follow the content-v0.1 §1 join-state rules, so a first join this host session starts ready. A fresh join is a Hearth entry, so its banking event is a no-op.
-  - **Standard respawn (§7.2):** full HP, full Focus and all cooldowns ready. Fresh joins and Standard respawns are the only arrivals at full HP.
+  - **Standard respawn (§7.2):** full HP, full Focus and all cooldowns ready. Fresh joins, Standard respawns and incident reverts whose character hasn't respawned yet (§7.3) are the arrivals at full HP.
+  - **Practice-vault death (content-v0.1 §2.5):** the character arrives with its practice entry state, and no respawn fee is taken.
   - **Living arrivals:** a dungeon exit portal, instance collapse (§6.1 rule 8; a body lingering at collapse moves to the Hearth as a living arrival and banks once, on reconnect), or the reconnect of a character that survived linger (§7.3). These keep the character's current HP, Focus and cooldown, adjusted only for elapsed time per the content-v0.1 §1 join-state rules. A character that survives linger while disconnected is placed in the Hearth when it reconnects, not at linger expiry.
   - **Different-class join:** arrives with `HP = min(current HP, new class max HP)`, per content-v0.1 §1.
 
@@ -339,13 +340,17 @@ At the death event, before any respawn, the server applies steps 1–3 in order,
     - **Scope:** a window covers the instance, or the whole server for a manual one, from 30 s before the fault until it ends.
     - **End:**
       - An automatic window ends when the instance is declared lost (a worker crash, or a tick stall over 10 s ends the instance), or once its tick has been healthy for 30 s in a row (no tick more than 100 ms late).
-      - Automatic windows last at most 15 min unless on-call extends them.
-      - A manual window ends when on-call closes it, with a required reason.
+      - Automatic windows last at most 15 min unless the host admin extends them. A host-admin extension adds up to 15 min each time and needs a reason. An automatic window's total length, extensions included, is capped at 2 h.
+      - A manual window has no cap and ends when the host admin closes it, with a required reason.
     - **Instance lost to a fault:**
       - Players are placed in the Hearth on reconnect, and their pending loot **banks normally**, so it is not forfeited.
       - The opener gets back the Riftstone deposit and a freshly minted Vault Sigil (new `item_uid`, reason `INCIDENT_REFUND`).
       - Ground drops nobody picked up are tombstoned `EXPIRED`, with no further compensation in v0.1.
-    - **Reverts:** deaths inside a window are reverted. The character is restored, tombstoned items are un-tombstoned, and the fee and pending loss are refunded. One audit row is written per revert, with the incident id, actor, character and items. Manual reverts are allowed up to 72 h after the death.
+    - **Reverts:** deaths inside a window are reverted. A revert restores economy, items and life status only, never HP or position.
+      - If the character hasn't respawned yet, it comes back in the Hearth at full HP, full Focus and cooldowns ready, with no fee, as a Hearth arrival with a normal banking event (§7.1).
+      - If the character has already respawned, only the economy and items are restored: the fee and pending loss are refunded, and tombstones are undone.
+      - For hardcore, Fallen becomes alive again and arrives in the Hearth the same way (full HP, full Focus and cooldowns ready, no fee, as a Hearth arrival).
+      One audit row is written per revert, with the incident id, actor, character and items. Manual reverts are allowed up to 72 h after the death.
 - **Leaderboard (⚠ Hosting: per lobby in v0.1, no global board; Offline-flagged characters are never listed, §11.6–11.7):** there are boards for all time and for each season. Ranking is by level, then total XP, then the earliest time the level was reached, with filters per class. Alive and Fallen characters are both listed, with a status badge.
 - **Reward:** hardcore earns no power bonus. Leaderboard ranks and milestones (level 20/50/100 reached in hardcore) give cosmetic titles and portal trails only.
 
@@ -650,7 +655,7 @@ The host also has a **host admin** role for kicks, bans, freezes, incident windo
 | §8.4 Account-age gate, new-account cap | Central account age and hours | **Per lobby:** account age is the time since the profile was created in *this lobby*, and hours played are hours *in this lobby*. Same thresholds (D11). Hosts can turn the gate off (§11.3) | D24 |
 | §8.5 Abuse review, D16 | Central review queue and private ops doc | Flags go to the lobby's host admin, and bans are per lobby. The host software is open source and runs on players' machines, so any detection threshold it contains is effectively public. v0.1 relies on host authority over clients (§8.2, `stack.md`), not on secret thresholds. The private ops doc covers only official services such as the listing service | D27 |
 | §7.3 Hardcore leaderboard | One global board | **Per-lobby boards only**, labelled with the lobby name. Offline-flagged characters are never listed | D25, D27 |
-| §7.3 Incident windows and reverts | On-call ops | Automatic windows still open when the host's sim crashes, restarts or stalls (same triggers). Manual windows, extensions and reverts are done by the host admin, with the same audit rows | — |
+| §7.3 Incident windows and reverts | On-call ops | Automatic windows still open when the host's sim crashes, restarts or stalls (same triggers). A host-admin extension adds up to 15 min each time and needs a reason. An automatic window's total length, extensions included, is capped at 2 h. A manual window has no cap and closes with a reason. Manual windows, extensions and reverts are done by the host admin, with the same audit rows | — |
 | §6.1 Party cap 8, n snapshots | 8-player instances; n fixed at room activation and arena seal | Instance cap = the lobby's max players. Scaling uses `n_peak` (§3.5) | D18, D20 |
 | §9 Seasons and cosmetics | Central season service; account-wide unlocks | Season dates ship in the data pack (UTC), so every lobby and offline play share Season 0's dates. Sparks, the track and unlocks are **per lobby** (per device offline). Cosmetic tokens trade only inside their lobby; one carried in an import is a new token there. No paid cosmetics | D28 |
 | `stack.md` | Official Go server + Postgres; email + password | Godot host (Go = reference/test harness, D24). Identity is D31: a device key, an account per lobby, no email/password and no central account service. It uses per-lobby HKDF-derived Ed25519 keys and a mandatory passphrase-encrypted backup file, with no recovery phrase (§11.2). Argon2id costs, sizes, file layout and test vectors: specified in stack.md (Identity) by the host-lobby protocol PR. Android is join-only in v0.1 (D29). The internet listing is in scope (D22). `stack.md` is owned by the Server Engineer; this doc doesn't edit it | D24 |

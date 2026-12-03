@@ -306,7 +306,7 @@ The practice slice of the Hollowmere Vault (from #49) is entered through the pra
   - What the player **brought in is kept unchanged**, carry and pending Riftstone included; it is never stripped or reduced.
   - Only what was **gained or changed inside** is discarded: XP and levels, currency or season progress (Glint, Riftstone, Echo Dust, Sparks or any other), and any gear.
   - Consumables or anything else used up inside also **come back on the way out**, because the whole inventory and equipment are restored to the entry snapshot.
-  - HP and Focus/cooldown are not progression; they carry out as they are, like any portal move.
+  - On a living exit, HP and Focus/cooldown are not progression; they carry out as they are, like any portal move. A practice death follows the practice-death rule above (and vision §7.2).
   - The vault drops no found portals, and no onward portal can be entered from inside it.
   - That's why the resets are free.
 - **Yard credit is separate:** the §2.4 credit (base `killXP(1)`, 1 Glint, loot at `T* = 0`) applies to the practice yard only, not to the practice vault.
