@@ -14,7 +14,7 @@ Status: draft for review · Owner: Game Design · Audience: Gameplay Engineer, S
 | P2 | Clarify | **Player max HP is a whole number:** `MaxHP = (classBaseHP × m100(Le) + 50) div 100 + gear HP`. Vision §3.2 doesn't say how to round the class part. |
 | P3 | **Proposed** | **Arithmetic guard rails, not game caps:** `E_MAX = 1,000,000`, `T_MAX = 250,000`. Reaching `E_MAX` takes about 3.6×10¹⁰ on-level kills, which is about 2,300 years at 2 s a kill. They exist so every integer in the game stays inside 64 bits (§5). Content level is `min(E, E_MAX)`, level-ups stop at `E_MAX`, and tier-ups stop at `T_MAX`. |
 | P4 | **Proposed** | **Batch tier-up:** one transaction raises an item by `k` tiers, `1 ≤ k ≤ 1000`. Without it, T1000 means 1000 separate confirmations. |
-| P5 | **Proposed** | **A new drop row `boss_deep`** (§4.3) that new dungeons can use. Nothing in v0.1 uses it. |
+| P5 | **Proposed** | **A new drop row `boss_deep`** (§4.3) that new dungeons can use. The Sunken Orrery's Orrery Regent uses it (`dungeon-2.md`). |
 | P6 | **Proposed** | **New file `data/gear_tiers.json`** (and its schema) for the numbers that have no data home today: limits, tier-up costs, salvage, sell, vendor, and band names (§8). |
 | P7 | Clarify | **Where and how a tier-up happens:** at the Hearth, with the error codes in §3.2. Vision names the cost but not the place. |
 
@@ -77,7 +77,7 @@ Cumulative from T0 to `T` (closed form, valid at the defaults): `Glint = 100 T +
 Other prices, each rounded half-up in hundredths (P1):
 - **Salvage:** `Dust = (5 × g100 + 50) div 100`.
 - **Sell:** `Glint = (10 × g100 + 50) div 100`.
-- **Vendor:** `Glint = 40 g = 40 + 10 T`, sold up to tier `T*(Lp) − 2` (vision §5).
+- **Vendor:** `Glint = 40 g = 40 + 10 T`, sold up to tier `max(0, T*(Lp) − 2)` (vision §5), so T0 is always for sale.
 
 **Ledger invariant (property test):** for every `T ≥ 1`, the sell Glint is below the vendor price and below the tier-up Glint into `T`, and the salvage Dust is below the tier-up Dust into `T`.
 
@@ -86,10 +86,18 @@ Other prices, each rounded half-up in hundredths (P1):
 1. **A tier-up always succeeds.** There is no failure chance, no downgrade, no item loss and no pity counter. The only way it fails is a refused request, and a refused request takes nothing.
 2. **One atomic transaction:** debit Dust and Glint, raise `tier` by `k`, write the ledger entries. The `item_uid` stays the same, and no other item field changes, including any trade hold.
 3. **Idempotent** per client request id (vision §8.2): sending it again changes nothing.
-4. **Where:** in the Hearth, on an item the character's account owns (inventory or stash).
-5. **Refused with an error and no change:** item not owned (`NOT_OWNER`), item or wallet frozen (vision §8.2, `FROZEN`), not enough Dust or Glint (`INSUFFICIENT_FUNDS`), `tier + k > T_MAX` (`TIER_MAX`), or `k` outside 1–1000 (`INVALID_STEPS`).
+4. **Where:** in the Hearth, on an item the character's account owns. Tier-up, salvage and sell are Hearth-only in v0.1.
+5. **Refused with an error and no change:** item not owned (`NOT_OWNER`), item or wallet frozen (vision §8.2, `FROZEN`), not enough Dust or Glint (`INSUFFICIENT_FUNDS`), `tier + k > T_MAX` (`TIER_MAX`), or `k` outside 1–1000 (`INVALID_STEPS`). Selling or salvaging an equipped item is rejected with `ITEM_EQUIPPED`; the item must be unequipped first. Tier-up of an equipped item is allowed.
 6. **Charms:** the line and any Stride or Tempo roll stay as they are. Only the scaled value is recomputed. A charm re-roll still costs a flat 2 Riftstone at any tier (vision §5).
 7. **No other tier ceiling.** Gear above `T*(E) + 3` adds no power against enemies of level E (vision §4.1, D7), so the client shows "no extra power at your current level" next to such a step. The step is still allowed, because the gear is useful in deeper content.
+
+
+### 3.3 Vendor stock, place and equipped items
+
+- The vendor sells tiers up to `max(0, T*(Lp) − 2)`, so T0 is always for sale.
+- Tier-up, salvage and sell are Hearth-only in v0.1.
+- Selling or salvaging an equipped item is rejected with `ITEM_EQUIPPED`; the item must be unequipped first.
+- Tier-up of an equipped item is allowed.
 
 ## 4. Drops by content level and multiplier
 
@@ -416,6 +424,6 @@ Suggested order: G1 and G2 first (everything else reads them), then S1 and S2, t
 ## 11. Tuning knobs (Design's call, after playtests)
 
 - `glint_pct` and `dust_pct` per band (§7), the first lever if banked currency piles up in bands D–E.
-- The `boss_deep` weights (§8.2) once a second dungeon uses it.
+- The `boss_deep` weights (§8.2); the Orrery Regent uses this row (`dungeon-2.md`).
 - The reference model's 2 s a kill and the 4% item chance (the farm times in §6.2 scale directly with both).
 - The two guard rails `E_MAX` and `T_MAX` only change if the widths in §5 change.

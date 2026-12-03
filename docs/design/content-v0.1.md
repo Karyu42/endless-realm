@@ -77,7 +77,7 @@ Stats, Focus (100, 5/s regen), costs, cooldowns and the ability rules are in vis
   - Exception: the listen-host player takes over the sim's built-in player, which is already in the sim before the first step. Leaving before the first tick therefore snapshots the ready first-join state, and the rejoin starts **ready**. This is intended, since nothing is gained by it.
 - **Phase 1 (implemented, #52):** the listen-host player and local players are verified by the host itself. `remove_local_player()` returns a single-use, host-issued token, and passing it to `add_local_player(character, rejoin_token)` restores the snapshot.
   - **Remote joins start conservative** every time: 0 Focus and the ability on full cooldown.
-  - **Reconnect token no longer in the store:** before #50, a join whose reconnect token is no longer in the host's rejoin store starts with full HP, 0 Focus and the ability on a 160-tick cooldown, not the ready fresh-join state.
+  - **Reconnect token no longer in the store:** before #50, a join whose reconnect token is no longer in the host's rejoin store starts with full HP, 0 Focus and the ability on full cooldown (`ability_cooldown_max` for that ability: Thorn Ward 160, Kindle Pulse 120, Slipstep 60), not the ready fresh-join state.
 - **Phase 2 (after the handshake identity PR, #50):** remote joins switch to the same rules, keyed by the character id that the handshake has verified. After #50, a verified identity uses the normal join-state rules, including for this case.
 - **Remote wallet and inventory before #50:** in a hosted lobby, a remote player gets a session-only wallet and inventory. Nothing is persisted. There is no trade and no deposit to anything shared, nothing moves into a persistent account, and it is discarded when the session ends.
 
@@ -282,7 +282,7 @@ For **timer-triggered patterns** (`trigger: timer`), "every X s" is measured fro
   2. `matron_peal` (1.0 s): two volleys 0.5 s apart. Each volley is 7 bullets in a fan with 70° total spread, aimed, speed 7, range 10.5, size M, 22 damage.
   3. `matron_brood`: below 50% HP only, once every second cycle. She summons 3 Burrmites at her level next to her. They give no loot, XP or Glint, and a cap of 6 summons can be alive at once.
   4. A 1.5 s pause.
-- **Portal drop:** on death, there is a 10% chance a found Hollowmere Vault portal appears where she died (vision §6, and §3.5 here).
+- **Portal drop:** on death, there is a 10% chance a found Hollowmere Vault portal appears where she died (vision §6, and §3.5 here). Portal chance is set per elite.
 - **Loot:** she uses the normal-enemy rules of vision §4.2 (4%, Normal row) and Glint rule of vision §5. Her XP is the vision §3.4 elite ×5.
 
 ### 2.4 Practice yard
@@ -323,7 +323,7 @@ The practice slice of the Hollowmere Vault (from #49) is entered through the pra
 Base level 10. B, E and M are as in vision §6. Player cap, lifetimes and re-entry are as in vision §6.1; scaling is vision §3.5.
 
 ### 3.1 Layout
-The vault is a linear crypt of sunken candle halls: 6 rooms joined by 3-tile-wide corridors. The layout is hand-authored, not procedural, in v0.1.
+The vault is a linear crypt of sunken candle halls: 6 rooms joined by 3-tile-wide corridors. The layout is hand-authored, not procedural, in v0.1. Rooms 4–6 (Censer Gallery, Wax Chapel, Warden's Sanctum) arrive with PR #120. Until that PR lands, the packed layout is still 3 rooms (Antechamber, Drip Hall, Wick Kennels).
 
 ```
 [1 Antechamber] → [2 Drip Hall] → [3 Wick Kennels] → [4 Censer Gallery] → [5 Wax Chapel] → [6 Warden's Sanctum (boss)]
@@ -412,13 +412,13 @@ The thresholds are fractions of the scaled max HP. A transition happens on the f
 There are two ways in.
 
 **A. Found portal (Wilds, free, M = 1.00).**
-- An elite (in v0.1, the Mirebell Matron) has a 10% chance to leave a Vault portal when it dies (vision §6). With 2 Matrons alive and a 4 min respawn plus about 25 s solo kill time, that works out to about one free portal every 20 min per world.
-- It is M = 1.00 with no deposit and no opener. B is the higher of 10 and the Matron's level, so E is 16–20.
+- Portal chance is set per elite (vision §6). The Mirebell Matron has a 10% chance to leave a Hollowmere Vault portal when it dies. With 2 Matrons alive and a 4 min respawn plus about 25 s solo kill time, that works out to about one free Vault portal every 20 min per world. The Glasswater Seer has a 15% chance to leave a Sunken Orrery portal (`dungeon-2.md`).
+- A found Vault portal is M = 1.00 with no deposit and no opener. B is the higher of 10 and the Matron's level, so E is 16–20.
 - Lifetimes, the join floor and the player cap are as in vision §6.1.
 
 **B. Opened portal (Hearth portal board, chosen M).**
-- Opening uses one **Vault Sigil** and, when M > 1.00, the Riftstone deposit. They are taken in one transaction with the instance's creation (vision §6).
-- The Sigil's price (`150 × m(Lp)` Glint), tradeability, the `CONSUMED` tombstone and the fault refund are as in vision §5, §6 and §7.3.
+- Opening uses the matching **Sigil** (a Vault Sigil for the Hollowmere Vault, an Orrery Sigil for the Sunken Orrery) and, when M > 1.00, the Riftstone deposit. They are taken in one transaction with the instance's creation (vision §6).
+- Sigil prices, tradeability, the `CONSUMED` tombstone and the fault refund are as in vision §5, §6 and §7.3. The Vault Sigil is `150 × m(Lp)` Glint; the Orrery Sigil is `175 × m(Lp)` Glint (`dungeon-2.md`).
 - **Source:** Sigils come only from the Hearth vendor in v0.1 (vision §5). Nothing drops them.
 - **Binding (content-level clarification, consistent with vision's "not tradeable"):** a Sigil is bound to the character who bought it. It can sit in that character's inventory or in the stash. A Sigil in the stash keeps `owner_character` = the buyer, and only the buyer can withdraw or use it, even though the stash is shared by the account. It can't be traded, given away or moved to another character. Sigils stack to 10 per slot. If the buyer is Fallen or deleted, their bound Sigils are tombstoned `CONSUMED` (§0.3).
 
@@ -536,7 +536,11 @@ data/
 | `spiral` | K arms that each emit one bullet every interval, rotating as they go. Emits happen at ticks 0, e, 2e … **strictly less than** `duration_ticks` (exclusive), so `wisp_spiral` (e 4, duration 40) gives 10 emits. **Defaults:** `aim: "aimed"` (arm 0 points at the target on emit 0; the other arms are offset by 360°/K) and `start_angle_deg: 0`. `matron_tolling` and `warden_spiral` use these defaults | `arms`, `emit_interval_ticks`, `rotate_per_emit_deg`, `duration_ticks` (0 = until the phase ends) |
 | `burst` | Repeats a child pattern N times | `repeats`, `interval_ticks`, `reaim` (bool), `angle_offset_per_repeat_deg`, `child` (inline pattern) |
 | `line_drop` | While the source moves, emits bullets at angles relative to its heading | `emit_interval_ticks`, `emits`, `angles_rel_heading_deg[]` |
-| `hazard` | A ground area that hurts and/or slows players inside it. Each pool is **placed at the target's position on the spawn tick**, when the telegraph starts, and doesn't move. The telegraph runs `telegraph_ticks` with no effect, then the pool is active for `duration_ticks`. Damage applies on active ticks 0, t, 2t … < duration. `warden_pools`: 20-tick (1.0 s) telegraph, then 80 ticks (4.0 s) active, 5.0 s in total, so a player who stays in it takes at most 8 hits | `shape` (`circle`), `radius`, `placement` (`under_targets`), `max_targets`, `telegraph_ticks`, `duration_ticks`, `tick_interval_ticks`, `damage_key`, `slow_pct` |
+| `hazard` | A ground area that hurts and/or slows players inside it. Each pool is **placed at the target's position on the spawn tick**, when the telegraph starts, and doesn't move. The telegraph runs `telegraph_ticks` with no effect, then the pool is active for `duration_ticks`. Damage applies on active ticks 0, t, 2t … < duration. `warden_pools`: 20-tick (1.0 s) telegraph, then 80 ticks (4.0 s) active, 5.0 s in total, so a player who stays in it takes at most 8 hits | `shape` (`circle` or `cell`), `radius`, `placement` (`under_targets`), `max_targets`, `telegraph_ticks`, `duration_ticks`, `tick_interval_ticks`, `damage_key`, `slow_pct` |
+| `beam` | A telegraphed sweeping line, not a bullet. See `dungeon-2.md` §3.1 | `beams`, `sweep_deg`, `sweep_ticks`, `alternate_dir`, `telegraph_ticks`, `length`, `width`, `tick_interval_ticks` |
+| `echo` | A delayed mirrored copy of a `child` pattern. See `dungeon-2.md` §3.2 | `delay_ticks`, `mode` (`mirror_point` or `points`), `child` |
+| `wall` | A straight row of bullets with a moving gap. See `dungeon-2.md` §3.3 | gap and shift fields in `dungeon-2.md` §3.3 |
+| `tether` | A link to a picked player that deals damage until it ends. See `dungeon-2.md` §3.5 | fields in `dungeon-2.md` §3.5 |
 
 *Common fields* (all bullet types):
 - `speed`, `range`, `size`, `damage_key`
