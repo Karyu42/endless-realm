@@ -199,6 +199,8 @@ class HostPlayer:
 	var pending_class_id: String = ""
 	## Tick of the death event already raised for the current body (-1 alive).
 	var death_event_tick: int = -1
+	## Absolute host-session tick; preserved across every disconnect path.
+	var respawn_tick: int = -1
 	var seq: int = 0
 	## Last seq handed to LocalSim.apply_input. rule 7 activity tracks
 	## received input frames: is_new_frame is true only when seq advanced
@@ -308,11 +310,15 @@ const HEARTH_GATE := Vector2(8.0, 2.0)
 const HEARTH_ARRIVAL := Vector2(8.0, 4.0)
 ## Asked-for HP on a Standard respawn; the sim caps it at the body's max.
 const FULL_HP := 1 << 30
+## vision §7.2 step 4: a connected Standard character respawns automatically
+## after a 3 s death screen (no button), counted from its death event.
+const RESPAWN_DELAY_TICKS: int = 3 * SimConstants.TICK_HZ
 ## vision §6.1 rule 8: an instance lasts at most 30 min, then collapses and
 ## everyone inside is moved to the Hearth.
 const INSTANCE_MAX_LIFETIME_TICKS: int = 30 * 60 * SimConstants.TICK_HZ
 var death_events: int = 0
 var hearth_entries: int = 0
+var respawns: int = 0
 var collapses: int = 0
 ## After any crossing, either gate refuses that character for this long.
 const GATE_COOLDOWN_TICKS: int = 5 * SimConstants.TICK_HZ
@@ -415,7 +421,8 @@ func _configure_sim() -> void:
 ## A permanent safe zone, separate from both the Wilds and dungeon slices.
 ## No combat content is configured here. Every arrival of vision §7.1 lands
 ## here: fresh joins and rejoins (_seat_in_hearth), class-change arrivals,
-## dungeon exit portals, collapse (rule 8), and practice deaths and resets.
+## dungeon exit portals, collapse (rule 8), practice deaths and resets, and
+## the Standard respawn of a connected character (_respawn_dead).
 func _create_hearth() -> void:
 	hearth = HostInstance.new()
 	hearth.kind = HostInstance.Kind.HEARTH
@@ -470,13 +477,23 @@ func place_in_hearth_for_test(player_id: int) -> bool:
 ## class-change arrival there. Raises the Hearth entry once on success.
 func _enter_hearth(p: HostPlayer, respawn: bool = false, class_id: String = "") -> bool:
 	if p.instance == hearth:
-		return false
+		if not respawn:
+			return false
+		var body := hearth.sim.get_player(p.sim_id)
+		if body == null:
+			return false
+		body.hp = 1  # placement caps the requested full HP to the current max
+		_finish_arrival(p, {"hp": FULL_HP, "class_id": class_id, "hearth_entry": true})
+		p.respawn_tick = -1
+		return true
 	if not hearth.sim_ids.has(p.id):
 		hearth.sim_ids[p.id] = hearth.sim.alloc_player_id()
 	if not _move_player(p, hearth, int(hearth.sim_ids[p.id]), HEARTH_ARRIVAL.x, HEARTH_ARRIVAL.y,
 			false, respawn):
 		return false
 	_finish_arrival(p, {"hp": FULL_HP if respawn else -1, "class_id": class_id, "hearth_entry": true})
+	if respawn:
+		p.respawn_tick = -1
 	return true
 
 
@@ -489,6 +506,8 @@ func _finish_arrival(p: HostPlayer, steps: Dictionary) -> void:
 	if body == null:
 		return
 	var hp := int(steps.get("hp", -1))
+	if hp == 0:
+		body.hp = 0  # a rejoin is still in its original death wait
 	if hp > 0 and body.hp > 0:
 		hs.place_player(p.sim_id, body.x, body.y, hp)
 	var cls := String(steps.get("class_id", ""))
@@ -496,6 +515,10 @@ func _finish_arrival(p: HostPlayer, steps: Dictionary) -> void:
 		hs.apply_class_change_arrival(p.sim_id, cls)
 		if hp >= FULL_HP and body.hp > 0:
 			hs.place_player(p.sim_id, body.x, body.y, FULL_HP)  # respawn: the new class's max
+	if hp >= FULL_HP and body.hp > 0:
+		# A Standard respawn also arrives with full Focus and its ability ready.
+		hs.set_focus(p.sim_id, float(hs.focus_max(p.sim_id)))
+		hs.set_ability_cooldown_ticks(p.sim_id, 0)
 	p.class_id = body.class_id
 	_sync_position(p, hs, p.sim_id)
 	if steps.get("hearth_entry", false) and p.instance == hearth:
@@ -519,6 +542,8 @@ func _on_hearth_entry(p: HostPlayer) -> void:
 ## pending currency to the sink) belong in the same transaction. A rejoin or
 ## respawn after this never takes a second fee.
 func _on_death_event(p: HostPlayer) -> void:
+	if p.instance.grants_persistent:
+		p.respawn_tick = p.death_event_tick + RESPAWN_DELAY_TICKS
 	death_events += 1
 	death_event.emit(p.id, p.instance.index, p.instance.grants_persistent)
 
@@ -1151,6 +1176,8 @@ func _add_player(character: Variant = null, identity: String = "", ready_if_new:
 		# The gate cooldown belongs to the character: an absolute deadline
 		# tick, so time offline counts toward it.
 		p.gate_ready_tick = int(saved.get("gate_ready_tick", 0))
+		p.death_event_tick = int(saved.get("death_event_tick", -1))
+		p.respawn_tick = int(saved.get("respawn_tick", -1))
 	elif takes_builtin:
 		p.id = 1  # reuse LocalSim's built-in player 1 before the first step
 		_builtin_taken = true
@@ -1243,7 +1270,11 @@ func _seat_in_hearth(p: HostPlayer, character: Variant, class_id: String, saved:
 		return null
 	if dead and class_id != String(saved.get("class_id", class_id)):
 		p.restore_ability = CONSERVATIVE  # the old class's cooldown does not carry
-	p.arrival = {"hp": FULL_HP if dead else p.restore_hp, "class_id": arrival_class, "hearth_entry": true}
+	var waiting := dead and p.respawn_tick > tick
+	p.arrival = {"hp": 0 if waiting else (FULL_HP if dead or saved.get("respawn_ready", false) else p.restore_hp),
+			"class_id": arrival_class, "hearth_entry": not waiting}
+	if not waiting:
+		p.respawn_tick = -1
 	p.restore_hp = -1
 	p.instance = hearth
 	p.sim_id = sid
@@ -1349,8 +1380,13 @@ func _sim_has_builtin_player() -> bool:
 func _leave(p: HostPlayer, identity: String = "") -> void:
 	interact_validator.forget_player(p.id)
 	var leaving := p.instance.sim.get_player(p.sim_id)
+	var leaving_hp := _effective_hp(p, leaving)
+	# A leave can arrive between the lethal sim change and death observation.
+	if leaving != null and leaving_hp <= 0 and p.death_event_tick < 0 and p.arrival.is_empty():
+		p.death_event_tick = tick
+		_on_death_event(p)
 	# vision §7.3: a logout inside the Hearth is instant (no linger).
-	var lingers: bool = leaving != null and leaving.hp > 0 and p.instance != hearth
+	var lingers: bool = leaving != null and leaving_hp > 0 and p.instance != hearth
 	if identity != "":
 		var isim: LocalSim = p.instance.sim
 		var sid: int = p.sim_id
@@ -1365,8 +1401,10 @@ func _leave(p: HostPlayer, identity: String = "") -> void:
 			# Progression is filled in when the body leaves the sim.
 			_stash_ability(identity, {"id": p.id, "cooldown": saved["cooldown"], "focus": saved["focus"],
 					"left_tick": saved["left_tick"], "progression": {}, "class_id": p.class_id,
-					"hp": maxi(0, leaving.hp) if leaving != null else -1,
-					"gate_ready_tick": p.gate_ready_tick})
+					"hp": maxi(0, leaving_hp) if leaving != null else -1,
+					"gate_ready_tick": p.gate_ready_tick, "death_event_tick": p.death_event_tick,
+					"respawn_tick": p.respawn_tick,
+					"respawn_ready": bool(p.arrival.get("hp", -1) == FULL_HP)})
 	if lingers:
 		p.linger_until_tick = tick + LINGER_TICKS
 		p.linger_identity = identity
@@ -1379,6 +1417,22 @@ func _leave(p: HostPlayer, identity: String = "") -> void:
 		return
 	p.linger_identity = identity
 	_end_linger(p)
+
+
+## HP a leave saves. A seat whose Hearth arrival has not been finished yet
+## is read as that arrival will leave it, never as the placeholder body.
+func _effective_hp(p: HostPlayer, body: SimPlayerState, hp: int = -2147483648) -> int:
+	if body == null:
+		return -1
+	var current := body.hp if hp == -2147483648 else hp
+	if p.arrival.is_empty() or not p.arrival.has("hp"):
+		return current
+	var asked := int(p.arrival["hp"])
+	if asked == 0:
+		return 0
+	if asked > 0 and asked < FULL_HP:
+		return mini(current, asked)
+	return current
 
 
 ## Takes the body out of its sim and the player out of the lobby: the end
@@ -1399,7 +1453,11 @@ func _end_linger(p: HostPlayer) -> void:
 			# HP after any damage taken while lingering, read after the
 			# practice entry state is restored (a practice death leaves with
 			# its entry HP, never as a respawn).
-			saved["hp"] = maxi(0, carry.hp)
+			saved["hp"] = maxi(0, _effective_hp(p, leaving, carry.hp))
+			saved["death_event_tick"] = p.death_event_tick
+			saved["respawn_tick"] = p.respawn_tick
+			if not p.instance.grants_persistent:
+				saved["respawn_tick"] = -1
 	# Persistent entrances admit by occupancy, so per-player entries of
 	# players who left the lobby are dropped to keep them bounded.
 	for record: PortalRecord in _portal_records.values():
@@ -1429,6 +1487,9 @@ func _class_change_arrival(p: HostPlayer) -> bool:
 	p.linger_identity = ""
 	# Only a death outside practice is a Standard respawn; a practice
 	# death leaves with its entry state (_move_player restores it).
+	var waiting := body.hp <= 0 and p.instance.grants_persistent and p.respawn_tick > tick
+	if waiting:
+		return _move_waiting_to_hearth(p, cls)
 	return _enter_hearth(p, body.hp <= 0 and p.instance.grants_persistent, cls)
 
 
@@ -1653,6 +1714,7 @@ func _step_sim() -> Array[PackedFloat64Array]:
 			else:
 				p.death_event_tick = -1
 	_step_lingering()
+	_respawn_dead()
 	for inst in stepped:
 		if not inst.grants_persistent:
 			_enforce_practice_items(inst)
@@ -2203,6 +2265,36 @@ func _sync_position(p: HostPlayer, psim: LocalSim, id: int) -> void:
 		p.y = sp.y
 
 
+## Host-session deadlines advance even with no client/body attached. Removed
+## characters are represented by their saved Hearth state, not a second sim body.
+## No new death event is raised when that saved state becomes ready.
+func _respawn_dead() -> void:
+	for saved: Dictionary in _ability_stash.values():
+		var deadline := int(saved.get("respawn_tick", -1))
+		if deadline >= 0 and tick >= deadline and int(saved.get("hp", -1)) == 0:
+			saved["hp"] = FULL_HP
+			saved["respawn_tick"] = -1
+			saved["respawn_ready"] = true
+			respawns += 1
+	for p in players.duplicate():
+		if p.respawn_tick < 0 or tick < p.respawn_tick:
+			continue
+		var body: SimPlayerState = p.instance.sim.get_player(p.sim_id)
+		if body == null or body.hp > 0:
+			continue
+		if _enter_hearth(p, true):
+			respawns += 1
+
+
+func _move_waiting_to_hearth(p: HostPlayer, class_id: String = "") -> bool:
+	if not hearth.sim_ids.has(p.id):
+		hearth.sim_ids[p.id] = hearth.sim.alloc_player_id()
+	if not _move_player(p, hearth, int(hearth.sim_ids[p.id]), HEARTH_ARRIVAL.x, HEARTH_ARRIVAL.y):
+		return false
+	_finish_arrival(p, {"hp": 0, "class_id": class_id})
+	return true
+
+
 ## Test hook: ages a dungeon instance so its rule 8 lifetime ends next step.
 func expire_instance_for_test(index: int) -> bool:
 	for inst in instances:
@@ -2214,7 +2306,8 @@ func expire_instance_for_test(index: int) -> bool:
 
 ## vision §6.1 rule 8: a dungeon instance collapses at the end of its
 ## lifetime. Everyone inside goes to the Hearth: a living character as a
-## living arrival (banked there, §7.1), a dead one as its Standard respawn.
+## living arrival (banked there, §7.1), a dead one still dead until its
+## original Standard respawn tick.
 ## A lingering body's linger ends at once: it leaves the instance with its
 ## state saved (it can no longer be hit or die), and its rejoin arrives in
 ## the Hearth as a living arrival, banked once then (§7.1).
@@ -2235,7 +2328,11 @@ func _collapse_expired_instances() -> void:
 				_end_linger(p)
 				continue
 			var body: SimPlayerState = inst.sim.get_player(p.sim_id)
-			if body != null:
+			if body == null:
+				continue
+			if body.hp <= 0 and inst.grants_persistent and p.respawn_tick > tick:
+				_move_waiting_to_hearth(p)  # vision §7.2: the original death wait continues
+			else:
 				_enter_hearth(p, body.hp <= 0 and inst.grants_persistent)
 		if _occupants(inst, -1) > 0:
 			continue  # retry a failed move next tick
