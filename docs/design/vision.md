@@ -288,7 +288,7 @@ Whoever opens a portal (a dungeon instance; a whole server instance or shard is 
 11. **Entering and leaving (Godot host):**
    - **Leaving:** a player leaves an instance only by its exit portal, by death, by the return to the Hearth after linger (§7.3), by instance collapse (rule 8), which moves them to the Hearth, or by a different-class join after linger (content-v0.1 §1, class lock), which also moves them to the Hearth. The proto `LeaveInstance` command is refused.
    - **Entering:** a player enters an instance only at its entrance portal (including the Hearth portal board for rule 9 re-entry). Joining an instance by id (proto `JoinInstance`) is disabled.
-   - **Dungeon list (`ListInstances`, informational only, #91):** each dungeon's capacity and admitted count are public. The admitted count is the number of unique characters ever admitted to that instance, on every door type, persistent ones (the practice vault) included; it is not current occupancy. Only the live player count is per-viewer: it is shown only to players who were admitted to that dungeon.
+   - **Dungeon list (`ListInstances`, informational only, #91):** each dungeon's capacity and admitted count are public. The admitted count is the number of unique characters ever admitted to that instance, on every door type, persistent ones (the practice vault) included; it is not current occupancy. (Not yet implemented in v0.1 code.) Only the live player count is per-viewer: it is shown only to players who were admitted to that dungeon.
    - The entrance rules above (rules 2, 5, 6a, 8 and 9), the #55 host routing, and the practice-vault rules (content-v0.1 §2.5) apply to every entry and exit.
 
 ## 7. Death modes [v0.1]
@@ -315,7 +315,7 @@ At the death event, before any respawn, the server applies steps 1–3 in order,
 1. Pending items, equipped or not, are tombstoned with reason `DEATH_PENDING`. Banked items (equipped or in inventory) are kept.
 2. Pending currency moves to the sink.
 3. A respawn fee is taken from the banked wallet: `min(floor(20 × m(Lp)), banked Glint)`, in whole Glint (real level, not synced). The wallet never goes below 0. The fee is taken once, at the death event, not at respawn. It applies to a death during linger or while disconnected too.
-4. The character stays dead until it respawns. Respawn is automatic, with no button, at `death_tick + 60` in host sim time (**60 ticks**, 3 s at `TICK_HZ` 20). The timer runs whether or not the player is connected. It respawns in the Hearth with full HP, full Focus and all cooldowns ready. Level and XP are kept. The respawn's banking event (§7.1) is then a no-op.
+4. The character stays dead until it respawns. Respawn is automatic, with no button, at `death_tick + 60` in host sim time (**60 ticks**, 3 s at `TICK_HZ` 20). The timer runs whether or not the player is connected. (Not yet implemented in v0.1 code.) It respawns in the Hearth with full HP, full Focus and all cooldowns ready. Level and XP are kept. The respawn's banking event (§7.1) is then a no-op.
 
 - **Join or reconnect while dead:** any join or reconnect of a dead character, whatever the path (token rejoin included), respawns it in the Hearth with full HP, full Focus and cooldowns ready. A reconnect before `death_tick + 60` waits for the remaining ticks; a reconnect after it respawns at once. It never appears in the Wilds or an instance at full HP. No second fee is taken.
 - **Collapse during the death wait:** an instance collapse (§6.1 rule 8) doesn't change it. The character stays dead and gets the normal Standard respawn at `death_tick + 60`.
@@ -334,7 +334,7 @@ At the death event, before any respawn, the server applies steps 1–3 in order,
   - **Collapse:** an instance collapse (§6.1 rule 8) ends any linger in that instance at once. The body moves to the Hearth as a living arrival and banks once, on reconnect (§7.1).
   - **Lobby slot:** a lingering body stays in the world, still takes damage and can die. It holds its lobby slot until its 5 s linger ends, or until it dies during linger, not until a later reconnect. The linger then resolves normally: death if it died, otherwise the after-linger outcome above. No linger can be evicted. A join into a full lobby is refused with the existing packed lobby-full copy (`lobby_full` in `data/lobby_ui.json`, #72), and no lingering body is evicted to make room.
   - **Logout:** a voluntary logout or quit outside the Hearth uses the same 5 s linger. A logout inside the Hearth is instant.
-  - **Incident windows:** these protect players from server faults.
+  - **Incident windows:** these protect players from server faults. (Not yet implemented in v0.1 code.)
     - **⚠ Hosting:** "on-call" below means the lobby's **host admin** (§11.6).
     - **Opening:** the server opens one automatically when an instance worker crashes or restarts, or its tick stalls for more than 2 s. On-call ops can also open one manually for an outage, with a required reason.
     - **Scope:** a window covers the instance, or the whole server for a manual one, from 30 s before the fault until it ends.
@@ -347,10 +347,13 @@ At the death event, before any respawn, the server applies steps 1–3 in order,
       - The opener gets back the Riftstone deposit and a freshly minted Vault Sigil (new `item_uid`, reason `INCIDENT_REFUND`).
       - Ground drops nobody picked up are tombstoned `EXPIRED`, with no further compensation in v0.1.
     - **Reverts:** deaths inside a window are reverted. A revert restores economy, items and life status only, never HP or position.
-      - If the character hasn't respawned yet, it comes back in the Hearth at full HP, full Focus and cooldowns ready, with no fee, as a Hearth arrival with a normal banking event (§7.1).
-      - If the character has already respawned, only the economy and items are restored: the fee and pending loss are refunded, and tombstones are undone.
-      - For hardcore, Fallen becomes alive again and arrives in the Hearth the same way (full HP, full Focus and cooldowns ready, no fee, as a Hearth arrival).
-      One audit row is written per revert, with the incident id, actor, character and items. Manual reverts are allowed up to 72 h after the death.
+      - If the character hasn't respawned yet, the pending `death_tick + 60` respawn wait is cancelled. The revert's Hearth arrival replaces it: the character comes back in the Hearth at full HP, full Focus and cooldowns ready, with no fee, as a Hearth arrival with a normal banking event (§7.1), and the fee already taken is refunded.
+      - If the character has already respawned, only the economy and items are restored: the fee and pending loss are refunded, tombstones are undone, and the restored pending loot is banked in the same transaction.
+      - Practice-vault deaths aren't eligible for revert (they have no fee or loss).
+      - For hardcore, Fallen becomes alive again and arrives in the Hearth the same way (full HP, full Focus and cooldowns ready, no fee, as a Hearth arrival). Reverting a hardcore Fallen death is a banking event.
+      - A revert never sets or clears the character's gate cooldown deadline (content-v0.1 §2.1).
+      - Each death is reverted at most once (idempotent per death id).
+      Opening, extending, closing and reverting are host-admin (operator) actions only. No client command can trigger them. One audit row is written per revert, with the incident id, actor, character and items. Manual reverts are allowed up to 72 h after the death.
 - **Leaderboard (⚠ Hosting: per lobby in v0.1, no global board; Offline-flagged characters are never listed, §11.6–11.7):** there are boards for all time and for each season. Ranking is by level, then total XP, then the earliest time the level was reached, with filters per class. Alive and Fallen characters are both listed, with a status badge.
 - **Reward:** hardcore earns no power bonus. Leaderboard ranks and milestones (level 20/50/100 reached in hardcore) give cosmetic titles and portal trails only.
 

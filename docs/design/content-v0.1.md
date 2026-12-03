@@ -73,7 +73,8 @@ Stats, Focus (100, 5/s regen), costs, cooldowns and the ability rules are in vis
   - Exception: the listen-host player takes over the sim's built-in player, which is already in the sim before the first step. Leaving before the first tick therefore snapshots the ready first-join state, and the rejoin starts **ready**. This is intended, since nothing is gained by it.
 - **Phase 1 (implemented, #52):** the listen-host player and local players are verified by the host itself. `remove_local_player()` returns a single-use, host-issued token, and passing it to `add_local_player(character, rejoin_token)` restores the snapshot.
   - **Remote joins start conservative** every time: 0 Focus and the ability on full cooldown.
-- **Phase 2 (after the handshake identity PR, #50):** remote joins switch to the same rules, keyed by the character id that the handshake has verified.
+  - **Reconnect token no longer in the store:** before #50, a join whose reconnect token is no longer in the host's rejoin store starts with full HP, 0 Focus and the ability on a 160-tick cooldown, not the ready fresh-join state.
+- **Phase 2 (after the handshake identity PR, #50):** remote joins switch to the same rules, keyed by the character id that the handshake has verified. After #50, a verified identity uses the normal join-state rules, including for this case.
 - **Remote wallet and inventory before #50:** in a hosted lobby, a remote player gets a session-only wallet and inventory. Nothing is persisted. There is no trade and no deposit to anything shared, nothing moves into a persistent account, and it is discarded when the session ends.
 
 **Class lock:** a character's class is bound to the character. Class changes happen only in town (the Hearth).
