@@ -1,5 +1,7 @@
 class_name LocalSim
 extends WorldSource
+## A Wilds elite has respawned. The host shows this in the Hearth.
+signal wilds_announced(text: String)
 ## In-process 20 Hz authority used for the offline slice and a shared
 ## multi-player world the lobby host can run. Every game rule lives in plain
 ## RefCounted classes — no Node, SceneTree, Input, or rendering dependencies —
@@ -25,6 +27,10 @@ const DUNGEON_INSTANCE_SEED_DOMAIN: int = 0x444E474E
 const BOSS_AIM_SEED_DOMAIN: int = 0x4241494D
 ## Boss wax-pool placement PCG32 domain, distinct from pattern volley seeds. "BPOL".
 const BOSS_POOL_SEED_DOMAIN: int = 0x42504F4C
+## Wilds elite lair pick (initial and respawn). "WLAI".
+const WILDS_LAIR_SEED_DOMAIN: int = 0x574C4149
+## Found-portal roll on an elite's death. "WPRT".
+const WILDS_PORTAL_SEED_DOMAIN: int = 0x57505254
 ## vision §3.5 "in range" for Wilds packs and dungeon-room doorway shots, tiles.
 const N_PEAK_RANGE_TILES: float = 12.0
 ## vision §6.1 rule 7: proximity and activity window (30 s at 20 Hz).
@@ -128,6 +134,11 @@ var _arena_sealed: bool = false
 var _boss_untouched_until: int = -1
 ## Per-room n_peak for non-arena dungeon rooms, keyed by room id.
 var _room_n_peak: Dictionary = {}
+## Overworld elite encounters from data/wilds.json. Empty until configure_wilds_elites().
+var _wilds_elites: Array = []
+## Descending reserved ids for Wilds elites and found portals, so they
+## never consume the low ids the host issues to players. 0 = use _alloc_id().
+var _wilds_reserved_id: int = 0
 var _boss_fight_ticks: int = 0
 var _boss_fight_sampled_tick: int = -1
 var _boss_damage_by: Dictionary = {} # player_id -> damage dealt during the fight
@@ -556,7 +567,7 @@ func alloc_player_id() -> int:
 	return _alloc_id()
 
 
-func spawn_enemy(def_id: String, x: float, y: float, content_level: int = 1) -> int:
+func spawn_enemy(def_id: String, x: float, y: float, content_level: int = 1, spawn_id: int = 0) -> int:
 	if _catalog == null:
 		push_warning("LocalSim.spawn_enemy: no DataCatalog")
 		return 0
@@ -564,14 +575,14 @@ func spawn_enemy(def_id: String, x: float, y: float, content_level: int = 1) -> 
 	if def == null:
 		push_warning("LocalSim.spawn_enemy: unknown id %s" % def_id)
 		return 0
-	return spawn_enemy_from_def(def, x, y, content_level)
+	return spawn_enemy_from_def(def, x, y, content_level, spawn_id)
 
 
-func spawn_enemy_from_def(def: EnemyDef, x: float, y: float, content_level: int = 1) -> int:
+func spawn_enemy_from_def(def: EnemyDef, x: float, y: float, content_level: int = 1, spawn_id: int = 0) -> int:
 	if def == null:
 		return 0
 	var e := EnemyState.new()
-	e.id = _alloc_id()
+	e.id = spawn_id if spawn_id > 0 else _alloc_id()
 	e.def = def
 	e.x = x
 	e.y = y
@@ -647,6 +658,7 @@ func step() -> void:
 	_tick_boss_untouched(sim_tick)
 	_maybe_spawn_exit()
 	_tick += 1
+	_tick_wilds_elites(_tick)
 
 
 func tick() -> int:
@@ -1721,6 +1733,168 @@ func derived_instance_seed(portal_id: int, enter_tick: int) -> int:
 
 func _domain_seed(entity_id: int, tick: int, domain: int) -> int:
 	return _mix_seed(_mix_seed(_world_seed, entity_id, tick), 0, domain)
+
+
+
+## Load packed Wilds elites and spawn the starting set. The Hearth, a dungeon
+## instance and the practice yard must not call this.
+func configure_wilds_elites(reserved_top: int = 0) -> void:
+	_wilds_elites.clear()
+	_wilds_reserved_id = reserved_top
+	if _catalog == null:
+		return
+	for i in range(_catalog.wilds_elites.size()):
+		var src: Dictionary = (_catalog.wilds_elites[i] as Dictionary).duplicate(true)
+		var row: Dictionary = {
+			"src": src,
+			"alive_ids": [],
+			"respawn_at": -1,
+			"generation": 0,
+		}
+		_wilds_elites.append(row)
+		_spawn_wilds_elite(row, 0, false)
+
+
+func _alloc_wilds_id() -> int:
+	if _wilds_reserved_id > 0:
+		var id: int = _wilds_reserved_id
+		_wilds_reserved_id -= 1
+		if _id_is_live(id):
+			return _alloc_wilds_id()
+		return id
+	return _alloc_id()
+
+
+## content-v0.1 §2.1: E = clamp(20 − floor(r / 6), 1, 20).
+static func wilds_content_level(r: float) -> int:
+	return clampi(20 - int(floor(r / 6.0)), 1, 20)
+
+
+## Seeded found-portal roll: true when the draw is below chance_pct (0–100).
+static func found_portal_drops(world_seed: int, entity_id: int, death_tick: int, chance_pct: int) -> bool:
+	if chance_pct <= 0:
+		return false
+	var initstate: int = world_seed * -7046029254386353131 + entity_id * -4658895280553007687 + death_tick * -7723592293110705685
+	initstate = initstate * -7046029254386353131 + 0 * -4658895280553007687 + WILDS_PORTAL_SEED_DOMAIN * -7723592293110705685
+	var rng := PCG32.new(initstate, 1)
+	return int(rng.uint32() % 100) < chance_pct
+
+
+func kill_enemy_for_test(enemy_id: int) -> void:
+	_kill_enemy(_enemy_by_id(enemy_id), _tick)
+
+
+func wilds_elite_ids() -> Array:
+	var ids: Array = []
+	for row in _wilds_elites:
+		ids.append_array(row["alive_ids"])
+	return ids
+
+
+func _tick_wilds_elites(sim_tick: int) -> void:
+	for row in _wilds_elites:
+		_cull_dead_wilds_ids(row)
+		var cap: int = int((row["src"] as Dictionary).get("alive", 1))
+		if (row["alive_ids"] as Array).size() >= cap:
+			continue
+		if int(row["respawn_at"]) < 0 or sim_tick < int(row["respawn_at"]):
+			continue
+		row["respawn_at"] = -1
+		row["generation"] = int(row["generation"]) + 1
+		_spawn_wilds_elite(row, _tick, true)
+
+
+func _cull_dead_wilds_ids(row: Dictionary) -> void:
+	var live: Array = []
+	for eid in row["alive_ids"]:
+		var e: EnemyState = _enemy_by_id(int(eid))
+		if e != null and e.alive:
+			live.append(int(eid))
+	row["alive_ids"] = live
+
+
+func _spawn_wilds_elite(row: Dictionary, seed_tick: int, announce: bool) -> void:
+	var src: Dictionary = row["src"]
+	var enemy_id: String = String(src.get("enemy_id", ""))
+	if enemy_id == "" or _catalog == null or _catalog.enemy(enemy_id) == null:
+		return
+	var lairs: Array = src.get("lairs", [])
+	if lairs.is_empty():
+		return
+	var cap: int = int(src.get("alive", 1))
+	if (row["alive_ids"] as Array).size() >= cap:
+		return
+	var gen: int = int(row["generation"])
+	var rng := PCG32.new(_domain_seed(gen, seed_tick, WILDS_LAIR_SEED_DOMAIN), 1)
+	var lair: Dictionary = lairs[int(rng.uint32() % lairs.size())]
+	var r: float = float(lair.get("r", 0.0))
+	var at := _wilds_lair_point(r, float(lair.get("angle_deg", 0.0)))
+	var sid: int = spawn_enemy(enemy_id, at.x, at.y, wilds_content_level(r), _alloc_wilds_id())
+	if sid == 0:
+		return
+	(row["alive_ids"] as Array).append(sid)
+	if announce:
+		var text := String(src.get("announce", ""))
+		if text != "":
+			wilds_announced.emit(text)
+
+
+func _wilds_lair_point(r: float, angle_deg: float) -> Vector2:
+	var cx: float = (_bound_min_x + _bound_max_x) * 0.5
+	var cy: float = (_bound_min_y + _bound_max_y) * 0.5
+	var at: Vector2 = Vector2(cx, cy) + Vector2.from_angle(deg_to_rad(angle_deg)) * r
+	# Keep the spawn on the walkable arena, just inside the bounds.
+	var pad := 1.5
+	at.x = clampf(at.x, _bound_min_x + pad, _bound_max_x - pad)
+	at.y = clampf(at.y, _bound_min_y + pad, _bound_max_y - pad)
+	return at
+
+
+func _on_wilds_elite_death(e: EnemyState, sim_tick: int) -> void:
+	if e == null or e.def == null:
+		return
+	for row in _wilds_elites:
+		var src: Dictionary = row["src"]
+		if String(src.get("enemy_id", "")) != e.def.id:
+			continue
+		_cull_dead_wilds_ids(row)
+		if (row["alive_ids"] as Array).size() < int(src.get("alive", 1)):
+			var delay: int = int(src.get("respawn_ticks", 0))
+			if delay > 0 and int(row["respawn_at"]) < 0:
+				row["respawn_at"] = sim_tick + delay
+		_maybe_drop_found_portal(e, src, sim_tick)
+		return
+
+
+func _maybe_drop_found_portal(e: EnemyState, src: Dictionary, sim_tick: int) -> void:
+	if not src.has("found_portal_chance") or not src.has("found_portal_dungeon"):
+		return  # fail closed: no implicit dungeon
+	var chance_pct: int = SimScaling.round_half_up(float(src["found_portal_chance"]) * 100.0)
+	if not found_portal_drops(_world_seed, e.id, sim_tick, chance_pct):
+		return
+	var dungeon_id := String(src["found_portal_dungeon"])
+	if dungeon_id == "" or _catalog == null:
+		return
+	var def: DungeonDef = _catalog.dungeon(dungeon_id)
+	if def == null or _scaling == null:
+		return
+	var portal := PortalSnapshot.new()
+	portal.id = _alloc_wilds_id()
+	if portal.id == 0:
+		return
+	portal.x = e.x
+	portal.y = e.y
+	portal.radius = 0.75
+	portal.kind = PortalSnapshot.KIND_ENTER
+	portal.dungeon_id = def.id
+	portal.dungeon_name = def.name
+	portal.m100 = 100
+	# B is the higher of the dungeon's base level and this elite's level.
+	portal.base_level = _scaling.instance_base_level(def.base_level, e.content_level)
+	portal.content_level = _scaling.portal_content_level(portal.base_level, portal.m100)
+	portal.persistent = false
+	portal.grants_persistent = def.grants_persistent
+	_portals.append(portal)
 
 
 ## Place the packed practice-yard entrance (found-portal rules, M locked at creation).
@@ -3224,6 +3398,7 @@ func _kill_enemy(e: EnemyState, sim_tick: int) -> void:
 	if e.is_boss() and not _boss_defeated:
 		_on_boss_defeated(e, sim_tick)
 	_grant_kill_rewards(e, sim_tick)
+	_on_wilds_elite_death(e, sim_tick)
 	if e.is_boss():
 		_reset_boss_fight_trackers()
 

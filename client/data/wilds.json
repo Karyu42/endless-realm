@@ -1,0 +1,27 @@
+{
+  "elites": [
+    {
+      "enemy_id": "glasswater_seer",
+      "ring": 4,
+      "alive": 1,
+      "respawn_ticks": 6000,
+      "lairs": [
+        {
+          "r": 5,
+          "angle_deg": 20
+        },
+        {
+          "r": 15,
+          "angle_deg": 140
+        },
+        {
+          "r": 25,
+          "angle_deg": 260
+        }
+      ],
+      "announce": "The Seer's lamps gutter in the Hollow Heart.",
+      "found_portal_chance": 0.15,
+      "found_portal_dungeon": "sunken_orrery"
+    }
+  ]
+}

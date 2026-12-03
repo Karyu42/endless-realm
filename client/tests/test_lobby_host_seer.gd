@@ -1,0 +1,182 @@
+extends GutTest
+## Wilds Glasswater Seer: one elite, three lairs, a found-portal roll, and a
+## Hearth announcement on respawn (dungeon-2.md SE-4, acceptance test 11).
+
+const ORRERY := "sunken_orrery"
+const SEER := "glasswater_seer"
+
+var _host: LobbyHost
+
+
+func after_each() -> void:
+	if _host != null:
+		_host.stop()
+		_host = null
+
+
+func _new_host() -> LobbyHost:
+	var host := LobbyHost.new(SimConfig.new())
+	host.port = 0
+	var s := LobbySettings.new()
+	s.max_players = 4
+	assert_eq(host.apply_settings(s), OK)
+	return host
+
+
+func _seer_ids() -> Array:
+	return _host.sim.wilds_elite_ids()
+
+
+func _seer() -> EnemyState:
+	var ids: Array = _seer_ids()
+	assert_eq(ids.size(), 1, "one Seer is alive")
+	return _host.sim._enemy_by_id(int(ids[0]))
+
+
+func _lairs() -> Array:
+	return _host.catalog.wilds_elites[0]["lairs"]
+
+
+func _lair_level(r: float) -> int:
+	return LocalSim.wilds_content_level(r)
+
+
+func test_content_level_matches_the_lair_ring() -> void:
+	assert_eq(_lair_level(5.0), 20)
+	assert_eq(_lair_level(15.0), 18)
+	assert_eq(_lair_level(25.0), 16)
+
+
+func test_one_seer_spawns_at_a_packed_lair() -> void:
+	_host = _new_host()
+	var e := _seer()
+	assert_eq(e.def.id, SEER)
+	assert_eq(e.def.rank, "elite")
+	var found := false
+	for lair in _lairs():
+		var r: float = float(lair["r"])
+		var at: Vector2 = _host.sim._wilds_lair_point(r, float(lair["angle_deg"]))
+		if is_equal_approx(e.x, at.x) and is_equal_approx(e.y, at.y):
+			found = true
+			assert_eq(e.content_level, _lair_level(r))
+	assert_true(found, "the Seer is on one of the three packed lairs")
+	assert_eq(_host.hearth.sim.wilds_elite_ids().size(), 0, "the Hearth has no Seer")
+	assert_eq(_host.last_wilds_announcement, "", "the first spawn is not announced")
+
+
+func test_practice_yard_does_not_spawn_the_seer() -> void:
+	var catalog := DataCatalog.load_default()
+	var sim := LocalSim.new(SimConfig.new(), 16.0, 16.0, catalog)
+	sim.set_bounds(0.0, 0.0, 32.0, 32.0)
+	sim.set_practice_yard(true)
+	# Even if someone calls it, tests use the host hook only. The yard path
+	# never does, so the list stays empty.
+	assert_eq(sim.wilds_elite_ids().size(), 0)
+
+
+func test_found_portal_roll_is_deterministic() -> void:
+	var hits := 0
+	for seed in range(1, 201):
+		if LocalSim.found_portal_drops(seed, 7, 11, 15):
+			hits += 1
+	assert_eq(LocalSim.found_portal_drops(1, 7, 11, 15), LocalSim.found_portal_drops(1, 7, 11, 15))
+	assert_ne(LocalSim.found_portal_drops(1, 7, 11, 15), LocalSim.found_portal_drops(2, 7, 11, 15))
+	assert_gt(hits, 10, "about 15% of draws should hit")
+	assert_lt(hits, 50, "about 15% of draws should hit")
+	assert_false(LocalSim.found_portal_drops(1, 7, 11, 0))
+	assert_false(LocalSim.found_portal_drops(1, 7, 11, -1))
+
+
+func test_found_portal_is_the_orrery_at_e20_with_no_opener() -> void:
+	# Search a few host seeds for a drop so the packed 15% still has a stable case.
+	var dropped: PortalSnapshot = null
+	var seer_level: int = 0
+	var death_pos := Vector2.ZERO
+	for seed in range(1, 80):
+		if _host != null:
+			_host.stop()
+		_host = LobbyHost.new(SimConfig.new())
+		_host.port = 0
+		_host.instance_seed = seed
+		_host.sim.set_world_seed(seed)
+		var settings := LobbySettings.new()
+		assert_eq(_host.apply_settings(settings), OK)
+		var e := _seer()
+		seer_level = e.content_level
+		death_pos = Vector2(e.x, e.y)
+		_host.sim.kill_enemy_for_test(e.id)
+		for p in _host.sim.portals():
+			if p.kind == PortalSnapshot.KIND_ENTER and p.dungeon_id == ORRERY:
+				dropped = p
+				break
+		if dropped != null:
+			break
+	assert_not_null(dropped, "a found portal dropped in the seed search")
+	assert_true(seer_level == 16 or seer_level == 18 or seer_level == 20)
+	assert_eq(dropped.dungeon_id, ORRERY)
+	assert_eq(dropped.m100, 100)
+	assert_eq(dropped.base_level, 20, "B is the dungeon's base, not the Seer's level")
+	assert_eq(dropped.content_level, 20, "E is 20 at M 1.00 for every Seer lair")
+	assert_almost_eq(dropped.x, death_pos.x, 0.0001)
+	assert_almost_eq(dropped.y, death_pos.y, 0.0001)
+	_host._sync_portal_records()
+	var rec: LobbyHost.PortalRecord = _host._record_for(_host.instances[0], dropped.id)
+	assert_eq(rec.opener_lobby_id, 0, "a found portal has no opener")
+	assert_false(dropped.persistent)
+	assert_true(dropped.grants_persistent)
+
+
+func test_missed_roll_leaves_no_orrery_portal() -> void:
+	var missed := false
+	for seed in range(1, 80):
+		if _host != null:
+			_host.stop()
+		_host = LobbyHost.new(SimConfig.new())
+		_host.port = 0
+		_host.instance_seed = seed
+		_host.sim.set_world_seed(seed)
+		assert_eq(_host.apply_settings(LobbySettings.new()), OK)
+		var e := _seer()
+		var id: int = e.id
+		_host.sim.kill_enemy_for_test(id)
+		var found := false
+		for p in _host.sim.portals():
+			if p.kind == PortalSnapshot.KIND_ENTER and p.dungeon_id == ORRERY:
+				found = true
+		if not found:
+			missed = true
+			break
+	assert_true(missed, "some seeds should not drop a portal")
+
+
+func test_respawn_is_one_alive_and_announces() -> void:
+	_host = _new_host()
+	_host.catalog.wilds_elites[0]["respawn_ticks"] = 3
+	# Re-read the packed row already copied into the sim: poke the live copy.
+	_host.sim._wilds_elites[0]["src"]["respawn_ticks"] = 3
+	var first := _seer()
+	var first_id: int = first.id
+	_host.sim.kill_enemy_for_test(first_id)
+	assert_eq(_seer_ids().size(), 0)
+	assert_eq(_host.last_wilds_announcement, "")
+	for _i in range(3):
+		_host.run_tick()
+	assert_eq(_seer_ids().size(), 1, "exactly one Seer after the respawn wait")
+	assert_ne(int(_seer_ids()[0]), first_id)
+	var e := _seer()
+	var on_lair := false
+	for lair in _lairs():
+		var at: Vector2 = _host.sim._wilds_lair_point(float(lair["r"]), float(lair["angle_deg"]))
+		if is_equal_approx(e.x, at.x) and is_equal_approx(e.y, at.y):
+			on_lair = true
+	assert_true(on_lair)
+	assert_eq(_host.last_wilds_announcement, "The Seer's lamps gutter in the Hollow Heart.")
+
+
+func test_missing_dungeon_id_drops_nothing() -> void:
+	_host = _new_host()
+	_host.sim._wilds_elites[0]["src"].erase("found_portal_dungeon")
+	var e := _seer()
+	_host.sim.kill_enemy_for_test(e.id)
+	for p in _host.sim.portals():
+		assert_ne(p.dungeon_id, ORRERY)

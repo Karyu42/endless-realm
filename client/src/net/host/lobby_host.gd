@@ -105,6 +105,8 @@ signal death_event(player_id: int, instance_index: int, persistent: bool)
 ## raised once after the body is placed there. One banking transaction
 ## belongs here. TODO(§7.1): needs a banked wallet and ledger.
 signal hearth_entered(player_id: int)
+## A Wilds elite has respawned. The packed announce text is for the Hearth.
+signal wilds_announced(text: String)
 
 
 class HostConn:
@@ -313,6 +315,8 @@ const FULL_HP := 1 << 30
 const INSTANCE_MAX_LIFETIME_TICKS: int = 30 * 60 * SimConstants.TICK_HZ
 var death_events: int = 0
 var hearth_entries: int = 0
+## Latest Wilds elite announcement (empty until one fires).
+var last_wilds_announcement: String = ""
 var collapses: int = 0
 ## After any crossing, either gate refuses that character for this long.
 const GATE_COOLDOWN_TICKS: int = 5 * SimConstants.TICK_HZ
@@ -406,6 +410,10 @@ func _configure_sim() -> void:
 	sim.set_bounds(0.0, 0.0, arena_size, arena_size)
 	sim.set_world_seed(instance_seed)
 	sim.set_lobby_settings(_settings)
+	if not sim.wilds_announced.is_connected(_on_wilds_announced):
+		sim.wilds_announced.connect(_on_wilds_announced)
+	# Ids just below the Wilds gate, so they never collide with player ids.
+	sim.configure_wilds_elites(INSTANCE_ID_BLOCK - 2)
 	if _wilds_gate_id != 0:
 		var gate := sim.portal_by_id(_wilds_gate_id)
 		gate.x = arena_size * 0.5
@@ -511,6 +519,11 @@ func _finish_arrival(p: HostPlayer, steps: Dictionary) -> void:
 func _on_hearth_entry(p: HostPlayer) -> void:
 	hearth_entries += 1
 	hearth_entered.emit(p.id)
+
+
+func _on_wilds_announced(text: String) -> void:
+	last_wilds_announcement = text
+	wilds_announced.emit(text)
 
 
 ## vision §7.2 steps 1-3, at the death event. Nothing is taken yet: the fee

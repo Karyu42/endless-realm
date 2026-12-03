@@ -198,6 +198,31 @@
           ]
         }
       ]
+    },
+    {
+      "id": "glasswater_seer",
+      "name": "Glasswater Seer",
+      "rank": "elite",
+      "base": {
+        "hp": 1500,
+        "ward": 16,
+        "contact": 30,
+        "damage": {
+          "sweep": 20,
+          "echo": 22
+        }
+      },
+      "move_speed": 1.5,
+      "radius": 0.9,
+      "aggro_radius": 12,
+      "deaggro_radius": 20,
+      "leash": 16,
+      "no_leash": true,
+      "hover_radius": 6.0,
+      "ai": {
+        "type": "chase_hover",
+        "fire_interval_ticks": 40
+      }
     }
   ]
 }
