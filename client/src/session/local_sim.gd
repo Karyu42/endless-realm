@@ -636,7 +636,8 @@ func step() -> void:
 	_tick_beams(sim_tick)
 	_tick_echoes(sim_tick)
 	_tick_walls(sim_tick)
-	_warden_tick_pools(sim_tick)
+	if warden_log_enabled():
+		_warden_tick_pools(sim_tick)
 	_apply_combat(sim_tick)
 	_sample_boss_fight_tick(sim_tick)
 	_tick_ability_clocks()
@@ -1185,14 +1186,15 @@ func _pattern_shots_vs_players(sim_tick: int) -> void:
 						dmg = src.def.damage_for(b.damage_key)
 				if b.wall_emission_id != 0 and _wall_already_hit(b.wall_emission_id, p.id):
 					continue
-				if _warden_log.enabled():
+				if warden_log_enabled():
 					_warden_log.begin_hit(b.pattern_id, b.damage_key, b.ring_serial)
 				if _hurt_player(p, dmg, DamageSource.ENEMY, b.source_id, attacker_level):
 					if b.wall_emission_id != 0:
 						_mark_wall_hit(b.wall_emission_id, p.id)
 					else:
 						b.consumed = true
-				_warden_log.clear_hit()
+				if warden_log_enabled():
+					_warden_log.clear_hit()
 				if b.wall_emission_id == 0:
 					break
 
@@ -1214,11 +1216,12 @@ func _contact_vs_players() -> void:
 				if _ability_of(p.id).invuln_ticks > 0:
 					continue
 				var dmg: int = e.def.contact_damage if e.def != null else 0
-				if _warden_log.enabled():
+				if warden_log_enabled():
 					_warden_log.begin_hit("contact", "contact")
 				if _hurt_player(p, dmg, DamageSource.ENEMY, e.id, e.content_level):
 					e.contact_cooldown = _config.contact_cooldown_ticks
-				_warden_log.clear_hit()
+				if warden_log_enabled():
+					_warden_log.clear_hit()
 				break
 
 
@@ -1621,6 +1624,19 @@ func set_warden_log(enabled: bool, sink: Callable = Callable()) -> void:
 
 func warden_log_enabled() -> bool:
 	return _warden_log.enabled()
+
+
+## Log bookkeeping only; for tests. Combat fields are not included.
+func warden_log_bookkeeping() -> Dictionary:
+	var d: Dictionary = _warden_log.bookkeeping_snapshot()
+	var flags: Array = []
+	for h in _hazards:
+		flags.append({
+			"log_active_emitted": h.log_active_emitted,
+			"log_expired_emitted": h.log_expired_emitted,
+		})
+	d["hazard_log_flags"] = flags
+	return d
 
 
 ## Test hook: override the soft-enrage delay (ticks after seal). Pass
@@ -3286,7 +3302,8 @@ func _hurt_enemy(e: EnemyState, amount: int, attacker_id: int, sim_tick: int) ->
 		if e.is_boss() and dealt > 0:
 			var acc: int = int(_boss_damage_by.get(attacker_id, 0))
 			_boss_damage_by[attacker_id] = acc + dealt
-			_warden_log.add_boss_dmg(attacker_id, dealt)
+			if warden_log_enabled():
+				_warden_log.add_boss_dmg(attacker_id, dealt)
 	e.flash_ticks = _config.player_flash_ticks
 	if dealt > 0:
 		_record_hit(HitEvent.KIND_DEALT, e.id, e.x, e.y, dealt)
@@ -3309,7 +3326,8 @@ func _kill_enemy(e: EnemyState, sim_tick: int) -> void:
 	if e.is_boss() and not _boss_defeated:
 		_on_boss_defeated(e, sim_tick)
 	elif e.summoned:
-		_warden_log.emit_add(sim_tick, "death", e.summon_index, e.max_hp())
+		if warden_log_enabled():
+			_warden_log.emit_add(sim_tick, "death", e.summon_index, e.max_hp())
 	_grant_kill_rewards(e, sim_tick)
 	if e.is_boss():
 		_reset_boss_fight_trackers()
@@ -3424,7 +3442,8 @@ func _summon_at_corners(boss: EnemyState, enemy_id: String, count: int, loot: bo
 		add.room_id = boss.room_id
 		_apply_n_peak(add, maxi(_boss_n_peak, 1))
 		add.hp = add.scaled_max_hp
-		_warden_log.emit_add(_tick, "spawn", i, add.max_hp())
+		if warden_log_enabled():
+			_warden_log.emit_add(_tick, "spawn", i, add.max_hp())
 
 
 func _step_boss(e: EnemyState, sim_tick: int) -> void:
@@ -3566,7 +3585,7 @@ func _boss_aim(e: EnemyState, def: PatternDef, sim_tick: int) -> float:
 	var tid: int = _pick_boss_aim_target(e, sim_tick)
 	if tid == 0:
 		return e.aim
-	if def != null:
+	if def != null and warden_log_enabled():
 		_warden_log.emit_target(sim_tick, def.id, tid, _class_id_of(tid), _count_living_in_arena())
 	var p: SimPlayerState = _players.get(tid, null) as SimPlayerState
 	if p == null:
@@ -3664,7 +3683,7 @@ func _emit_pattern_now(e: EnemyState, def: PatternDef, sim_tick: int, aim: float
 	var seed: int = _mix_seed(_world_seed, e.id, sim_tick + volley)
 	var bullets := def.emit(seed, e.x, e.y, aim, volley)
 	var ring_serial: int = -1
-	if def.id == "warden_gapring":
+	if def.id == "warden_gapring" and warden_log_enabled():
 		ring_serial = _warden_log.next_gap_ring(sim_tick, def.ring_gap_start(seed))
 	for b in bullets:
 		b.id = _alloc_id()
@@ -3803,8 +3822,9 @@ func _spawn_hazards(e: EnemyState, def: PatternDef, sim_tick: int) -> void:
 		h.spawn_tick = sim_tick
 		h.target_id = pid
 		_hazards.append(h)
-		_warden_log.emit_target(sim_tick, def.id, pid, _class_id_of(pid), ids.size())
-		_warden_log.emit_pool(sim_tick, pid, _class_id_of(pid), "placed")
+		if warden_log_enabled():
+			_warden_log.emit_target(sim_tick, def.id, pid, _class_id_of(pid), ids.size())
+			_warden_log.emit_pool(sim_tick, pid, _class_id_of(pid), "placed")
 
 
 func _tick_hazards(sim_tick: int) -> void:
@@ -3822,12 +3842,13 @@ func _tick_hazards(sim_tick: int) -> void:
 			if p.hp <= 0:
 				continue
 			if h.contains(p.x, p.y):
-				if _warden_log.enabled():
+				if warden_log_enabled():
 					_warden_log.begin_hit("warden_pools", h.damage_key)
 				if _hurt_player(p, amount, DamageSource.ENEMY, h.source_id, attacker_level):
 					if h.target_id == p.id and h.first_hit_tick < 0:
 						h.first_hit_tick = sim_tick
-				_warden_log.clear_hit()
+				if warden_log_enabled():
+					_warden_log.clear_hit()
 
 
 func _cull_hazards(sim_tick: int) -> void:
@@ -4246,6 +4267,8 @@ func _warden_on_fight_tick(sim_tick: int) -> void:
 
 
 func _warden_end_fight(outcome: String, sim_tick: int) -> void:
+	if not warden_log_enabled():
+		return
 	_warden_log.end_fight(sim_tick, outcome, _warden_phase_id())
 
 
