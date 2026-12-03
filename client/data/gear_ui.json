@@ -1,0 +1,44 @@
+{
+  "format": {
+    "tier_prefix": "T",
+    "thousands_separator": ",",
+    "default_batch_steps": 10
+  },
+  "bag_colors": {
+    "brown": "#8c6138",
+    "teal": "#47b8b3",
+    "gold": "#ebbd47"
+  },
+  "ledger_commands": {
+    "tier_up": false,
+    "salvage": false,
+    "sell": false,
+    "vendor_buy": false
+  },
+  "strings": {
+    "no_extra_power": "no extra power at your current level",
+    "action_unavailable": "Unavailable",
+    "hearth_only": "Only in the Hearth",
+    "tier_up_one": "Tier-up to %s: %s Dust, %s Glint",
+    "tier_up_batch": "Tier-up %d steps to %s: %s Dust, %s Glint",
+    "tier_up_max": "Cannot raise this past %s",
+    "tier_up_invalid_steps": "Step count must be 1\u2013%d",
+    "salvage": "Salvage: %s Dust",
+    "sell": "Sell: %s Glint",
+    "vendor_price": "Vendor: %s Glint",
+    "vendor_max": "Vendor offers up to %s",
+    "vendor_too_high": "Vendor does not offer %s",
+    "compare_header": "Compared with equipped",
+    "compare_same": "Same as equipped",
+    "stat_damage": "Damage %s",
+    "stat_hp": "HP +%s",
+    "stat_ward": "Ward +%s",
+    "stat_focus_regen": "Focus regen +%s/s",
+    "stat_stride": "Stride +%d%%",
+    "stat_tempo": "Tempo +%d%%",
+    "stat_delta": "%s %s",
+    "bag_brown": "On-level or below",
+    "bag_teal": "One tier above T*",
+    "bag_gold": "Two or more tiers above T*"
+  }
+}

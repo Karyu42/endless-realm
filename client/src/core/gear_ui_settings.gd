@@ -1,0 +1,116 @@
+class_name GearUiSettings
+extends RefCounted
+## Packed gear UI copy, bag colours and number format from data/gear_ui.json.
+## Missing fields are not replaced with code defaults.
+
+const PACKED_PATH := "res://data/gear_ui.json"
+const REQUIRED_STRINGS: PackedStringArray = [
+	"no_extra_power",
+	"action_unavailable",
+	"hearth_only",
+	"tier_up_one",
+	"tier_up_batch",
+	"tier_up_max",
+	"tier_up_invalid_steps",
+	"salvage",
+	"sell",
+	"vendor_price",
+	"vendor_max",
+	"vendor_too_high",
+	"compare_header",
+	"compare_same",
+	"stat_damage",
+	"stat_hp",
+	"stat_ward",
+	"stat_focus_regen",
+	"stat_stride",
+	"stat_tempo",
+	"stat_delta",
+	"bag_brown",
+	"bag_teal",
+	"bag_gold",
+]
+
+var tier_prefix: String = ""
+var thousands_separator: String = ""
+var default_batch_steps: int = 0
+var bag_colors: Dictionary = {}
+var ledger_commands: Dictionary = {}
+var strings: Dictionary = {}
+var _valid: bool = false
+
+
+static func load_default() -> GearUiSettings:
+	var path := PACKED_PATH
+	if not FileAccess.file_exists(path):
+		path = DataCatalog.repo_root().path_join("data/gear_ui.json")
+	return from_json(DataCatalog._read_json(path))
+
+
+static func from_json(d: Dictionary) -> GearUiSettings:
+	var u := GearUiSettings.new()
+	if d.is_empty():
+		push_error("GearUiSettings: missing or empty gear UI pack")
+		return u
+	var fmt: Variant = d.get("format", null)
+	var colors: Variant = d.get("bag_colors", null)
+	var cmds: Variant = d.get("ledger_commands", null)
+	var strs: Variant = d.get("strings", null)
+	if not (fmt is Dictionary and colors is Dictionary and cmds is Dictionary and strs is Dictionary):
+		push_error("GearUiSettings: missing required group")
+		return u
+	var fd: Dictionary = fmt
+	if not fd.has("tier_prefix") or typeof(fd["tier_prefix"]) != TYPE_STRING or String(fd["tier_prefix"]) == "":
+		push_error("GearUiSettings: missing format.tier_prefix")
+		return u
+	if not fd.has("thousands_separator") or typeof(fd["thousands_separator"]) != TYPE_STRING:
+		push_error("GearUiSettings: missing format.thousands_separator")
+		return u
+	if not fd.has("default_batch_steps"):
+		push_error("GearUiSettings: missing format.default_batch_steps")
+		return u
+	u.tier_prefix = String(fd["tier_prefix"])
+	u.thousands_separator = String(fd["thousands_separator"])
+	u.default_batch_steps = int(fd["default_batch_steps"])
+	if u.default_batch_steps < 1:
+		push_error("GearUiSettings: invalid default_batch_steps")
+		return u
+	var cd: Dictionary = colors
+	for key in ["brown", "teal", "gold"]:
+		if not cd.has(key) or typeof(cd[key]) != TYPE_STRING or not String(cd[key]).begins_with("#"):
+			push_error("GearUiSettings: missing bag colour %s" % key)
+			return u
+		u.bag_colors[key] = String(cd[key])
+	var md: Dictionary = cmds
+	for key in ["tier_up", "salvage", "sell", "vendor_buy"]:
+		if not md.has(key) or typeof(md[key]) != TYPE_BOOL:
+			push_error("GearUiSettings: missing ledger command flag %s" % key)
+			return u
+		u.ledger_commands[key] = bool(md[key])
+	var sd: Dictionary = strs
+	for key in REQUIRED_STRINGS:
+		if not sd.has(key) or typeof(sd[key]) != TYPE_STRING or String(sd[key]) == "":
+			push_error("GearUiSettings: missing string %s" % key)
+			return u
+		u.strings[key] = String(sd[key])
+	u._valid = true
+	return u
+
+
+func is_valid() -> bool:
+	return _valid
+
+
+func text(key: String) -> String:
+	return String(strings.get(key, ""))
+
+
+func command_ready(name: String) -> bool:
+	return bool(ledger_commands.get(name, false))
+
+
+func bag_color(kind: String) -> Color:
+	var hex: String = String(bag_colors.get(kind, ""))
+	if hex.length() != 7 or not hex.begins_with("#"):
+		return Color(0, 0, 0, 0)
+	return Color.html(hex)
