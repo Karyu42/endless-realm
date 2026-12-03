@@ -1297,3 +1297,72 @@ func test_dead_on_kill_tick_is_not_rewarded_and_a_living_active_player_is() -> v
 	assert_eq(sim.get_player(pid_a).pending_riftstone, 0)
 	assert_eq(sim.get_player(pid_b).pending_glint, 30)
 	assert_eq(sim.get_player(pid_b).pending_riftstone, 4)
+
+func _set_p3_gapring_every_ticks(sim: LocalSim, ticks: int) -> void:
+	var snap := _warden(sim)
+	assert_not_null(snap)
+	var st: EnemyState = sim.get_enemy(snap.id)
+	assert_not_null(st)
+	assert_not_null(st.def)
+	for phase in st.def.phases:
+		if String(phase.get("id", "")) != "p3":
+			continue
+		var loops: Variant = phase.get("loops", [])
+		if not (loops is Array):
+			continue
+		for loop in loops:
+			if loop is Dictionary and String(loop.get("pattern", "")) == "warden_gapring":
+				loop["every_ticks"] = ticks
+				return
+	assert_true(false, "p3 warden_gapring loop is missing")
+
+
+func _enter_p3(sim: LocalSim) -> void:
+	var pid := _pid(sim)
+	var w := _warden(sim)
+	assert_not_null(w)
+	sim.hurt_enemy(w.id, w.hp - 3630, pid)
+	_idle_steps(sim, 40, [pid])
+	w = _warden(sim)
+	assert_not_null(w)
+	sim.hurt_enemy(w.id, w.hp - 1815, pid)
+	_idle_steps(sim, 60, [pid])
+	assert_eq(_warden(sim).phase_id, "p3")
+
+
+func _count_gapring_volleys(sim: LocalSim, steps: int) -> int:
+	var fires: int = 0
+	var seen: Dictionary = {}
+	for b in sim.snapshot().pattern_bullets:
+		if b.pattern_id == "warden_gapring":
+			seen[b.id] = true
+	if not seen.is_empty():
+		fires += 1
+	for _i in range(steps):
+		sim.step()
+		var new_volley: bool = false
+		for b in sim.snapshot().pattern_bullets:
+			if b.pattern_id != "warden_gapring":
+				continue
+			if not seen.has(b.id):
+				seen[b.id] = true
+				new_volley = true
+		if new_volley:
+			fires += 1
+	return fires
+
+
+func test_p3_gapring_cadence_follows_every_ticks() -> void:
+	var packed: PatternDef = _catalog().pattern("warden_gapring")
+	assert_not_null(packed)
+	assert_false(packed._present.has("interval_ticks"), "the cadence lives on the p3 loop")
+	var sim60 := _vault()
+	_set_p3_gapring_every_ticks(sim60, 60)
+	_enter_p3(sim60)
+	var n60: int = _count_gapring_volleys(sim60, 80)
+	var sim20 := _vault()
+	_set_p3_gapring_every_ticks(sim20, 20)
+	_enter_p3(sim20)
+	var n20: int = _count_gapring_volleys(sim20, 80)
+	assert_gt(n20, n60, "a shorter p3 every_ticks fires the gap ring more often")
+	assert_eq(n60, 2, "every_ticks 60 fires at phase age 0 and 60")

@@ -714,6 +714,7 @@ func world_view(player_id: int) -> WorldSnapshot:
 	snap.hazards = _hazards.duplicate()
 	snap.zone_id = _zone_id
 	snap.is_town = is_town()
+	snap.zone_known = true
 	if _dungeon != null:
 		snap.dungeon_id = _dungeon.id
 		snap.dungeon_name = _dungeon.name

@@ -149,8 +149,7 @@
       "range": 12.0,
       "size": "M",
       "damage_key": "p3_ring",
-      "trigger": "timer",
-      "interval_ticks": 60
+      "trigger": "timer"
     },
     {
       "id": "acolyte_cross",
