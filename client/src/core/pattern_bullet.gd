@@ -15,6 +15,8 @@ var radius_tiles: float = 0.15
 var damage_key: String = ""
 var pattern_id: String = ""
 var source_id: int = 0
+## Gap-ring serial for Warden log hits; -1 if this is not a gap ring.
+var ring_serial: int = -1
 var consumed: bool = false
 
 

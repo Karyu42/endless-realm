@@ -13,6 +13,12 @@ var slow_pct: float = 0.0
 var damage_key: String = ""
 var source_id: int = 0
 var spawn_tick: int = 0
+## Targeted player id (internal; never written to the Warden log).
+var target_id: int = 0
+## First tick the targeted player took damage from this pool, or -1.
+var first_hit_tick: int = -1
+var log_active_emitted: bool = false
+var log_expired_emitted: bool = false
 
 
 func age(tick: int) -> int:

@@ -1,0 +1,26 @@
+{
+  "limits": { "e_max": 1000000, "t_max": 250000, "tier_up_batch_max": 1000 },
+  "g100": { "intercept": 100, "per_tier": 25 },
+  "tier_up": {
+    "dust_coef": 20,
+    "glint_coef": 100,
+    "bands": [
+      { "id": "foundation", "from_tier": 0,    "dust_pct": 100, "glint_pct": 100 },
+      { "id": "climb",      "from_tier": 15,   "dust_pct": 100, "glint_pct": 100 },
+      { "id": "deep",       "from_tier": 40,   "dust_pct": 100, "glint_pct": 100 },
+      { "id": "far",        "from_tier": 200,  "dust_pct": 100, "glint_pct": 100 },
+      { "id": "endless",    "from_tier": 1000, "dust_pct": 100, "glint_pct": 100 }
+    ]
+  },
+  "salvage": { "dust_coef": 5 },
+  "sell": { "glint_coef": 10 },
+  "vendor": { "glint_coef": 40, "max_tier_offset": -2 },
+  "tier_rows": {
+    "boss_deep": [
+      { "offset": 0, "w": 40 },
+      { "offset": 1, "w": 35 },
+      { "offset": 2, "w": 20 },
+      { "offset": 3, "w": 5 }
+    ]
+  }
+}
