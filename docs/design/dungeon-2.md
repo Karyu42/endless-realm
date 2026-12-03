@@ -298,12 +298,12 @@ Slot weights, weapon-class weights, the charm table and the tier roll are as in 
 
 | M | E | T* | Boss item rolls | Normal row range | Boss row range | Boss XP at E (per eligible player) |
 |---|---|---|---|---|---|---|
-| 0.50 | 10 | T2 | 2 | T1–T4 | T2–T4 | 725.0 |
-| 1.00 | 20 | T4 | 2 | T3–T6 | T4–T6 | 975.0 |
-| 1.25 | 25 | T5 | 3 | T4–T7 | T5–T7 | 1,100.0 |
-| 1.50 | 30 | T6 | 4 | T5–T8 | T6–T8 | 1,225.0 |
+| 0.50 | 10 | T2 | 2 | T1–T4 | T2–T5 | 725.0 |
+| 1.00 | 20 | T4 | 2 | T3–T6 | T4–T7 | 975.0 |
+| 1.25 | 25 | T5 | 3 | T4–T7 | T5–T8 | 1,100.0 |
+| 1.50 | 30 | T6 | 4 | T5–T8 | T6–T9 | 1,225.0 |
 
-The Warden at M 1.00 and `B = 10` gives `T2–T4`, so the Orrery's boss row at M 1.00 (`T4–T6`) is one tier above the Warden's at M 1.50 (`T3–T5`). Boss XP is `killXP(E) × 50`. The Regent uses the vision §4.2 `boss` row. If PR #106 (`gear-tiers.md`) merges, its proposed `boss_deep` row (`T*+0` 40, `T*+1` 35, `T*+2` 20, `T*+3` 5) is adopted for the Regent, and the boss ranges above become `T*` to `T*+3`.
+The Warden at M 1.00 and `B = 10` uses the `boss` row and gives `T2–T4`. The Regent uses the `boss_deep` row (`T*+0` 40, `T*+1` 35, `T*+2` 20, `T*+3` 5; mean offset +0.90), so boss item tiers are `T*` to `T*+3`. At M 1.00 that is `T4–T7`. Boss XP is `killXP(E) × 50`.
 
 **Glint:** `ceil(m(E))` per non-boss kill, `× 30` for the boss. At E 20 that is 2 and 60.
 
@@ -413,7 +413,8 @@ These blocks follow the schema in content §5 and use the same field names as th
 ] }
 ```
 
-`loot.json` (new `tables`)
+`loot.json` (new `tables`). `found_portal_dungeon` is required on every loot table row that drops a portal (`found_portal_chance` > 0), with no default. The Seer row is `"sunken_orrery"`; the existing Matron row is `"hollowmere_vault"` (content §4.2, §5). `validate-data` rejects a portal-dropping row that leaves the field out, or that names a dungeon file that does not exist.
+
 ```json
 {
   "tables": {
@@ -432,7 +433,7 @@ These blocks follow the schema in content §5 and use the same field names as th
     "orrery_regent": {
       "item_chance": 1.0,
       "rolls": 2,
-      "row": "boss",
+      "row": "boss_deep",
       "m_extra_step": 25,
       "riftstone": {
         "yield_coef": 4,
@@ -487,12 +488,8 @@ These blocks follow the schema in content §5 and use the same field names as th
 ---
 
 ## 10. Integration with the vision and content docs
-This file is a new document because other PRs are editing `vision.md` and `content-v0.1.md`. These are the small text changes a later docs PR needs, **none of which changes a formula**:
-- vision §1 step 4 and the §1 intro: "v0.1 has one dungeon" becomes two, and the Orrery is added.
-- vision §5, **Vault Sigil**: "a Hollowmere Vault portal" becomes "the dungeon's portal", with a separate Orrery Sigil and the per-dungeon price (`150` and `175`).
-- vision §6, base level and found portals: the Hollowmere base level 10 becomes per-dungeon, and "an elite has a 10% chance" becomes per elite and dungeon: the Matron leaves a Vault portal at 10%, and the Seer an Orrery portal at 15%.
-- content §2.1 and §2.2: the Seer's lairs and stat row. Content §3.5 and §4.2: the Orrery's source and loot tables.
-- content §5: the new pattern types of §3 and the `cell` hazard shape.
+This file is a new document because other PRs are editing `vision.md` and `content-v0.1.md`. The wording below is now in those files (two dungeons, per-dungeon Sigils and prices, per-elite found portals, and the new pattern types including the `cell` hazard shape). Still to land in content:
+- content §2.1 and §2.2: the Seer's lairs and stat row. Content §4.2: the Orrery's loot tables (the Regent uses the `boss_deep` row in this file's §7 and §9).
 
 ## 11. Claims
 Small, independently mergeable issues. Each lists its own acceptance tests from §8. Nothing in this section needs a change to vision rules.
@@ -513,6 +510,6 @@ Small, independently mergeable issues. Each lists its own acceptance tests from 
 - **SE-3 · Portal board and rate limits.** One open portal per player and one 60 s cooldown across both dungeons.
 - **SE-4 · Seer in the Wilds.** Lairs, one alive at a time, the 5 min respawn, the Hearth announcement and the 15% found-portal roll, with `dungeon_id` on the portal record. Test 11.
 - **SE-5 · Loot tables.** `orrery_normal`, `glasswater_seer` and `orrery_regent` in `loot.json`, the extra-boss-roll rule, Riftstone yield and deposit, and the refund. Test 8.
-- **SE-6 · Data validation.** Extend `validate-data.py` so a pattern's `type` must be one of the table, `found_portal_dungeon` must name a dungeon file, and each dungeon's enemy ids resolve.
+- **SE-6 · Data validation.** Extend `validate-data.py` so a pattern's `type` must be one of the table, `found_portal_dungeon` is required on every portal-dropping row with no default and must name a dungeon file, and each dungeon's enemy ids resolve.
 
 **Design (this PR's follow-ups).** The integration edits in §10 in a later docs PR, and the tuning checklist for the first playtest of both bosses.
