@@ -89,6 +89,7 @@
           "rolls": { "type": "integer", "minimum": 0 },
           "row": { "type": "string" },
           "found_portal_chance": { "type": "number" },
+          "found_portal_dungeon": { "type": "string", "minLength": 1 },
           "m_extra_step": { "type": "integer" },
           "riftstone": { "type": "object" }
         }
