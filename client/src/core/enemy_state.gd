@@ -38,6 +38,7 @@ var same_target_streak: int = 0
 var drops_loot: bool = true
 var summoned: bool = false
 var room_id: String = ""
+var spawn_wave: int = 1
 var fire_cycle: int = 0
 var sidestep_cooldown: int = 0
 var sidestep_left: int = 0

@@ -183,6 +183,59 @@
       "size": "M",
       "damage_key": "aim",
       "trigger": "ai_step"
+    },
+    {
+      "id": "wisp_spiral",
+      "type": "spiral",
+      "arms": 1,
+      "emit_interval_ticks": 4,
+      "rotate_per_emit_deg": 25,
+      "duration_ticks": 40,
+      "aim": "aimed",
+      "start_angle_deg": 0,
+      "speed": 5.0,
+      "range": 7.5,
+      "size": "S",
+      "damage_key": "spiral",
+      "trigger": "timer"
+    },
+    {
+      "id": "lantern_ring",
+      "type": "ring",
+      "count": 12,
+      "aim": "fixed",
+      "start_angle_deg": 0,
+      "rotate_per_fire_deg": 15,
+      "speed": 5.0,
+      "range": 10.0,
+      "size": "M",
+      "damage_key": "ring",
+      "trigger": "timer"
+    },
+    {
+      "id": "lantern_fan",
+      "type": "fan",
+      "count": 5,
+      "spread_deg": 60,
+      "aim": "aimed",
+      "start_angle_deg": 0,
+      "speed": 8.0,
+      "range": 8.0,
+      "size": "M",
+      "damage_key": "fan",
+      "trigger": "timer"
+    },
+    {
+      "id": "wick_burst",
+      "type": "ring",
+      "count": 6,
+      "aim": "fixed",
+      "start_angle_deg": 30,
+      "speed": 4.0,
+      "range": 4.0,
+      "size": "S",
+      "damage_key": "burst",
+      "trigger": "on_death"
     }
   ]
 }

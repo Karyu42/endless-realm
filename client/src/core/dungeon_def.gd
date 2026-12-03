@@ -78,6 +78,37 @@ func room_contains(room: Dictionary, x: float, y: float) -> bool:
 	return x >= ox and x < ox + w and y >= oy and y < oy + h
 
 
+## True when (x, y) is inside a room or corridor and not inside a pillar.
+func is_walkable(x: float, y: float) -> bool:
+	if pillar_contains(x, y):
+		return false
+	for room in rooms:
+		if room_contains(room, x, y):
+			return true
+	for corridor in corridors:
+		if room_contains(corridor, x, y):
+			return true
+	return false
+
+
+func pillar_contains(x: float, y: float) -> bool:
+	for room in rooms:
+		var pillars: Variant = room.get("pillars", [])
+		if not (pillars is Array):
+			continue
+		for pillar in pillars:
+			if pillar is Dictionary and room_contains(pillar, x, y):
+				return true
+	return false
+
+
+func sealed_relocate_of(room: Dictionary) -> Vector2:
+	var raw: Variant = room.get("sealed_relocate", null)
+	if raw is Array and (raw as Array).size() >= 2:
+		return Vector2(float(raw[0]), float(raw[1]))
+	return Vector2.INF
+
+
 func bounds_rect() -> Rect2:
 	var min_x: float = 0.0
 	var min_y: float = 0.0
