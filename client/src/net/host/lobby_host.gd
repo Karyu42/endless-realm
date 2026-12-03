@@ -2710,9 +2710,8 @@ func _encode_instance_list(viewer: HostPlayer) -> PackedByteArray:
 	return msg.to_bytes()
 
 
+## Historical unique admissions, the same on every door type.
 func _admitted_count(record: PortalRecord) -> int:
-	if record.persistent:
-		return _occupants(record.instance, -1) if record.instance != null else 0
 	return record.admitted.size()
 
 
