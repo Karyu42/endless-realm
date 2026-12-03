@@ -1,0 +1,964 @@
+{
+  "description": "Gear-tiers.md \u00a79 parity goldens, plus t_star/t_eff, div_half_up edges, and clamp cases (T_MAX+1, E_MAX+5). GDScript and the server Go runner recompute every row from the packed SimScaling / GearTiers functions. This directory is not read by the PCG32 or pattern fixture loaders.",
+  "version": 1,
+  "source": "docs/design/gear-tiers.md",
+  "limits": {
+    "e_max": 1000000,
+    "t_max": 250000,
+    "tier_up_batch_max": 1000
+  },
+  "int_encoding": "Integer fields in 'in' and 'expect' are JSON numbers when they fit in the exact float64 integer range (|n| <= 2^53-1). Larger magnitudes are decimal strings. Parse both with an int64 decoder (Go: json.Number; GDScript: int() on a string, or the integer itself).",
+  "cases": [
+    {
+      "id": "g100.0",
+      "fn": "g100",
+      "in": {
+        "tier": 0
+      },
+      "expect": {
+        "value": 100
+      }
+    },
+    {
+      "id": "g100.1",
+      "fn": "g100",
+      "in": {
+        "tier": 1
+      },
+      "expect": {
+        "value": 125
+      }
+    },
+    {
+      "id": "g100.1000",
+      "fn": "g100",
+      "in": {
+        "tier": 1000
+      },
+      "expect": {
+        "value": 25100
+      }
+    },
+    {
+      "id": "g100.max",
+      "fn": "g100",
+      "in": {
+        "tier": 250000
+      },
+      "expect": {
+        "value": 6250100
+      },
+      "notes": "g100(T_MAX)"
+    },
+    {
+      "id": "g100.t_max_plus_1",
+      "fn": "g100",
+      "in": {
+        "tier": 250001
+      },
+      "expect": {
+        "value": 6250100
+      },
+      "notes": "T_MAX+1 clamps to T_MAX"
+    },
+    {
+      "id": "w.gleam.1",
+      "fn": "weapon_damage_x2",
+      "in": {
+        "base": 30,
+        "tier": 1,
+        "class_id": "gleamwright"
+      },
+      "expect": {
+        "value": 75
+      },
+      "notes": "Lumen Rod x2 at T1 (37.5)"
+    },
+    {
+      "id": "w.gleam.1000",
+      "fn": "weapon_damage_hundredths",
+      "in": {
+        "base": 30,
+        "tier": 1000,
+        "class_id": "gleamwright"
+      },
+      "expect": {
+        "hundredths": 753000,
+        "value": 7530
+      }
+    },
+    {
+      "id": "w.thorn.1000",
+      "fn": "weapon_damage_hundredths",
+      "in": {
+        "base": 12,
+        "tier": 1000,
+        "class_id": "thornguard"
+      },
+      "expect": {
+        "hundredths": 301200,
+        "value": 3012
+      }
+    },
+    {
+      "id": "w.drift.1x2",
+      "fn": "weapon_damage_x2",
+      "in": {
+        "base": 14,
+        "tier": 1,
+        "class_id": "driftrunner"
+      },
+      "expect": {
+        "value": 35
+      },
+      "notes": "Gale Sling x2 at T1 (17.5)"
+    },
+    {
+      "id": "w.drift.1000",
+      "fn": "weapon_damage_hundredths",
+      "in": {
+        "base": 14,
+        "tier": 1000,
+        "class_id": "driftrunner"
+      },
+      "expect": {
+        "hundredths": 351400,
+        "value": 3514
+      }
+    },
+    {
+      "id": "w.gleam.t_max_plus_1",
+      "fn": "weapon_damage_hundredths",
+      "in": {
+        "base": 30,
+        "tier": 250001,
+        "class_id": "gleamwright"
+      },
+      "expect": {
+        "hundredths": 187503000,
+        "value": 1875030
+      },
+      "notes": "T_MAX+1 matches T_MAX"
+    },
+    {
+      "id": "armor.hp.1",
+      "fn": "scaled_stat",
+      "in": {
+        "coef": 30,
+        "tier": 1,
+        "stat": "armor_hp"
+      },
+      "expect": {
+        "value": 38
+      }
+    },
+    {
+      "id": "armor.hp.3",
+      "fn": "scaled_stat",
+      "in": {
+        "coef": 30,
+        "tier": 3,
+        "stat": "armor_hp"
+      },
+      "expect": {
+        "value": 53
+      }
+    },
+    {
+      "id": "armor.ward.3",
+      "fn": "scaled_stat",
+      "in": {
+        "coef": 4,
+        "tier": 3,
+        "stat": "armor_ward"
+      },
+      "expect": {
+        "value": 7
+      }
+    },
+    {
+      "id": "armor.hp.1000",
+      "fn": "scaled_stat",
+      "in": {
+        "coef": 30,
+        "tier": 1000,
+        "stat": "armor_hp"
+      },
+      "expect": {
+        "value": 7530
+      }
+    },
+    {
+      "id": "armor.ward.1000",
+      "fn": "scaled_stat",
+      "in": {
+        "coef": 4,
+        "tier": 1000,
+        "stat": "armor_ward"
+      },
+      "expect": {
+        "value": 1004
+      }
+    },
+    {
+      "id": "charm.ward.2",
+      "fn": "scaled_stat",
+      "in": {
+        "coef": 3,
+        "tier": 2,
+        "stat": "charm_ward"
+      },
+      "expect": {
+        "value": 5
+      }
+    },
+    {
+      "id": "charm.ward.1",
+      "fn": "scaled_stat",
+      "in": {
+        "coef": 3,
+        "tier": 1,
+        "stat": "charm_ward"
+      },
+      "expect": {
+        "value": 4
+      }
+    },
+    {
+      "id": "charm.hp.1000",
+      "fn": "scaled_stat",
+      "in": {
+        "coef": 20,
+        "tier": 1000,
+        "stat": "charm_hp"
+      },
+      "expect": {
+        "value": 5020
+      }
+    },
+    {
+      "id": "armor.hp.t_max_plus_1",
+      "fn": "scaled_stat",
+      "in": {
+        "coef": 30,
+        "tier": 250001,
+        "stat": "armor_hp"
+      },
+      "expect": {
+        "value": 1875030
+      },
+      "notes": "T_MAX+1 stays at the T_MAX armor HP golden"
+    },
+    {
+      "id": "t_star.1",
+      "fn": "t_star",
+      "in": {
+        "content_level": 1
+      },
+      "expect": {
+        "value": 0
+      }
+    },
+    {
+      "id": "t_star.4",
+      "fn": "t_star",
+      "in": {
+        "content_level": 4
+      },
+      "expect": {
+        "value": 0
+      }
+    },
+    {
+      "id": "t_star.5",
+      "fn": "t_star",
+      "in": {
+        "content_level": 5
+      },
+      "expect": {
+        "value": 1
+      }
+    },
+    {
+      "id": "t_star.10",
+      "fn": "t_star",
+      "in": {
+        "content_level": 10
+      },
+      "expect": {
+        "value": 2
+      }
+    },
+    {
+      "id": "t_star.20",
+      "fn": "t_star",
+      "in": {
+        "content_level": 20
+      },
+      "expect": {
+        "value": 4
+      }
+    },
+    {
+      "id": "t_star.e_max",
+      "fn": "t_star",
+      "in": {
+        "content_level": 1000000
+      },
+      "expect": {
+        "value": 200000
+      }
+    },
+    {
+      "id": "t_star.e_max_plus_5",
+      "fn": "t_star",
+      "in": {
+        "content_level": 1000005
+      },
+      "expect": {
+        "value": 200000
+      },
+      "notes": "E_MAX+5 clamps to E_MAX; T* = 200000"
+    },
+    {
+      "id": "t_eff.0_at_1",
+      "fn": "t_eff",
+      "in": {
+        "tier": 0,
+        "content_level": 1
+      },
+      "expect": {
+        "value": 0
+      }
+    },
+    {
+      "id": "t_eff.1_at_1",
+      "fn": "t_eff",
+      "in": {
+        "tier": 1,
+        "content_level": 1
+      },
+      "expect": {
+        "value": 1
+      }
+    },
+    {
+      "id": "t_eff.star_plus_10_at_e10",
+      "fn": "t_eff",
+      "in": {
+        "tier": 12,
+        "content_level": 10
+      },
+      "expect": {
+        "value": 5
+      },
+      "notes": "A T(T*+10) item at E=10 (T*=2) uses T*+3 = 5"
+    },
+    {
+      "id": "t_eff.4_at_20",
+      "fn": "t_eff",
+      "in": {
+        "tier": 4,
+        "content_level": 20
+      },
+      "expect": {
+        "value": 4
+      }
+    },
+    {
+      "id": "t_eff.7_at_20",
+      "fn": "t_eff",
+      "in": {
+        "tier": 7,
+        "content_level": 20
+      },
+      "expect": {
+        "value": 7
+      }
+    },
+    {
+      "id": "t_eff.8_at_20",
+      "fn": "t_eff",
+      "in": {
+        "tier": 8,
+        "content_level": 20
+      },
+      "expect": {
+        "value": 7
+      }
+    },
+    {
+      "id": "t_eff.14_at_20",
+      "fn": "t_eff",
+      "in": {
+        "tier": 14,
+        "content_level": 20
+      },
+      "expect": {
+        "value": 7
+      }
+    },
+    {
+      "id": "t_eff.t_max_at_e_max_plus_5",
+      "fn": "t_eff",
+      "in": {
+        "tier": 250000,
+        "content_level": 1000005
+      },
+      "expect": {
+        "value": 200003
+      },
+      "notes": "T_MAX against E_MAX+5 uses T*(E_MAX)+3"
+    },
+    {
+      "id": "t_eff.t_max_plus_1_at_e_max_plus_5",
+      "fn": "t_eff",
+      "in": {
+        "tier": 250001,
+        "content_level": 1000005
+      },
+      "expect": {
+        "value": 200003
+      },
+      "notes": "T_MAX+1 and E_MAX+5 clamp first"
+    },
+    {
+      "id": "div_half_up.0",
+      "fn": "div_half_up",
+      "in": {
+        "numer": 0,
+        "denom": 100
+      },
+      "expect": {
+        "value": 0
+      },
+      "notes": "exact zero"
+    },
+    {
+      "id": "div_half_up.below_half",
+      "fn": "div_half_up",
+      "in": {
+        "numer": 49,
+        "denom": 100
+      },
+      "expect": {
+        "value": 0
+      },
+      "notes": "rem 49 stays down"
+    },
+    {
+      "id": "div_half_up.half",
+      "fn": "div_half_up",
+      "in": {
+        "numer": 50,
+        "denom": 100
+      },
+      "expect": {
+        "value": 1
+      },
+      "notes": "rem 50 goes up"
+    },
+    {
+      "id": "div_half_up.above_half",
+      "fn": "div_half_up",
+      "in": {
+        "numer": 51,
+        "denom": 100
+      },
+      "expect": {
+        "value": 1
+      }
+    },
+    {
+      "id": "div_half_up.exact",
+      "fn": "div_half_up",
+      "in": {
+        "numer": 100,
+        "denom": 100
+      },
+      "expect": {
+        "value": 1
+      }
+    },
+    {
+      "id": "div_half_up.one_and_half",
+      "fn": "div_half_up",
+      "in": {
+        "numer": 150,
+        "denom": 100
+      },
+      "expect": {
+        "value": 2
+      }
+    },
+    {
+      "id": "div_half_up.sell_t1",
+      "fn": "div_half_up",
+      "in": {
+        "numer": 1250,
+        "denom": 100
+      },
+      "expect": {
+        "value": 13
+      },
+      "notes": "sell T1: 12.5 \u2192 13"
+    },
+    {
+      "id": "div_half_up.salv_t2",
+      "fn": "div_half_up",
+      "in": {
+        "numer": 750,
+        "denom": 100
+      },
+      "expect": {
+        "value": 8
+      },
+      "notes": "salvage T2: 7.5 \u2192 8"
+    },
+    {
+      "id": "div_half_up.armor_hp_t1",
+      "fn": "div_half_up",
+      "in": {
+        "numer": 3750,
+        "denom": 100
+      },
+      "expect": {
+        "value": 38
+      },
+      "notes": "armor HP T1: 37.5 \u2192 38"
+    },
+    {
+      "id": "div_half_up.pow2_62_over_2",
+      "fn": "div_half_up",
+      "in": {
+        "numer": "4611686018427387904",
+        "denom": 2
+      },
+      "expect": {
+        "value": "2305843009213693952"
+      },
+      "notes": "2^62 / 2; the doubled-numerator form would leave int64"
+    },
+    {
+      "id": "div_half_up.near_pow2_62_half",
+      "fn": "div_half_up",
+      "in": {
+        "numer": "4611686018427387954",
+        "denom": 100
+      },
+      "expect": {
+        "value": "46116860184273880"
+      },
+      "notes": "2^62+50 over 100 is a .54 remainder, so it rounds up"
+    },
+    {
+      "id": "salv.0",
+      "fn": "salvage",
+      "in": {
+        "tier": 0
+      },
+      "expect": {
+        "value": 5
+      },
+      "notes": "content \u00a74.4"
+    },
+    {
+      "id": "salv.1",
+      "fn": "salvage",
+      "in": {
+        "tier": 1
+      },
+      "expect": {
+        "value": 6
+      },
+      "notes": "content \u00a74.4"
+    },
+    {
+      "id": "salv.2",
+      "fn": "salvage",
+      "in": {
+        "tier": 2
+      },
+      "expect": {
+        "value": 8
+      },
+      "notes": "content \u00a74.4"
+    },
+    {
+      "id": "salv.3",
+      "fn": "salvage",
+      "in": {
+        "tier": 3
+      },
+      "expect": {
+        "value": 9
+      },
+      "notes": "content \u00a74.4"
+    },
+    {
+      "id": "salv.4",
+      "fn": "salvage",
+      "in": {
+        "tier": 4
+      },
+      "expect": {
+        "value": 10
+      },
+      "notes": "content \u00a74.4"
+    },
+    {
+      "id": "salv.5",
+      "fn": "salvage",
+      "in": {
+        "tier": 5
+      },
+      "expect": {
+        "value": 11
+      },
+      "notes": "content \u00a74.4"
+    },
+    {
+      "id": "salv.1000",
+      "fn": "salvage",
+      "in": {
+        "tier": 1000
+      },
+      "expect": {
+        "value": 1255
+      }
+    },
+    {
+      "id": "sell.0",
+      "fn": "sell",
+      "in": {
+        "tier": 0
+      },
+      "expect": {
+        "value": 10
+      }
+    },
+    {
+      "id": "sell.1",
+      "fn": "sell",
+      "in": {
+        "tier": 1
+      },
+      "expect": {
+        "value": 13
+      },
+      "notes": "12.5 \u2192 13"
+    },
+    {
+      "id": "sell.1000",
+      "fn": "sell",
+      "in": {
+        "tier": 1000
+      },
+      "expect": {
+        "value": 2510
+      }
+    },
+    {
+      "id": "vendor.1000",
+      "fn": "vendor",
+      "in": {
+        "tier": 1000
+      },
+      "expect": {
+        "value": 10040
+      }
+    },
+    {
+      "id": "tierup.1",
+      "fn": "tierup_step",
+      "in": {
+        "into_tier": 1
+      },
+      "expect": {
+        "dust": 25,
+        "glint": 125,
+        "text": "25/125"
+      },
+      "notes": "content \u00a74.4"
+    },
+    {
+      "id": "tierup.2",
+      "fn": "tierup_step",
+      "in": {
+        "into_tier": 2
+      },
+      "expect": {
+        "dust": 30,
+        "glint": 150,
+        "text": "30/150"
+      },
+      "notes": "content \u00a74.4"
+    },
+    {
+      "id": "tierup.3",
+      "fn": "tierup_step",
+      "in": {
+        "into_tier": 3
+      },
+      "expect": {
+        "dust": 35,
+        "glint": 175,
+        "text": "35/175"
+      },
+      "notes": "content \u00a74.4"
+    },
+    {
+      "id": "tierup.4",
+      "fn": "tierup_step",
+      "in": {
+        "into_tier": 4
+      },
+      "expect": {
+        "dust": 40,
+        "glint": 200,
+        "text": "40/200"
+      },
+      "notes": "content \u00a74.4"
+    },
+    {
+      "id": "tierup.5",
+      "fn": "tierup_step",
+      "in": {
+        "into_tier": 5
+      },
+      "expect": {
+        "dust": 45,
+        "glint": 225,
+        "text": "45/225"
+      },
+      "notes": "content \u00a74.4"
+    },
+    {
+      "id": "tierup.20",
+      "fn": "tierup_step",
+      "in": {
+        "into_tier": 20
+      },
+      "expect": {
+        "dust": 120,
+        "glint": 600,
+        "text": "120/600"
+      },
+      "notes": "content \u00a74.4"
+    },
+    {
+      "id": "tierup.1000",
+      "fn": "tierup_step",
+      "in": {
+        "into_tier": 1000
+      },
+      "expect": {
+        "dust": 5020,
+        "glint": 25100,
+        "text": "5020/25100"
+      }
+    },
+    {
+      "id": "cum.10",
+      "fn": "tierup_sum",
+      "in": {
+        "from_tier": 0,
+        "steps": 10
+      },
+      "expect": {
+        "dust": 475,
+        "glint": 2375,
+        "text": "475/2375"
+      },
+      "notes": "T0\u2192T10"
+    },
+    {
+      "id": "cum.1000",
+      "fn": "tierup_sum",
+      "in": {
+        "from_tier": 0,
+        "steps": 1000
+      },
+      "expect": {
+        "dust": 2522500,
+        "glint": 12612500,
+        "text": "2522500/12612500"
+      },
+      "notes": "T0\u2192T1000"
+    },
+    {
+      "id": "batch.990x10",
+      "fn": "tierup_batch",
+      "in": {
+        "from_tier": 990,
+        "steps": 10
+      },
+      "expect": {
+        "dust": 49975,
+        "glint": 249875,
+        "text": "49975/249875"
+      },
+      "notes": "T990\u2192T1000, legal batch k=10"
+    },
+    {
+      "id": "cum.max",
+      "fn": "tierup_sum",
+      "in": {
+        "from_tier": 0,
+        "steps": 250000
+      },
+      "expect": {
+        "dust": 156255625000,
+        "glint": 781278125000
+      },
+      "notes": "Cumulative T0\u2192T_MAX. This many steps is not a single legal batch."
+    },
+    {
+      "id": "tierup.past_max",
+      "fn": "tierup_batch",
+      "in": {
+        "from_tier": 250000,
+        "steps": 1
+      },
+      "expect": {
+        "dust": 0,
+        "glint": 0,
+        "refused": "TIER_MAX"
+      },
+      "notes": "A step that would pass T_MAX is refused and takes nothing"
+    },
+    {
+      "id": "tierup.t_max_plus_1",
+      "fn": "tierup_batch",
+      "in": {
+        "from_tier": 250001,
+        "steps": 1
+      },
+      "expect": {
+        "dust": 0,
+        "glint": 0,
+        "refused": "TIER_MAX"
+      },
+      "notes": "From T_MAX+1 is also refused"
+    },
+    {
+      "id": "tierup.invalid_0",
+      "fn": "tierup_batch",
+      "in": {
+        "from_tier": 0,
+        "steps": 0
+      },
+      "expect": {
+        "dust": 0,
+        "glint": 0,
+        "refused": "INVALID_STEPS"
+      }
+    },
+    {
+      "id": "tierup.invalid_1001",
+      "fn": "tierup_batch",
+      "in": {
+        "from_tier": 0,
+        "steps": 1001
+      },
+      "expect": {
+        "dust": 0,
+        "glint": 0,
+        "refused": "INVALID_STEPS"
+      },
+      "notes": "k outside 1\u20131000"
+    },
+    {
+      "id": "hit.0",
+      "fn": "ttk_row",
+      "in": {
+        "tier": 0
+      },
+      "expect": {
+        "player_hit": 27
+      }
+    },
+    {
+      "id": "inc.0",
+      "fn": "ttk_row",
+      "in": {
+        "tier": 0
+      },
+      "expect": {
+        "enemy_hit": 16
+      }
+    },
+    {
+      "id": "hit.10",
+      "fn": "ttk_row",
+      "in": {
+        "tier": 10
+      },
+      "expect": {
+        "player_hit": 95
+      }
+    },
+    {
+      "id": "inc.10",
+      "fn": "ttk_row",
+      "in": {
+        "tier": 10
+      },
+      "expect": {
+        "enemy_hit": 56
+      }
+    },
+    {
+      "id": "hit.100",
+      "fn": "ttk_row",
+      "in": {
+        "tier": 100
+      },
+      "expect": {
+        "player_hit": 709
+      }
+    },
+    {
+      "id": "inc.100",
+      "fn": "ttk_row",
+      "in": {
+        "tier": 100
+      },
+      "expect": {
+        "enemy_hit": 425
+      }
+    },
+    {
+      "id": "hit.1000",
+      "fn": "ttk_row",
+      "in": {
+        "tier": 1000
+      },
+      "expect": {
+        "player_hit": 6845
+      }
+    },
+    {
+      "id": "inc.1000",
+      "fn": "ttk_row",
+      "in": {
+        "tier": 1000
+      },
+      "expect": {
+        "enemy_hit": 4106
+      }
+    },
+    {
+      "id": "hit.vision_3_2",
+      "fn": "ttk_row",
+      "in": {
+        "tier": 4
+      },
+      "expect": {
+        "player_hit": 55,
+        "content_level": 20
+      },
+      "notes": "Vision \u00a73.2: T4 Lumen Rod (60), E=20, enemy baseWard=10, D=1 \u2192 55"
+    }
+  ]
+}

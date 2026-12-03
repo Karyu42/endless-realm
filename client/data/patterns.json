@@ -183,6 +183,187 @@
       "size": "M",
       "damage_key": "aim",
       "trigger": "ai_step"
+    },
+    {
+      "id": "sentry_beam",
+      "type": "beam",
+      "beams": 1,
+      "aim": "aimed",
+      "sweep_deg": 0,
+      "sweep_ticks": 10,
+      "telegraph_ticks": 20,
+      "length": 10.0,
+      "width": 0.5,
+      "tick_interval_ticks": 10,
+      "damage_key": "beam",
+      "trigger": "timer"
+    },
+    {
+      "id": "seer_sweep",
+      "type": "beam",
+      "beams": 1,
+      "aim": "aimed",
+      "sweep_deg": 120,
+      "sweep_ticks": 60,
+      "telegraph_ticks": 30,
+      "length": 12.0,
+      "width": 0.7,
+      "tick_interval_ticks": 10,
+      "damage_key": "sweep",
+      "trigger": "ai_step"
+    },
+    {
+      "id": "regent_sweep",
+      "type": "beam",
+      "beams": 2,
+      "aim": "aimed",
+      "alternate_dir": true,
+      "sweep_deg": 90,
+      "sweep_ticks": 50,
+      "telegraph_ticks": 30,
+      "length": 16.0,
+      "width": 0.8,
+      "tick_interval_ticks": 10,
+      "damage_key": "p1_beam",
+      "trigger": "timer"
+    },
+    {
+      "id": "regent_eclipse",
+      "type": "beam",
+      "beams": 3,
+      "aim": "aimed",
+      "sweep_deg": 60,
+      "sweep_ticks": 40,
+      "telegraph_ticks": 40,
+      "length": 16.0,
+      "width": 0.8,
+      "tick_interval_ticks": 10,
+      "damage_key": "p3_beam",
+      "trigger": "timer"
+    },
+    {
+      "id": "cantor_echo",
+      "type": "echo",
+      "delay_ticks": 20,
+      "mode": "mirror_point",
+      "trigger": "timer",
+      "child": {
+        "type": "fan",
+        "count": 1,
+        "spread_deg": 0,
+        "aim": "aimed",
+        "speed": 9.0,
+        "range": 10.0,
+        "size": "M",
+        "damage_key": "bolt"
+      }
+    },
+    {
+      "id": "seer_echo_fan",
+      "type": "echo",
+      "delay_ticks": 30,
+      "mode": "mirror_point",
+      "trigger": "ai_step",
+      "child": {
+        "type": "fan",
+        "count": 5,
+        "spread_deg": 50,
+        "aim": "aimed",
+        "speed": 7.5,
+        "range": 11.0,
+        "size": "M",
+        "damage_key": "echo"
+      }
+    },
+    {
+      "id": "regent_echo_fan",
+      "type": "echo",
+      "delay_ticks": 30,
+      "mode": "mirror_point",
+      "trigger": "timer",
+      "child": {
+        "type": "fan",
+        "count": 3,
+        "spread_deg": 24,
+        "aim": "aimed",
+        "speed": 7.0,
+        "range": 16.0,
+        "size": "M",
+        "damage_key": "p1_echo"
+      }
+    },
+    {
+      "id": "regent_echo_fan_p2",
+      "type": "echo",
+      "delay_ticks": 30,
+      "mode": "mirror_point",
+      "trigger": "timer",
+      "child": {
+        "type": "fan",
+        "count": 3,
+        "spread_deg": 24,
+        "aim": "aimed",
+        "speed": 7.0,
+        "range": 16.0,
+        "size": "M",
+        "damage_key": "p2_echo"
+      }
+    },
+    {
+      "id": "regent_lens_fan",
+      "type": "echo",
+      "delay_ticks": 40,
+      "mode": "points",
+      "points": [
+        [
+          -11,
+          -11
+        ],
+        [
+          11,
+          -11
+        ],
+        [
+          -11,
+          11
+        ],
+        [
+          11,
+          11
+        ]
+      ],
+      "trigger": "timer",
+      "child": {
+        "type": "fan",
+        "count": 3,
+        "spread_deg": 30,
+        "aim": "aimed",
+        "speed": 7.0,
+        "range": 16.0,
+        "size": "M",
+        "damage_key": "p3_lens"
+      }
+    },
+    {
+      "id": "regent_walls",
+      "type": "wall",
+      "from_cycle": [
+        "north",
+        "west"
+      ],
+      "spacing": 0.5,
+      "gap_width": 3.0,
+      "gap_min": 2.0,
+      "gap_max": 25.0,
+      "gap_step": 0.5,
+      "gap_shift_max": 8.0,
+      "telegraph_ticks": 20,
+      "speed": 3.0,
+      "range": 27.5,
+      "size": "M",
+      "one_hit_per_target": true,
+      "damage_key": "p2_wall",
+      "trigger": "timer"
     }
   ]
 }

@@ -23,6 +23,10 @@ extends SceneTree
 ##                          LOAD TEST: admit every remote player to a distinct
 ##                          subset of those entrances (per-viewer worst case)
 ##   --loadtest-join-wilds  LOAD TEST: fresh joins land in the Wilds, not the Hearth
+##   --playtest-vault       DEV ONLY: open the official Hollowmere Vault at E=10,
+##                          M100=100 with no portal or Sigil, and give testers a
+##                          session-only on-level kit. Off by default; refused in
+##                          a release export.
 ##   --warden-log           DEV ONLY: enable the sim Warden fight log (stdout).
 ##                          Off by default; refused in a release export.
 ##                          Never sent to clients.
@@ -76,6 +80,8 @@ func _initialize() -> void:
 				_host.loadtest_distinct_admitted = true
 			"--loadtest-join-wilds":
 				_host.join_in_wilds = true
+			"--playtest-vault":
+				_host.playtest_vault = true
 			"--warden-log":
 				_host.warden_log = true
 			"--arena":
@@ -108,7 +114,12 @@ func _initialize() -> void:
 	var err := _host.start()
 	if err != OK:
 		if err == ERR_UNAVAILABLE:
-			printerr("HOST_ERROR --warden-log is not available in release exports")
+			printerr("HOST_ERROR --warden-log and --playtest-vault are not available in release exports")
+			_host = null
+			quit(2)
+			return
+		if err == ERR_UNCONFIGURED or err == ERR_CANT_CREATE:
+			printerr("HOST_ERROR --playtest-vault could not open the vault")
 			_host = null
 			quit(2)
 			return
