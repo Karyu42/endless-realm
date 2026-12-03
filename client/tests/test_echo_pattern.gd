@@ -233,3 +233,23 @@ func test_a_transition_cancels_pending_echoes() -> void:
 	for _j in range(25):
 		sim.step()
 	assert_eq(_live_of(sim, "regent_lens_fan", 40).size(), 0, "cancelled copies never appear")
+
+
+func test_pending_echoes_cancel_when_the_source_dies() -> void:
+	var sim := _sim_in_arena(13.5, 24.0)
+	var pid := _pid(sim)
+	sim.get_player(pid).hp = 9999
+	var e := _source(sim, 13.5, 13.5)
+	sim._fire_pattern(e, _catalog().pattern("regent_lens_fan"), sim.tick(), 0.0, 0)
+	assert_eq(sim.live_pending_echoes().size(), 1)
+	assert_true(sim.live_pending_echoes()[0].live)
+	# Child bullets already in flight must continue.
+	assert_eq(_live_of(sim, "regent_lens_fan", 0).size(), 3)
+	sim.hurt_enemy(e.id, e.hp, pid)
+	assert_false(e.alive)
+	assert_gt(_live_of(sim, "regent_lens_fan", 0).size(), 0, "already-fired child bullets continue")
+	for _i in range(45):
+		sim.step()
+	for pending in sim.live_pending_echoes():
+		assert_false(pending.live, "source death cancels pending echoes")
+	assert_eq(_live_of(sim, "regent_lens_fan", 40).size(), 0, "cancelled copies never appear")
