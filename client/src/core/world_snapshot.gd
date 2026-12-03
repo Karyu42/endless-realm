@@ -35,6 +35,7 @@ var ward_ticks: int = 0
 var invuln_ticks: int = 0
 var portals: Array[PortalSnapshot] = []
 var hazards: Array[HazardState] = []
+var beams: Array[BeamState] = []
 ## Host-set zone id from LocalSim.configure_zone(); empty is the Wilds default.
 var zone_id: String = ""
 ## True only for the Hearth (configure_zone(ZONE_HEARTH) and not a dungeon).

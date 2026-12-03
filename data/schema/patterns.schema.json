@@ -87,6 +87,32 @@
               "type": "object",
               "properties": {
                 "type": {
+                  "const": "beam"
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            "then": {
+              "required": [
+                "beams",
+                "aim",
+                "sweep_deg",
+                "sweep_ticks",
+                "telegraph_ticks",
+                "length",
+                "width",
+                "tick_interval_ticks",
+                "damage_key"
+              ]
+            }
+          },
+          {
+            "if": {
+              "type": "object",
+              "properties": {
+                "type": {
                   "const": "hazard"
                 }
               },
@@ -153,7 +179,8 @@
             "ring",
             "spiral",
             "burst",
-            "hazard"
+            "hazard",
+            "beam"
           ]
         },
         "count": {
@@ -302,6 +329,28 @@
         "slow_pct": {
           "type": "number",
           "minimum": 0
+        },
+        "beams": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "sweep_deg": {
+          "type": "number"
+        },
+        "sweep_ticks": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "length": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "width": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "alternate_dir": {
+          "type": "boolean"
         }
       }
     },
