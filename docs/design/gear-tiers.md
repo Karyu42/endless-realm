@@ -14,7 +14,7 @@ Status: draft for review · Owner: Game Design · Audience: Gameplay Engineer, S
 | P2 | Clarify | **Player max HP is a whole number:** `MaxHP = (classBaseHP × m100(Le) + 50) div 100 + gear HP`. Vision §3.2 doesn't say how to round the class part. |
 | P3 | **Proposed** | **Arithmetic guard rails, not game caps:** `E_MAX = 1,000,000`, `T_MAX = 250,000`. Reaching `E_MAX` takes about 3.6×10¹⁰ on-level kills, which is about 2,300 years at 2 s a kill. They exist so every integer in the game stays inside 64 bits (§5). Content level is `min(E, E_MAX)`, level-ups stop at `E_MAX`, and tier-ups stop at `T_MAX`. |
 | P4 | **Proposed** | **Batch tier-up:** one transaction raises an item by `k` tiers, `1 ≤ k ≤ 1000`. Without it, T1000 means 1000 separate confirmations. |
-| P5 | **Proposed** | **A new drop row `boss_deep`** (§4.3) that new dungeons can use. Nothing in v0.1 uses it. |
+| P5 | **Proposed** | **A new drop row `boss_deep`** (§4.3) that new dungeons can use. The Sunken Orrery's Orrery Regent uses it (`dungeon-2.md`). |
 | P6 | **Proposed** | **New file `data/gear_tiers.json`** (and its schema) for the numbers that have no data home today: limits, tier-up costs, salvage, sell, vendor, and band names (§8). |
 | P7 | Clarify | **Where and how a tier-up happens:** at the Hearth, with the error codes in §3.2. Vision names the cost but not the place. |
 
@@ -77,7 +77,7 @@ Cumulative from T0 to `T` (closed form, valid at the defaults): `Glint = 100 T +
 Other prices, each rounded half-up in hundredths (P1):
 - **Salvage:** `Dust = (5 × g100 + 50) div 100`.
 - **Sell:** `Glint = (10 × g100 + 50) div 100`.
-- **Vendor:** `Glint = 40 g = 40 + 10 T`, sold up to tier `T*(Lp) − 2` (vision §5).
+- **Vendor:** `Glint = 40 g = 40 + 10 T`, sold up to tier `max(0, T*(Lp) − 2)` (vision §5), so T0 is always for sale.
 
 **Ledger invariant (property test):** for every `T ≥ 1`, the sell Glint is below the vendor price and below the tier-up Glint into `T`, and the salvage Dust is below the tier-up Dust into `T`.
 
@@ -86,10 +86,18 @@ Other prices, each rounded half-up in hundredths (P1):
 1. **A tier-up always succeeds.** There is no failure chance, no downgrade, no item loss and no pity counter. The only way it fails is a refused request, and a refused request takes nothing.
 2. **One atomic transaction:** debit Dust and Glint, raise `tier` by `k`, write the ledger entries. The `item_uid` stays the same, and no other item field changes, including any trade hold.
 3. **Idempotent** per client request id (vision §8.2): sending it again changes nothing.
-4. **Where:** in the Hearth, on an item the character's account owns (inventory or stash).
-5. **Refused with an error and no change:** item not owned (`NOT_OWNER`), item or wallet frozen (vision §8.2, `FROZEN`), not enough Dust or Glint (`INSUFFICIENT_FUNDS`), `tier + k > T_MAX` (`TIER_MAX`), or `k` outside 1–1000 (`INVALID_STEPS`).
+4. **Where:** in the Hearth, on an item the character's account owns. Tier-up, salvage and sell are Hearth-only in v0.1.
+5. **Refused with an error and no change:** item not owned (`NOT_OWNER`), item or wallet frozen (vision §8.2, `FROZEN`), not enough Dust or Glint (`INSUFFICIENT_FUNDS`), `tier + k > T_MAX` (`TIER_MAX`), or `k` outside 1–1000 (`INVALID_STEPS`). Selling or salvaging an equipped item is rejected with `ITEM_EQUIPPED`; the item must be unequipped first. Tier-up of an equipped item is allowed.
 6. **Charms:** the line and any Stride or Tempo roll stay as they are. Only the scaled value is recomputed. A charm re-roll still costs a flat 2 Riftstone at any tier (vision §5).
 7. **No other tier ceiling.** Gear above `T*(E) + 3` adds no power against enemies of level E (vision §4.1, D7), so the client shows "no extra power at your current level" next to such a step. The step is still allowed, because the gear is useful in deeper content.
+
+
+### 3.3 Vendor stock, place and equipped items
+
+- The vendor sells tiers up to `max(0, T*(Lp) − 2)`, so T0 is always for sale.
+- Tier-up, salvage and sell are Hearth-only in v0.1.
+- Selling or salvaging an equipped item is rejected with `ITEM_EQUIPPED`; the item must be unequipped first.
+- Tier-up of an equipped item is allowed.
 
 ## 4. Drops by content level and multiplier
 
@@ -138,7 +146,7 @@ Other prices, each rounded half-up in hundredths (P1):
 - Normal row mean offset is **−0.14 tiers**, boss row **+0.60**, `boss_deep` **+0.90** (0.35 + 2×0.20 + 3×0.05). The average drop sits just under `T*` for normal kills and above it for bosses.
 - Item chance is 4% per normal kill (about one item per 25 kills, so about one per 50 s solo at 2 s a kill). **A `T*+2` item from a normal kill takes 2,500 kills on average** (1%, any slot), or about 8,900 for a specific own-class weapon (×1/0.4×1/0.7).
 - A boss gives 2 to 4 items (M 1.00–1.50). Each is `T*+2` with 10%, so a run gives 0.2 to 0.4 of them.
-- **Proposed new row for new dungeons, `boss_deep`:** `T*+0` 40, `T*+1` 35, `T*+2` 20, `T*+3` 5. `T*+3` is the most that fights at full strength (D7), so no row goes past it. It is a loot.json row in the existing schema (§8.2).
+- **Proposed new row for new dungeons, `boss_deep`:** `T*+0` 40, `T*+1` 35, `T*+2` 20, `T*+3` 5. `T*+3` is the most that fights at full strength (D7), so no row goes past it. It lives in `data/gear_tiers.json` (§8.1); loot tables reference it by name.
 
 ## 5. Integer widths, rounding and limits
 
@@ -230,7 +238,7 @@ Test setup (reproduce exactly): a Gleamwright at level `Lp = Le = E` with weapon
 | 100 | 500 | 6,747 | 709 | 4.76 | 4,413 | 425 | 10.38 | 0.458 |
 | 1000 | 5,000 | 65,247 | 6,845 | 4.77 | 42,663 | 4,106 | 10.39 | 0.459 |
 
-**Result:** TTK / TTD stays between **0.443 and 0.459** from T0 to T1000. The ratio drifts up by about 0.01 over the whole range, from rounding and the 0.05 gap between `g` and `m`. A tier is as meaningful at T1000 as at T4. Across a tier band (E = 5T to 5T+4), `g(T)/m(E)` runs from 1.04 down to 0.89 at T1 and stays within 1% of 1 from T100 on. So the deeper the tier, the less the position inside the band matters.
+**Result:** TTK / TTD stays in the official band **0.43–0.47** from T0 to T1000. The table's 0.443 at T4 is 0.44292 before rounding. The ratio drifts up by about 0.01 over the whole range, from rounding and the 0.05 gap between `g` and `m`. A tier is as meaningful at T1000 as at T4. Across a tier band (E = 5T to 5T+4), `g(T)/m(E)` runs from 1.04 down to 0.89 at T1 and stays within 1% of 1 from T100 on. So the deeper the tier, the less the position inside the band matters.
 
 ## 7. Sink and source balance per tier band
 
@@ -273,7 +281,15 @@ Reading for the first playtests:
   },
   "salvage": { "dust_coef": 5 },
   "sell": { "glint_coef": 10 },
-  "vendor": { "glint_coef": 40, "max_tier_offset": -2 }
+  "vendor": { "glint_coef": 40, "max_tier_offset": -2 },
+  "tier_rows": {
+    "boss_deep": [
+      { "offset": 0, "w": 40 },
+      { "offset": 1, "w": 35 },
+      { "offset": 2, "w": 20 },
+      { "offset": 3, "w": 5 }
+    ]
+  }
 }
 ```
 
@@ -281,17 +297,9 @@ Reading for the first playtests:
 - `bands[].from_tier` must start at 0 and rise strictly. A step into tier `T'` uses the last band with `from_tier ≤ T'`. Percentages are integers ≥ 1.
 - The band names match §7.
 
-### 8.2 `data/loot.json`: the one added row (valid under the current schema)
+### 8.2 `data/loot.json`: tables reference a row by name
 
-```json
-"tier_rows": {
-  "normal":    [ { "offset": -1, "w": 25 }, { "offset": 0, "w": 65 }, { "offset": 1, "w": 9 }, { "offset": 2, "w": 1 } ],
-  "boss":      [ { "offset": 0, "w": 50 }, { "offset": 1, "w": 40 }, { "offset": 2, "w": 10 } ],
-  "boss_deep": [ { "offset": 0, "w": 40 }, { "offset": 1, "w": 35 }, { "offset": 2, "w": 20 }, { "offset": 3, "w": 5 } ]
-}
-```
-
-Existing `tables`, `slot_weights`, `charm_lines`, `armor` and `weapons` stay as they are. The existing check "each tier row's weights sum to 100" already covers the new row.
+`loot.json` keeps the existing `normal` and `boss` rows. A table selects a row with `"row"`, including `"row": "boss_deep"`. The `boss_deep` row itself is in `data/gear_tiers.json` (§8.1), not in `loot.json`. The existing check "each tier row's weights sum to 100" covers rows in both files.
 
 ## 9. Golden values (acceptance tests)
 
@@ -416,6 +424,6 @@ Suggested order: G1 and G2 first (everything else reads them), then S1 and S2, t
 ## 11. Tuning knobs (Design's call, after playtests)
 
 - `glint_pct` and `dust_pct` per band (§7), the first lever if banked currency piles up in bands D–E.
-- The `boss_deep` weights (§8.2) once a second dungeon uses it.
+- The `boss_deep` weights (§8.1); the Orrery Regent uses this row (`dungeon-2.md`).
 - The reference model's 2 s a kill and the 4% item chance (the farm times in §6.2 scale directly with both).
 - The two guard rails `E_MAX` and `T_MAX` only change if the widths in §5 change.
