@@ -35,6 +35,7 @@ static func load_from(data_dir: String) -> DataCatalog:
 	cat.loot = LootTables.from_json(DataCatalog._read_json(data_dir.path_join("loot.json")))
 	cat.feel = FeelSettings.from_json(DataCatalog._read_json(data_dir.path_join("feel.json")))
 	cat.gear_tiers = GearTiers.from_json(DataCatalog._read_json(data_dir.path_join("gear_tiers.json")))
+	cat.scaling.bind_gear_tiers(cat.gear_tiers)
 	cat._check_g100_parity()
 	cat.report_unknown_ids()
 	cat._warn_loop_interval_conflicts()

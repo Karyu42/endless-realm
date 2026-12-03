@@ -475,11 +475,24 @@ if gear_tiers_path.exists() and scaling_path.exists():
             if pct < 1:
                 err(f"gear_tiers.json tier_up.bands[{i}].{pct_key} is {pct}, expected ≥ 1")
     rows = gear.get("tier_rows") or {}
+    # T_eff = min(T, T*(E) + 3); a drop row offset above that is not reachable.
+    t_eff_above_star = 3
     for row_name, row in rows.items():
-        if isinstance(row, list):
-            total = sum(int(e.get("w", 0)) for e in row if isinstance(e, dict))
-            if total != 100:
-                err(f"gear_tiers.json tier_rows.{row_name} weights sum to {total}, expected 100")
+        if not isinstance(row, list):
+            continue
+        total = 0
+        for i, entry in enumerate(row):
+            if not isinstance(entry, dict):
+                continue
+            total += int(entry.get("w", 0))
+            off = int(entry.get("offset", 0))
+            if off > t_eff_above_star:
+                err(
+                    f"gear_tiers.json tier_rows.{row_name}[{i}].offset {off} "
+                    f"is above {t_eff_above_star}"
+                )
+        if total != 100:
+            err(f"gear_tiers.json tier_rows.{row_name} weights sum to {total}, expected 100")
     if "boss_deep" not in rows:
         err("gear_tiers.json tier_rows.boss_deep is missing")
 
