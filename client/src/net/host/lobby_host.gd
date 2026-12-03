@@ -161,7 +161,7 @@ class PortalRecord:
 	var portal_id: int
 	var instance_id: int = 0
 	var instance: HostInstance
-	var admitted: Dictionary = {}  # lobby player id -> true; never shrinks
+	var admitted: Dictionary = {}  # lobby player id -> true. Standard doors keep every admission; persistent doors drop a player who has left the lobby.
 	var sim_ids: Dictionary = {}  # lobby player id -> id inside this instance
 	## Opener ids as they were in the source world, and in the lobby.
 	var opener_source_id: int = 0
@@ -2720,7 +2720,11 @@ func _collapse_playtest_vault_if_expired() -> void:
 			_end_linger(p)
 			continue
 		var body: SimPlayerState = inst.sim.get_player(p.sim_id)
-		if body != null:
+		if body == null:
+			continue
+		if body.hp <= 0 and inst.grants_persistent and p.respawn_tick > tick:
+			_unplace_waiting(p)
+		else:
 			_enter_hearth(p, body.hp <= 0 and inst.grants_persistent)
 	if _occupants(inst, -1) > 0:
 		return
