@@ -156,10 +156,31 @@ func test_preview_refusals() -> void:
 
 func test_vendor_offer_range() -> void:
 	var p := _preview()
-	# T*(1) = 0, offset -2 => no offers.
-	assert_eq(p.vendor_max_tier(1), -2)
-	assert_false(p.vendor_offers(0, 1))
-	# T*(15) = 3, max = 1.
+	var hud := _hud()
+	var t0 := _item(ItemState.SLOT_WEAPON, "lumen_rod", "Lumen Rod", 0)
+	# max(0, T*(Lp) − 2): T0 is always for sale.
+	# Lp 1–4: T*=0 → max 0. Lp 5–9: T*=1 → max 0. Lp 10–14: T*=2 → max 0.
+	assert_eq(p.vendor_max_tier(1), 0)
+	assert_true(p.vendor_offers(0, 1))
+	assert_false(p.vendor_offers(1, 1))
+	var at1: String = hud.panel_text(t0, null, 1, 1, true)
+	assert_true(at1.contains("Vendor offers up to T0"))
+	assert_true(at1.contains("Vendor: 40 Glint"))
+	assert_false(at1.contains("Vendor does not offer T0"))
+	assert_eq(p.vendor_max_tier(9), 0)
+	assert_true(p.vendor_offers(0, 9))
+	assert_false(p.vendor_offers(1, 9))
+	var at9: String = hud.panel_text(t0, null, 9, 9, true)
+	assert_true(at9.contains("Vendor offers up to T0"))
+	assert_true(at9.contains("Vendor: 40 Glint"))
+	assert_false(at9.contains("Vendor does not offer T0"))
+	assert_eq(p.vendor_max_tier(10), 0)
+	assert_true(p.vendor_offers(0, 10))
+	assert_false(p.vendor_offers(1, 10))
+	var at10: String = hud.panel_text(t0, null, 10, 10, true)
+	assert_true(at10.contains("Vendor offers up to T0"))
+	assert_false(at10.contains("Vendor does not offer T0"))
+	# Lp 15: T*=3 → max 1.
 	assert_eq(p.vendor_max_tier(15), 1)
 	assert_true(p.vendor_offers(0, 15))
 	assert_true(p.vendor_offers(1, 15))
@@ -258,6 +279,22 @@ func test_comparison_against_equipped() -> void:
 	assert_eq(same.size(), 0)
 	var text: String = hud.panel_text(bag, worn, 20, 20, false)
 	assert_true(text.contains("Compared with equipped"))
+
+
+func test_weapon_comparison_delta_uses_display_units() -> void:
+	# T4 Lumen Rod is 60 damage; T2 is 45. The delta is +15, not +1500 hundredths.
+	var hud := _hud()
+	var bag := _item(ItemState.SLOT_WEAPON, "lumen_rod", "Lumen Rod", 4, "bag")
+	var worn := _item(ItemState.SLOT_WEAPON, "lumen_rod", "Lumen Rod", 2, "worn")
+	var text: String = hud.panel_text(bag, worn, 20, 20, false)
+	assert_true(text.contains("Damage 60"))
+	assert_true(text.contains("Damage +15"))
+	assert_false(text.contains("Damage +1500"))
+	assert_eq(GearFormat.format_signed_hundredths(1500, _ui()), "+15")
+	assert_eq(GearFormat.format_signed_hundredths(-1500, _ui()), "-15")
+	# Half-damage stays exact: Gale Sling T1 is 17.5, T0 is 14, delta +3.5.
+	assert_eq(GearFormat.format_signed_hundredths(350, _ui()), "+3.5")
+
 
 
 func test_bag_colors_at_any_depth() -> void:

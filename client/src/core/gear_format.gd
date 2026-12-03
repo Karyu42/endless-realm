@@ -59,3 +59,17 @@ static func format_damage_hundredths(hundredths: int, ui: GearUiSettings) -> Str
 		# 3750 -> 37.5
 		return "%s%d.5" % [sign, whole]
 	return format_amount(hundredths / 100, ui)
+
+## Signed display of a damage (or other hundredths) delta in the same units
+## as format_damage_hundredths. Integer-exact: no float rounding.
+static func format_signed_hundredths(hundredths: int, ui: GearUiSettings) -> String:
+	var sign: String = "+"
+	var n: int = hundredths
+	if n < 0:
+		sign = "-"
+		if n == -9223372036854775807 - 1:
+			# |INT64_MIN| does not fit; format the known magnitude in hundredths.
+			return "-" + format_damage_hundredths(9223372036854775807, ui)
+		n = -n
+	return sign + format_damage_hundredths(n, ui)
+

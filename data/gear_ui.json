@@ -36,7 +36,7 @@
     "stat_focus_regen": "Focus regen +%s/s",
     "stat_stride": "Stride +%d%%",
     "stat_tempo": "Tempo +%d%%",
-    "stat_delta": "%s %+d",
+    "stat_delta": "%s %s",
     "bag_brown": "On-level or below",
     "bag_teal": "One tier above T*",
     "bag_gold": "Two or more tiers above T*"

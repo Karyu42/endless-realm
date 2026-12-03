@@ -65,7 +65,12 @@ func comparison_lines(item: ItemState, equipped: ItemState) -> PackedStringArray
 			continue
 		any_delta = true
 		var label: String = String(key)
-		lines.append(ui.text("stat_delta") % [label, delta])
+		# Weapon stats are stored in hundredths; format the delta in the
+		# same display units as the absolute "Damage" line.
+		if String(key) == "Damage":
+			lines.append(ui.text("stat_delta") % [label, GearFormat.format_signed_hundredths(delta, ui)])
+		else:
+			lines.append(ui.text("stat_delta") % [label, "%+d" % delta])
 	if not any_delta:
 		lines.append(ui.text("compare_same"))
 	return lines

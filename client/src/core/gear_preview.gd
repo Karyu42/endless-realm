@@ -36,10 +36,10 @@ func vendor_glint(tier: int) -> int:
 	return _half_up_hundredths(_tiers.vendor_glint_coef, _tiers.g100(tier))
 
 
-## Highest vendor offer at the player's real level (vision §5, T*(Lp) + offset).
-## May be negative, in which case the vendor has no offers.
+## Highest vendor offer at the player's real level:
+## max(0, T*(Lp) + offset), so T0 is always for sale (gear-tiers.md §3.1).
 func vendor_max_tier(player_level: int) -> int:
-	return _scaling.t_star(player_level) + _tiers.vendor_max_tier_offset
+	return maxi(_scaling.t_star(player_level) + _tiers.vendor_max_tier_offset, 0)
 
 
 func vendor_offers(tier: int, player_level: int) -> bool:
