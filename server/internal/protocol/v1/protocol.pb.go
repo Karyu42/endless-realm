@@ -1027,7 +1027,11 @@ type InstanceInfo struct {
 	Capacity      uint32 `protobuf:"varint,7,opt,name=capacity,proto3" json:"capacity,omitempty"`
 	AdmittedCount uint32 `protobuf:"varint,8,opt,name=admitted_count,json=admittedCount,proto3" json:"admitted_count,omitempty"`
 	// Same meaning as PortalState.closed for the entrance behind it.
-	Closed        bool `protobuf:"varint,9,opt,name=closed,proto3" json:"closed,omitempty"`
+	Closed bool `protobuf:"varint,9,opt,name=closed,proto3" json:"closed,omitempty"`
+	// Packed dungeon id of a dungeon instance (for example "hollowmere_vault");
+	// unset for the overworld. Public to every viewer who can see the row.
+	// (Field 10 is reserved for display_name in the Hearth zone change.)
+	DungeonId     string `protobuf:"bytes,11,opt,name=dungeon_id,json=dungeonId,proto3" json:"dungeon_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1123,6 +1127,13 @@ func (x *InstanceInfo) GetClosed() bool {
 		return x.Closed
 	}
 	return false
+}
+
+func (x *InstanceInfo) GetDungeonId() string {
+	if x != nil {
+		return x.DungeonId
+	}
+	return ""
 }
 
 type OpenPortalOk struct {
@@ -1728,7 +1739,7 @@ const file_v1_protocol_proto_rawDesc = "" +
 	"\fJoinInstance\x12\x1a\n" +
 	"\binstance\x18\x01 \x01(\x04R\binstance\"\x0f\n" +
 	"\rLeaveInstance\"\x0f\n" +
-	"\rListInstances\"\x8e\x02\n" +
+	"\rListInstances\"\xad\x02\n" +
 	"\fInstanceInfo\x12\x1a\n" +
 	"\binstance\x18\x01 \x01(\x04R\binstance\x12\x12\n" +
 	"\x04m100\x18\x02 \x01(\rR\x04m100\x12\x12\n" +
@@ -1740,7 +1751,9 @@ const file_v1_protocol_proto_rawDesc = "" +
 	"base_level\x18\x06 \x01(\rR\tbaseLevel\x12\x1a\n" +
 	"\bcapacity\x18\a \x01(\rR\bcapacity\x12%\n" +
 	"\x0eadmitted_count\x18\b \x01(\rR\radmittedCount\x12\x16\n" +
-	"\x06closed\x18\t \x01(\bR\x06closed\"R\n" +
+	"\x06closed\x18\t \x01(\bR\x06closed\x12\x1d\n" +
+	"\n" +
+	"dungeon_id\x18\v \x01(\tR\tdungeonId\"R\n" +
 	"\fOpenPortalOk\x12\x1a\n" +
 	"\binstance\x18\x01 \x01(\x04R\binstance\x12\x12\n" +
 	"\x04m100\x18\x02 \x01(\rR\x04m100\x12\x12\n" +

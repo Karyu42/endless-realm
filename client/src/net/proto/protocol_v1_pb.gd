@@ -1941,6 +1941,11 @@ class InstanceInfo:
 		service.field = __closed
 		data[__closed.tag] = service
 		
+		__dungeon_id = PBField.new("dungeon_id", PB_DATA_TYPE.STRING, PB_RULE.OPTIONAL, 11, true, DEFAULT_VALUES_3[PB_DATA_TYPE.STRING])
+		service = PBServiceField.new()
+		service.field = __dungeon_id
+		data[__dungeon_id.tag] = service
+		
 	var data = {}
 	
 	var __instance: PBField
@@ -2059,6 +2064,19 @@ class InstanceInfo:
 		__closed.value = DEFAULT_VALUES_3[PB_DATA_TYPE.BOOL]
 	func set_closed(value : bool) -> void:
 		__closed.value = value
+	
+	var __dungeon_id: PBField
+	func has_dungeon_id() -> bool:
+		if __dungeon_id.value != null:
+			return true
+		return false
+	func get_dungeon_id() -> String:
+		return __dungeon_id.value
+	func clear_dungeon_id() -> void:
+		data[11].state = PB_SERVICE_STATE.UNFILLED
+		__dungeon_id.value = DEFAULT_VALUES_3[PB_DATA_TYPE.STRING]
+	func set_dungeon_id(value : String) -> void:
+		__dungeon_id.value = value
 	
 	func _to_string() -> String:
 		return PBPacker.message_to_string(data)

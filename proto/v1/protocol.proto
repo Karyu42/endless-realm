@@ -171,6 +171,10 @@ message InstanceInfo {
   uint32 admitted_count = 8;
   // Same meaning as PortalState.closed for the entrance behind it.
   bool closed = 9;
+  // Packed dungeon id of a dungeon instance (for example "hollowmere_vault");
+  // unset for the overworld. Public to every viewer who can see the row.
+  // (Field 10 is reserved for display_name in the Hearth zone change.)
+  string dungeon_id = 11;
 }
 
 message OpenPortalOk {
