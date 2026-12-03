@@ -157,3 +157,51 @@ func TestSnapshotLootBagsGolden(t *testing.T) {
 		t.Fatalf("old snapshot should decode with no bags (err %v)", err)
 	}
 }
+
+func TestChangeClassRoundTrip(t *testing.T) {
+	in := &protocolv1.ClientMessage{Payload: &protocolv1.ClientMessage_ChangeClass{
+		ChangeClass: &protocolv1.ChangeClass{ClassId: "thornguard"},
+	}}
+	out := &protocolv1.ClientMessage{}
+	roundTrip(t, in, out)
+	if out.GetChangeClass().GetClassId() != "thornguard" {
+		t.Fatalf("class_id %q", out.GetChangeClass().GetClassId())
+	}
+}
+
+func TestSnapshotZoneTownAndGateReadyRoundTrip(t *testing.T) {
+	in := &protocolv1.ServerMessage{Payload: &protocolv1.ServerMessage_Snapshot{Snapshot: &protocolv1.Snapshot{
+		Tick: 5, ZoneId: "hearth", IsTown: true, GateReadyTick: 40,
+		Players: []*protocolv1.PlayerStub{{Id: 2, AppliedSeq: 4}},
+	}}}
+	out := &protocolv1.ServerMessage{}
+	roundTrip(t, in, out)
+	got := out.GetSnapshot()
+	if got.GetZoneId() != "hearth" || !got.GetIsTown() || got.GetGateReadyTick() != 40 {
+		t.Fatalf("zone fields not round-tripped: %+v", got)
+	}
+	// An older snapshot without these fields still decodes (additive).
+	var old protocolv1.ServerMessage
+	raw, _ := hex.DecodeString(goldenSnapHex)
+	if err := proto.Unmarshal(raw, &old); err != nil {
+		t.Fatalf("old snapshot: %v", err)
+	}
+	if old.GetSnapshot().GetZoneId() != "" || old.GetSnapshot().GetIsTown() || old.GetSnapshot().GetGateReadyTick() != 0 {
+		t.Fatalf("old snapshot should leave new fields unset: %+v", old.GetSnapshot())
+	}
+}
+
+func TestInstanceInfoDisplayNameRoundTrip(t *testing.T) {
+	in := &protocolv1.InstanceInfo{Instance: 2, DisplayName: "The Hearth"}
+	out := &protocolv1.InstanceInfo{}
+	roundTrip(t, in, out)
+	if out.GetDisplayName() != "The Hearth" || out.GetInstance() != 2 {
+		t.Fatalf("display_name not round-tripped: %+v", out)
+	}
+	var old protocolv1.InstanceInfo
+	b, _ := proto.Marshal(&protocolv1.InstanceInfo{Instance: 2, M100: 100})
+	if err := proto.Unmarshal(b, &old); err != nil || old.GetDisplayName() != "" {
+		t.Fatalf("unset display_name should decode empty (err %v, name %q)", err, old.GetDisplayName())
+	}
+}
+

@@ -81,6 +81,15 @@ message Snapshot {
   // Entrances in `portals` this receiving player may still re-enter even
   // when `closed` (an earlier admission); the only per-viewer portal data.
   repeated uint64 admitted_portal_ids = 5;
+  // LocalSim zone id when the host has set one. The Hearth is "hearth".
+  // When that id is empty, the host sends "wilds" for the overworld and
+  // the packed dungeon id for a dungeon instance.
+  string zone_id = 6;
+  // True only for the Hearth. Shared for every viewer of this instance.
+  bool is_town = 7;
+  // The receiving player's own Hearth-gate deadline tick; 0 when that
+  // character may cross again. Per viewer only; never another player's.
+  uint32 gate_ready_tick = 8;
 }
 
 // PortalSnapshot kind; names are packed-data ids, never display names.
@@ -152,6 +161,13 @@ message JoinInstance {
 // Hearth return after linger, or instance collapse.
 message LeaveInstance {}
 
+// Request a class change for the sending player. The host applies it only
+// when the sim allows a class change in that player's current zone;
+// otherwise it answers with COMMAND_NOT_ALLOWED. Repeats may be ignored.
+message ChangeClass {
+  string class_id = 1;
+}
+
 // Informational listing (InstanceList). Never an admission check: entry is
 // decided by the host at the entrance portal.
 message ListInstances {}
@@ -171,6 +187,8 @@ message InstanceInfo {
   uint32 admitted_count = 8;
   // Same meaning as PortalState.closed for the entrance behind it.
   bool closed = 9;
+  // "The Hearth" for the Hearth; unset for other worlds unless a name exists.
+  string display_name = 10;
 }
 
 message OpenPortalOk {
@@ -203,7 +221,8 @@ enum ErrorCode {
   // The player does not meet the requirements to join this instance.
   JOIN_REFUSED = 7;
   // A reserved command this server deliberately does not execute
-  // (OpenPortal, JoinInstance, LeaveInstance; vision §6.1 rule 11).
+  // (OpenPortal, JoinInstance, LeaveInstance; vision §6.1 rule 11),
+  // or a class change the player's current zone does not allow.
   COMMAND_NOT_ALLOWED = 8;
 }
 
@@ -220,6 +239,7 @@ message ClientMessage {
     JoinInstance join_instance = 4;
     ListInstances list_instances = 5;
     LeaveInstance leave_instance = 6;
+    ChangeClass change_class = 7;
   }
 }
 
