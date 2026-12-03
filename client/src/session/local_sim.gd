@@ -138,6 +138,7 @@ var _boss_near_ticks: Dictionary = {} # player_id -> ticks within 12 tiles
 var _boss_ally_heals: Dictionary = {} # player_id -> ally-affecting casts during the fight
 var _hazards: Array[HazardState] = []
 var _beams: Array[BeamState] = []
+var _pending_echoes: Array[PendingEcho] = []
 var _pattern_jobs: Array[PatternJob] = []
 var _lobby_settings: LobbySettings = null
 ## Off-by-default Warden playtest log (playtest-warden.md §2).
@@ -632,6 +633,7 @@ func step() -> void:
 	_tick_pattern_jobs(sim_tick)
 	_tick_hazards(sim_tick)
 	_tick_beams(sim_tick)
+	_tick_echoes(sim_tick)
 	if warden_log_enabled():
 		_warden_tick_pools(sim_tick)
 	_apply_combat(sim_tick)
@@ -652,6 +654,7 @@ func step() -> void:
 	_cull_pattern_bullets(sim_tick)
 	_cull_hazards(sim_tick)
 	_cull_beams(sim_tick)
+	_cull_echoes(sim_tick)
 	_cull_pattern_jobs()
 	_cull_enemies()
 	_maybe_lift_empty_arena(sim_tick)
@@ -1852,6 +1855,7 @@ func configure_dungeon(
 	_pattern_bullets.clear()
 	_hazards.clear()
 	_beams.clear()
+	_pending_echoes.clear()
 	_pattern_jobs.clear()
 	_ground_drops.clear()
 	_granted_drop_ids.clear()
@@ -3204,11 +3208,13 @@ func _reset_abandoned_boss_fight(sim_tick: int) -> void:
 	_pattern_bullets.clear()
 	_hazards.clear()
 	_beams.clear()
+	_pending_echoes.clear()
 	for e in _enemies:
 		if e.is_boss():
 			_cancel_jobs_from(e.id)
 
 			_cancel_beams_from(e.id)
+			_cancel_echoes_from(e.id)
 			e.seal_tick = -1
 			e.damaged_by.clear()
 			e.rewards_granted = false
@@ -3227,6 +3233,7 @@ func _reset_abandoned_boss_fight(sim_tick: int) -> void:
 			_cancel_jobs_from(e.id)
 
 			_cancel_beams_from(e.id)
+			_cancel_echoes_from(e.id)
 
 func _tick_boss_untouched(sim_tick: int) -> void:
 	if _boss_untouched_until < 0:
@@ -3449,9 +3456,11 @@ func _on_boss_defeated(e: EnemyState, sim_tick: int) -> void:
 	_pattern_bullets.clear()
 	_hazards.clear()
 	_beams.clear()
+	_pending_echoes.clear()
 	_cancel_jobs_from(e.id)
 
 	_cancel_beams_from(e.id)
+	_cancel_echoes_from(e.id)
 	# Living Waxen Acolytes die on the same tick, with no loot or XP, and
 	# play the normal death flash (content-v0.1, Design).
 	for other in _enemies:
@@ -3482,6 +3491,7 @@ func _enter_boss_phase(e: EnemyState, index: int) -> void:
 	_cancel_jobs_from(e.id)
 
 	_cancel_beams_from(e.id)
+	_cancel_echoes_from(e.id)
 	e.phase_index = index
 	e.phase_age = 0
 	e.loop_once_fired.clear()
@@ -3766,6 +3776,9 @@ func _fire_pattern(e: EnemyState, def: PatternDef, sim_tick: int, aim: float, vo
 	if def.type == "beam":
 		_spawn_beam(e, def, sim_tick, aim)
 		return
+	if def.type == "echo":
+		_fire_echo(e, def, sim_tick, aim, volley)
+		return
 	if def.type == "burst":
 		_start_burst_job(e, def, sim_tick, aim)
 		return
@@ -4025,6 +4038,106 @@ func _cull_beams(sim_tick: int) -> void:
 
 func live_beams() -> Array[BeamState]:
 	return _beams
+
+
+func live_pending_echoes() -> Array[PendingEcho]:
+	return _pending_echoes
+
+
+func _fire_echo(e: EnemyState, def: PatternDef, sim_tick: int, aim: float, volley: int) -> void:
+	if e == null or def == null or def.child == null:
+		return
+	var seed: int = _mix_seed(_world_seed, e.id, sim_tick + volley)
+	var bullets: Array[PatternBullet] = def.emit(seed, e.x, e.y, aim, volley)
+	var angles: Array[float] = []
+	for b in bullets:
+		b.id = _alloc_id()
+		b.spawn_tick = sim_tick
+		b.source_id = e.id
+		if b.pattern_id == "":
+			b.pattern_id = def.id
+		_pattern_bullets.append(b)
+		angles.append(b.angle_rad)
+	var pending := PendingEcho.new()
+	pending.source_id = e.id
+	pending.def = def
+	pending.fire_tick = sim_tick + def.delay_ticks
+	pending.mode = def.echo_mode
+	pending.center = _arena_center(e)
+	pending.spawn_x = e.x
+	pending.spawn_y = e.y
+	pending.angles = angles
+	if bullets.size() > 0:
+		pending.speed = bullets[0].speed
+		pending.range_tiles = bullets[0].range_tiles
+		pending.size = def.child.size
+		pending.damage_key = bullets[0].damage_key
+	else:
+		pending.speed = def.child.speed
+		pending.range_tiles = def.child.range_tiles
+		pending.size = def.child.size
+		pending.damage_key = def.child.damage_key
+	pending.pattern_id = def.id
+	pending.live = true
+	_pending_echoes.append(pending)
+
+
+func _tick_echoes(sim_tick: int) -> void:
+	for pending in _pending_echoes:
+		if not pending.live:
+			continue
+		var src: EnemyState = _enemy_by_id(pending.source_id)
+		if src == null or not src.alive:
+			pending.live = false
+			continue
+		if sim_tick < pending.fire_tick:
+			continue
+		_emit_pending_echo(pending, sim_tick)
+		pending.live = false
+
+
+func _emit_pending_echo(pending: PendingEcho, sim_tick: int) -> void:
+	var origins: Array[Vector2] = []
+	var rotate: bool = false
+	if pending.mode == "points":
+		for pt in pending.def.echo_points:
+			origins.append(pending.center + pt)
+	else:
+		origins.append(pending.mirror_origin())
+		rotate = true
+	for origin in origins:
+		for i in range(pending.angles.size()):
+			var b := PatternBullet.new()
+			b.id = _alloc_id()
+			b.index = i
+			b.spawn_tick = sim_tick
+			b.angle_rad = pending.angles[i] + PI if rotate else pending.angles[i]
+			b.origin_x = origin.x
+			b.origin_y = origin.y
+			b.speed = pending.speed
+			b.range_tiles = pending.range_tiles
+			b.lifetime_ticks = PatternDef.lifetime_ticks(pending.range_tiles, pending.speed)
+			b.radius_tiles = PatternDef.size_radius(pending.size)
+			b.damage_key = pending.damage_key
+			b.pattern_id = pending.pattern_id
+			b.source_id = pending.source_id
+			_pattern_bullets.append(b)
+
+
+func _cancel_echoes_from(source_id: int) -> void:
+	for pending in _pending_echoes:
+		if pending.source_id == source_id:
+			pending.live = false
+
+
+func _cull_echoes(_sim_tick: int) -> void:
+	var write: int = 0
+	for pending in _pending_echoes:
+		if pending.live:
+			_pending_echoes[write] = pending
+			write += 1
+	_pending_echoes.resize(write)
+
 
 
 func _warden_tick_pools(sim_tick: int) -> void:
