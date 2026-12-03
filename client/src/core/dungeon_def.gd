@@ -78,6 +78,26 @@ func room_contains(room: Dictionary, x: float, y: float) -> bool:
 	return x >= ox and x < ox + w and y >= oy and y < oy + h
 
 
+## True when every point of the 1x1 tile [tx, tx+1) × [ty, ty+1) is walkable.
+func tile_extent_is_walkable(tx: int, ty: int) -> bool:
+	const EPS := 1e-6
+	var samples: Array[Vector2] = [
+		Vector2(float(tx) + EPS, float(ty) + EPS),
+		Vector2(float(tx) + 1.0 - EPS, float(ty) + EPS),
+		Vector2(float(tx) + EPS, float(ty) + 1.0 - EPS),
+		Vector2(float(tx) + 1.0 - EPS, float(ty) + 1.0 - EPS),
+		Vector2(float(tx) + 0.5, float(ty) + 0.5),
+		Vector2(float(tx) + 0.5, float(ty) + EPS),
+		Vector2(float(tx) + 0.5, float(ty) + 1.0 - EPS),
+		Vector2(float(tx) + EPS, float(ty) + 0.5),
+		Vector2(float(tx) + 1.0 - EPS, float(ty) + 0.5),
+	]
+	for s in samples:
+		if not is_walkable(s.x, s.y):
+			return false
+	return true
+
+
 ## True when (x, y) is inside a room or corridor and not inside a pillar.
 func is_walkable(x: float, y: float) -> bool:
 	if pillar_contains(x, y):

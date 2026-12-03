@@ -269,3 +269,34 @@ func test_sealed_relocation_lands_on_a_walkable_tile() -> void:
 	assert_false(_def().room_contains(_room("warden_sanctum"), p.x, p.y))
 	assert_true(_def().is_walkable(p.x, p.y), "sealed relocation lands on a walkable tile")
 	assert_false(_def().pillar_contains(p.x, p.y))
+
+
+func test_corridor_walls_collide_on_full_tile_bounds() -> void:
+	# The first corridor is packed as y = [4.5, 7.5). Walls use each tile's
+	# full bounds, so a body in the door lane cannot walk past either edge.
+	var sim := _configure(1)
+	var pid := _pid(sim)
+	var p := sim.get_player(pid)
+	p.x = 13.5
+	p.y = 6.0
+	p.prev_x = p.x
+	p.prev_y = p.y
+	for i in range(40):
+		sim.apply_input(pid, InputIntent.from_raw(i + 1, 0.0, -1.0, 0.0, false))
+		sim.step()
+	p = sim.get_player(pid)
+	assert_almost_eq(p.x, 13.5, 1e-4, "axis-aligned walk stays in the corridor")
+	assert_gte(p.y, 4.5, "the south edge is not past the packed corridor")
+	assert_lt(p.y, 6.0, "the body did move toward the south edge")
+	p.x = 13.5
+	p.y = 6.0
+	p.prev_x = p.x
+	p.prev_y = p.y
+	for j in range(40):
+		sim.apply_input(pid, InputIntent.from_raw(j + 100, 0.0, 1.0, 0.0, false))
+		sim.step()
+	p = sim.get_player(pid)
+	assert_almost_eq(p.x, 13.5, 1e-4)
+	assert_lt(p.y, 7.5, "the north edge is not past the packed corridor")
+	assert_gt(p.y, 6.0, "the body did move toward the north edge")
+

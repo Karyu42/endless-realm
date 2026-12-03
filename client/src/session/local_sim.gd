@@ -2979,14 +2979,8 @@ func _build_dungeon_walls(def: DungeonDef) -> void:
 	var max_ty: int = int(ceil(r.position.y + r.size.y))
 	for ty in range(min_ty, max_ty):
 		for tx in range(min_tx, max_tx):
-			var cx: float = float(tx) + 0.5
-			var cy: float = float(ty) + 0.5
-			if not _dungeon_walkable(def, cx, cy):
+			if not def.tile_extent_is_walkable(tx, ty):
 				_blocking_tiles[Vector2i(tx, ty)] = true
-
-
-func _dungeon_walkable(def: DungeonDef, x: float, y: float) -> bool:
-	return def != null and def.is_walkable(x, y)
 
 
 func _rebuild_ids() -> void:
