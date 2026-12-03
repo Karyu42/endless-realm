@@ -37,6 +37,8 @@ var last_aim_target_id: int = 0
 var same_target_streak: int = 0
 var drops_loot: bool = true
 var summoned: bool = false
+## Index 0–3 for a Warden add; -1 if this enemy was not a corner summon.
+var summon_index: int = -1
 var room_id: String = ""
 var fire_cycle: int = 0
 var sidestep_cooldown: int = 0
