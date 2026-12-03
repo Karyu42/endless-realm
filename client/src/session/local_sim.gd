@@ -712,6 +712,11 @@ func world_view(player_id: int) -> WorldSnapshot:
 	snap.enemies = enemy_snaps
 	snap.portals = _portals.duplicate()
 	snap.hazards = _hazards.duplicate()
+	snap.zone_id = _zone_id
+	snap.is_town = is_town()
+	if _dungeon != null:
+		snap.dungeon_id = _dungeon.id
+		snap.dungeon_name = _dungeon.name
 	snap.arena_sealed = _arena_sealed
 	snap.seal_tick = _current_seal_tick()
 	if _arena_sealed:
