@@ -6,8 +6,49 @@ extends RefCounted
 ## gear-tiers.md §5 / P3.
 
 const MAX: int = 9223372036854775807
+## Packed fallbacks used when DataCatalog.gear_tiers is not loaded.
+const E_MAX: int = 1000000
+const T_MAX: int = 250000
 const _BASE: int = 65536
 const _MASK: int = 65535
+
+## Live limits from the last DataCatalog.load_from() / SimScaling.bind_gear_tiers().
+static var _gear_tiers: GearTiers = null
+
+
+static func bind_gear_tiers(gear: GearTiers) -> void:
+	_gear_tiers = gear
+
+
+## Upper limits from DataCatalog.gear_tiers when bound; otherwise the packed fallbacks.
+static func e_max() -> int:
+	if _gear_tiers != null and _gear_tiers.e_max > 0:
+		return _gear_tiers.e_max
+	return E_MAX
+
+
+static func t_max() -> int:
+	if _gear_tiers != null and _gear_tiers.t_max > 0:
+		return _gear_tiers.t_max
+	return T_MAX
+
+
+## Upper-only cap: values at or below 0, including negatives, are unchanged.
+## Pass hi >= 0 to use an explicit limit; hi < 0 reads e_max().
+static func cap_level(level: int, hi: int = -1) -> int:
+	if hi < 0:
+		hi = e_max()
+	if hi > 0 and level > hi:
+		return hi
+	return level
+
+
+static func cap_tier(tier: int, hi: int = -1) -> int:
+	if hi < 0:
+		hi = t_max()
+	if hi > 0 and tier > hi:
+		return hi
+	return tier
 
 
 static func add_sat(a: int, b: int) -> int:
@@ -52,20 +93,33 @@ static func mul_add_div(a: int, b: int, add: int, denom: int) -> int:
 	return _mul_add_div_wide(a, b, add, denom)
 
 
-## Half-up division for denom > 0. Uses remainders so 2 × numer is never
-## formed (gear-tiers.md §5: (n × 2 + d) div (2 d)).
+## Remainder-based half-up division for denom > 0 (gear-tiers.md §5).
+## Never forms numer × 2 + denom or 2 × denom. Negative numer uses the
+## same half-away-from-zero rule as SimScaling.round_half_up. INT64_MIN
+## is handled without negating it (that value has no positive int64).
 static func div_half_up(numer: int, denom: int) -> int:
 	if denom <= 0:
 		return 0
 	if numer < 0:
-		var v: int = div_half_up(-numer, denom)
-		return -v
+		if numer < -MAX:
+			var q_min: int = MAX / denom
+			var r_min: int = MAX % denom
+			r_min += 1
+			if r_min == denom:
+				if q_min >= MAX:
+					return -MAX - 1
+				q_min += 1
+				r_min = 0
+			if r_min >= denom - r_min:
+				if q_min >= MAX:
+					return -MAX - 1
+				q_min += 1
+			return -q_min
+		return -div_half_up(-numer, denom)
 	var q: int = numer / denom
 	var r: int = numer % denom
-	# 2r >= denom, without doubling r or denom.
-	if r > denom / 2 or (r == denom / 2 and denom % 2 == 0):
-		if q < MAX:
-			q += 1
+	if r >= denom - r and q < MAX:
+		q += 1
 	return q
 
 

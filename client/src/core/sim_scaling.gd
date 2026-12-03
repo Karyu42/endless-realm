@@ -3,15 +3,20 @@ extends RefCounted
 ## Vision §3 and §4 coefficients, loaded from data/scaling.json.
 ## Formulas live here; the JSON only stores the numbers.
 
-## Arithmetic guard rails (gear-tiers.md P3 / §5). Not design caps:
-## content level and level-ups stop at E_MAX, tier-ups at T_MAX.
-const E_MAX: int = 1000000
-const T_MAX: int = 250000
+## Fallback rails used only when DataCatalog.gear_tiers is not loaded.
+## Live limits come from Int64Math (and so from gear_tiers.json).
+const E_MAX: int = Int64Math.E_MAX
+const T_MAX: int = Int64Math.T_MAX
 
 var m_intercept: float = 1.0
 var m_per_level: float = 0.05
 var g_intercept: float = 1.0
 var g_per_tier: float = 0.25
+## Integer form of g: g100(T) = intercept + per_tier × T (gear-tiers.md §2).
+## Filled from scaling.json as 100 × the floats, then checked against
+## data/gear_tiers.json in DataCatalog.
+var g100_intercept: int = 0
+var g100_per_tier: int = 0
 var kill_xp_coef: float = 10.0
 var kills_to_level_base: float = 10.0
 var kills_to_level_coef: float = 2.0
@@ -47,6 +52,8 @@ var group_boss_k: int = 0
 var group_boss_t: int = 0
 ## Vision §6 Riftstone yield coefficient (4 in the v0.1 pack).
 var riftstone_yield_coef: int = 0
+## Limits come from DataCatalog.gear_tiers (single source for e_max / t_max).
+var _gear_tiers: GearTiers = null
 
 
 static func from_json(d: Dictionary) -> SimScaling:
@@ -55,6 +62,8 @@ static func from_json(d: Dictionary) -> SimScaling:
 	s.m_per_level = float(d.get("m_per_level", 0.05))
 	s.g_intercept = float(d.get("g_intercept", 1.0))
 	s.g_per_tier = float(d.get("g_per_tier", 0.25))
+	s.g100_intercept = round_half_up(s.g_intercept * 100.0)
+	s.g100_per_tier = round_half_up(s.g_per_tier * 100.0)
 	var xp: Variant = d.get("xp", {})
 	if xp is Dictionary:
 		s.kill_xp_coef = float(xp.get("kill_xp_coef", 10.0))
@@ -116,15 +125,6 @@ static func round_half_up(x: float) -> int:
 	return int(ceil(x - 0.5))
 
 
-## Upper-only cap so existing floors (level 0, negative tiers) stay as they are.
-func cap_level(level: int) -> int:
-	return E_MAX if level > E_MAX else level
-
-
-func cap_tier(tier: int) -> int:
-	return T_MAX if tier > T_MAX else tier
-
-
 func m(level: int) -> float:
 	return m_intercept + m_per_level * float(cap_level(level) - 1)
 
@@ -133,12 +133,75 @@ func g(tier: int) -> float:
 	return g_intercept + g_per_tier * float(maxi(cap_tier(tier), 0))
 
 
+func bind_gear_tiers(gear: GearTiers) -> void:
+	_gear_tiers = gear
+	Int64Math.bind_gear_tiers(gear)
+
+
+## Upper-only cap so existing floors (level 0, negative tiers) stay as they are.
+## Limits come from DataCatalog.gear_tiers when bound, else Int64Math fallbacks.
+func cap_level(level: int) -> int:
+	return Int64Math.cap_level(level, _level_hi())
+
+
+func cap_tier(tier: int) -> int:
+	return Int64Math.cap_tier(tier, _tier_hi())
+
+
+func _level_hi() -> int:
+	if _gear_tiers != null and _gear_tiers.e_max > 0:
+		return _gear_tiers.e_max
+	return Int64Math.e_max()
+
+
+func _tier_hi() -> int:
+	if _gear_tiers != null and _gear_tiers.t_max > 0:
+		return _gear_tiers.t_max
+	return Int64Math.t_max()
+
+
+## g100(T) = 100 + 25 T at the packed coefficients. Integer, T in [0, t_max].
+func g100(tier: int) -> int:
+	var t: int = maxi(cap_tier(tier), 0)
+	return GearTiers.sat_add(g100_intercept, GearTiers.sat_mul(g100_per_tier, t))
+
+
 func t_star(content_level: int) -> int:
 	var e: int = cap_level(content_level)
 	if e <= 0:
 		return 0
 	var t: int = int(e / 5)
-	return T_MAX if t > T_MAX else t
+	return cap_tier(t)
+
+
+## T_eff = min(T, T*(E) + 3) (vision §4.1). T in [0, t_max], E capped at e_max.
+func t_eff(tier: int, content_level: int) -> int:
+	var t: int = maxi(cap_tier(tier), 0)
+	return mini(t, t_star(content_level) + GearTiers.T_EFF_ABOVE_STAR)
+
+
+## Half-up of coef × g(T) in integer hundredths: (coef × g100 + 50) div 100.
+## Used for armor HP/Ward and charm HP/Ward (gear-tiers.md §2).
+func scaled_stat(coef: int, tier: int) -> int:
+	return div_half_up(GearTiers.sat_mul(coef, g100(tier)), 100)
+
+
+## Weapon projectile damage in hundredths: base × g100. Exact, never rounded.
+func weapon_damage_hundredths(base: int, tier: int) -> int:
+	return GearTiers.sat_mul(base, g100(tier))
+
+
+## Twice the projectile damage. Exact for the packed even bases (12, 14, 30),
+## so a half-damage like 37.5 is 75 (gear-tiers.md §9 w.*.x2 goldens).
+## Uses prod / 50 so 2 × (base × g100) is never formed.
+func weapon_damage_x2(base: int, tier: int) -> int:
+	return GearTiers.sat_mul(base, g100(tier)) / 50
+
+
+## Remainder-based half-up division for denom > 0 (gear-tiers.md §5).
+## Delegates to Int64Math so there is one implementation.
+static func div_half_up(numer: int, denom: int) -> int:
+	return Int64Math.div_half_up(numer, denom)
 
 
 func type_mult(rank: String) -> int:
@@ -198,22 +261,17 @@ func credited_kill_tenths(content_level: int, le: int, rank: String) -> int:
 
 
 func effective_level(lp: int, content_level: int, in_portal: bool) -> int:
-	var le: int
-	if not in_portal:
-		le = lp
-	else:
+	var le: int = lp
+	if in_portal:
 		le = mini(lp, content_level + sync_plus)
 	return cap_level(le)
 
 
 ## Max HP from a class base, rounded half-up in integer hundredths of m.
 func scaled_hp(base_hp: int, level: int, gear_hp: int = 0) -> int:
-	if base_hp < 0:
-		base_hp = 0
-	if gear_hp < 0:
-		gear_hp = 0
 	var m100: int = m100_of_level(level)
-	return Int64Math.add_sat(Int64Math.mul_add_div(base_hp, m100, 50, 100), gear_hp)
+	var prod: int = GearTiers.sat_mul(maxi(base_hp, 0), m100)
+	return Int64Math.add_sat(div_half_up(prod, 100), maxi(gear_hp, 0))
 
 
 func in_prompt_range(distance: float) -> bool:
@@ -249,7 +307,7 @@ func instance_base_level(dungeon_base: int, opener_lp: int) -> int:
 	return cap_level(maxi(dungeon_base, opener_lp))
 
 
-## E = max(1, (B × M100 + 50) div 100), vision §6, then capped at E_MAX.
+## E = max(1, (B × M100 + 50) div 100), vision §6, then capped at e_max.
 func portal_content_level(base_level: int, m100: int) -> int:
 	var b: int = cap_level(base_level)
 	var mul: int = m100 if m100 > 0 else 0
@@ -266,7 +324,14 @@ func below_join_floor(lp: int, content_level: int) -> bool:
 
 ## m100(E) = 100 + 5 × (E − 1) at the packed m coefficients, in integer hundredths.
 func m100_of_level(content_level: int) -> int:
-	return round_half_up(m(content_level) * 100.0)
+	var e: int = cap_level(content_level)
+	var intercept: int = round_half_up(m_intercept * 100.0)
+	var per: int = round_half_up(m_per_level * 100.0)
+	var steps: int = e - 1
+	if steps >= 0:
+		return GearTiers.sat_add(intercept, GearTiers.sat_mul(per, steps))
+	var drop: int = GearTiers.sat_mul(per, -steps)
+	return intercept - drop
 
 
 ## s100(n) for a normal or boss encounter (vision §3.5).

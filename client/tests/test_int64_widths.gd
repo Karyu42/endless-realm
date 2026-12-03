@@ -163,3 +163,39 @@ func test_level_ups_stop_at_e_max() -> void:
 	assert_eq(gained, 1)
 	assert_eq(sim.player_level(), SimScaling.E_MAX)
 	assert_eq(sim.xp_tenths(), 0, "leftover into a level past E_MAX is dropped")
+
+
+func test_caps_and_div_delegate_to_int64_math() -> void:
+	var s := _scaling()
+	# Upper-only: negatives and zero are unchanged (GE semantics).
+	assert_eq(s.cap_level(-7), -7)
+	assert_eq(s.cap_tier(-7), -7)
+	assert_eq(Int64Math.cap_level(-7), -7)
+	assert_eq(Int64Math.cap_tier(-7), -7)
+	assert_eq(s.cap_level(0), 0)
+	assert_eq(s.cap_tier(0), 0)
+	assert_eq(s.cap_level(SimScaling.E_MAX), SimScaling.E_MAX)
+	assert_eq(s.cap_level(SimScaling.E_MAX + 1), SimScaling.E_MAX)
+	assert_eq(s.cap_tier(SimScaling.T_MAX + 1), SimScaling.T_MAX)
+	# SimScaling and Int64Math agree after a catalog bind.
+	assert_eq(s.cap_level(1000005), Int64Math.cap_level(1000005))
+	assert_eq(s.cap_tier(250001), Int64Math.cap_tier(250001))
+	assert_eq(Int64Math.e_max(), 1000000)
+	assert_eq(Int64Math.t_max(), 250000)
+	var cases: Array = [
+		[50, 100], [49, 100], [51, 100], [150, 100], [0, 100], [100, 100],
+		[-50, 100], [-49, 100], [-51, 100], [-150, 100],
+		[I64_MAX, 1], [I64_MAX, 2], [-I64_MAX, 1], [5, 0],
+	]
+	for c in cases:
+		assert_eq(SimScaling.div_half_up(c[0], c[1]), Int64Math.div_half_up(c[0], c[1]), "div %s/%s" % [c[0], c[1]])
+	# Fallback limits apply when no catalog is bound.
+	Int64Math.bind_gear_tiers(null)
+	assert_eq(Int64Math.e_max(), Int64Math.E_MAX)
+	assert_eq(Int64Math.t_max(), Int64Math.T_MAX)
+	assert_eq(Int64Math.cap_level(Int64Math.E_MAX + 8), Int64Math.E_MAX)
+	assert_eq(Int64Math.cap_tier(Int64Math.T_MAX + 8), Int64Math.T_MAX)
+	assert_eq(Int64Math.cap_level(-7), -7)
+	# Restore the catalog bind so later tests see packed limits.
+	DataCatalog.load_default()
+	assert_eq(Int64Math.e_max(), 1000000)
