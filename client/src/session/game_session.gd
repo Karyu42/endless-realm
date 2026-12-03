@@ -284,6 +284,37 @@ func clear_join_error() -> void:
 	join_error_code = 0
 
 
+## Send ChangeClass on a remote client, or apply it locally in solo / listen-host.
+func request_change_class(class_id: String) -> void:
+	if class_id == "":
+		return
+	if lobby_client != null:
+		lobby_client.send_change_class(class_id)
+		return
+	if lobby_host != null:
+		_host_local_change_class(class_id)
+		return
+	if source is LocalSim:
+		_sim_change_class(source as LocalSim, local_player_id, class_id)
+
+
+func _host_local_change_class(class_id: String) -> void:
+	for p in lobby_host.players:
+		if p == null or p.id != local_player_id:
+			continue
+		if p.instance == null or p.instance.sim == null:
+			return
+		_sim_change_class(p.instance.sim, p.sim_id, class_id)
+		return
+
+
+func _sim_change_class(sim: LocalSim, player_id: int, class_id: String) -> void:
+	if sim.class_change_allowed(player_id, class_id):
+		sim.set_player_class_for(player_id, class_id)
+	else:
+		apply_portal_error(PB.ErrorCode.COMMAND_NOT_ALLOWED)
+
+
 ## Show packed copy for this ErrorCode and unlock interact so the player can retry.
 ## Unknown codes are logged through DataCatalog and do not use a silent fallback.
 func apply_portal_error(code: int) -> String:

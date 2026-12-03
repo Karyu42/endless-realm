@@ -172,6 +172,18 @@ func _poll_udp() -> void:
 		lobbies_changed.emit()
 
 
+func send_change_class(class_id: String) -> void:
+	if class_id == "":
+		return
+	if _ws == null or _ws.get_ready_state() != WebSocketPeer.STATE_OPEN:
+		return
+	if player_id == 0:
+		return
+	var msg = PB.ClientMessage.new()
+	msg.new_change_class().set_class_id(class_id)
+	_ws.put_packet(msg.to_bytes())
+
+
 func request_instance_list() -> void:
 	if _ws == null or _ws.get_ready_state() != WebSocketPeer.STATE_OPEN:
 		return

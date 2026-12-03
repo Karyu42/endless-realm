@@ -672,6 +672,7 @@ func world_view(player_id: int) -> WorldSnapshot:
 	var viewer: SimPlayerState = _players.get(player_id, null) as SimPlayerState
 	if viewer != null:
 		snap.player_id = viewer.id
+		snap.player_class_id = viewer.class_id
 		snap.player_x = viewer.x
 		snap.player_y = viewer.y
 		snap.player_aim = viewer.aim
