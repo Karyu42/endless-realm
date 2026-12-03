@@ -2940,6 +2940,35 @@ func test_collapse_during_the_wait_keeps_the_standard_respawn() -> void:
 	assert_true(_visible_to(b, a), "visible in the Hearth after the Standard respawn")
 
 
+func test_collapse_then_mid_window_rejoin_does_not_skip_the_wait() -> void:
+	_host = _new_host()
+	var portal := _open_portal()
+	var a := _join_near_portal(portal)
+	_enter(a, portal)
+	_ticks(2)
+	var inst := _instance_of(a)
+	_sp(a).hp = 0
+	_host.run_tick()
+	assert_eq(_host.death_events, 1)
+	var deadline := _host._find_player(a).death_event_tick + LobbyHost.RESPAWN_DELAY_TICKS
+	assert_true(_host.expire_instance_for_test(inst.index))
+	_host.run_tick()
+	_assert_unplaced_dead(a)
+	var token := _host.remove_local_player(a)
+	assert_ne(token, "", "logout while unplaced still yields a rejoin token")
+	assert_null(_host._find_player(a), "left the lobby")
+	_ticks(3)
+	var back := _host.add_local_player(null, token)
+	_host.run_tick()
+	assert_gt(back, 0)
+	assert_true(_instance_of(back).is_hearth())
+	assert_eq(_sp(back).hp, 0, "a mid-window rejoin still waits")
+	assert_eq(_host._find_player(back).respawn_tick, deadline)
+	_ticks(deadline - _host.tick)
+	_assert_full_ready(back)
+	assert_eq(_host.death_events, 1)
+
+
 func test_pending_respawn_survives_rejoin_store_eviction() -> void:
 	_host = _new_host()
 	var portal := _open_portal()
