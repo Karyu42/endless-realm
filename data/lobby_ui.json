@@ -45,7 +45,12 @@
     "portal_full": "Full",
     "instance_base_level": "E%d",
     "instance_admitted": "%d/%d",
-    "instance_closed": "Closed"
+    "instance_closed": "Closed",
+    "zone_hearth_safe": "The Hearth  ·  Safe",
+    "zone_wilds": "The Wilds",
+    "gate_to_hearth": "E to enter the Hearth",
+    "gate_to_wilds": "E to enter the Wilds",
+    "class_change_hint": "Class changes are available here"
   },
   "import_messages": {
     "IMPORT_RESULT_OK": "Character imported.",
