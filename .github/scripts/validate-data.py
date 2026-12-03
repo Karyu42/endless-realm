@@ -407,10 +407,16 @@ def check_pattern_types(patterns, where="patterns.json"):
 
 
 def check_found_portal_dungeons(tables, dungeon_ids, where="loot.json"):
-    """Messages for every loot table whose found_portal_dungeon names no dungeon file."""
+    """Messages for portal loot rows: found_portal_dungeon is required and must name a dungeon file."""
     msgs = []
     for name, row in sorted((tables or {}).items()):
-        if not isinstance(row, dict) or "found_portal_dungeon" not in row:
+        if not isinstance(row, dict):
+            continue
+        if "found_portal_chance" in row and "found_portal_dungeon" not in row:
+            msgs.append(
+                f"{where}: tables.{name} has found_portal_chance but no found_portal_dungeon"
+            )
+        if "found_portal_dungeon" not in row:
             continue
         did = row["found_portal_dungeon"]
         if not isinstance(did, str) or did not in dungeon_ids:
@@ -466,6 +472,12 @@ if check_found_portal_dungeons({"t": {"found_portal_dungeon": "nowhere"}}, {"a"}
     err("check_found_portal_dungeons accepted an unknown dungeon")
 if check_found_portal_dungeons({"t": {"found_portal_dungeon": "a"}}, {"a"}) != []:
     err("check_found_portal_dungeons rejected a known dungeon")
+if check_found_portal_dungeons({"t": {"found_portal_chance": 0.1}}, {"a"}) == []:
+    err("check_found_portal_dungeons accepted a portal row with no found_portal_dungeon")
+if check_found_portal_dungeons({"t": {"found_portal_chance": 0.1, "found_portal_dungeon": "a"}}, {"a"}) != []:
+    err("check_found_portal_dungeons rejected a portal row with a known dungeon")
+if check_found_portal_dungeons({"t": {"item_chance": 0.04}}, {"a"}) != []:
+    err("check_found_portal_dungeons required found_portal_dungeon on a non-portal row")
 if check_dungeon_doc({"id": "a", "rooms": [{"spawns": [{"enemy_id": "zz"}]}]}, "a", {"e"}) == []:
     err("check_dungeon_doc accepted an unknown enemy id")
 if check_dungeon_doc({"id": "b", "rooms": []}, "a", {"e"}) == []:
