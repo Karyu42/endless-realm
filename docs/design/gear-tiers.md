@@ -135,7 +135,7 @@ Other prices, each rounded half-up in hundredths (P1):
 
 ### 4.3 Expected drops (rows and rates unchanged)
 
-- Normal row mean offset is **−0.14 tiers**, boss row **+0.60**, `boss_deep` **+1.00**. The average drop sits just under `T*` for normal kills and above it for bosses.
+- Normal row mean offset is **−0.14 tiers**, boss row **+0.60**, `boss_deep` **+0.90** (0.35 + 2×0.20 + 3×0.05). The average drop sits just under `T*` for normal kills and above it for bosses.
 - Item chance is 4% per normal kill (about one item per 25 kills, so about one per 50 s solo at 2 s a kill). **A `T*+2` item from a normal kill takes 2,500 kills on average** (1%, any slot), or about 8,900 for a specific own-class weapon (×1/0.4×1/0.7).
 - A boss gives 2 to 4 items (M 1.00–1.50). Each is `T*+2` with 10%, so a run gives 0.2 to 0.4 of them.
 - **Proposed new row for new dungeons, `boss_deep`:** `T*+0` 40, `T*+1` 35, `T*+2` 20, `T*+3` 5. `T*+3` is the most that fights at full strength (D7), so no row goes past it. It is a loot.json row in the existing schema (§8.2).
