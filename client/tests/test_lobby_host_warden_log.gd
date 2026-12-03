@@ -16,6 +16,10 @@ func _new_host() -> LobbyHost:
 	return host
 
 
+func _enable_debug(host: LobbyHost) -> void:
+	host.is_debug_build = func() -> bool: return true
+
+
 func _parse(line: String) -> Dictionary:
 	var out := {}
 	var parts: PackedStringArray = line.split(" ")
@@ -26,6 +30,29 @@ func _parse(line: String) -> Dictionary:
 			continue
 		out[parts[i].substr(0, eq)] = parts[i].substr(eq + 1)
 	return out
+
+
+func _assert_no_identity(line: String, forbidden_values: PackedStringArray = PackedStringArray()) -> void:
+	var rec: Dictionary = _parse(line)
+	var identity_keys := PackedStringArray([
+		"id", "player_id", "player", "peer", "peer_id", "attacker_id",
+		"entity_id", "source_id", "character_id", "account_id", "target_id",
+		"enemy_id", "lobby_id", "token", "rejoin_token", "name", "player_name",
+		"display_name", "address", "addr", "ip", "bind", "host",
+	])
+	for key in rec:
+		if key == "_event":
+			continue
+		var k := String(key).to_lower()
+		assert_false(k in identity_keys, "identity key %s in %s" % [key, line])
+		assert_false(k.ends_with("_id") and k != "damage_key", "id key %s in %s" % [key, line])
+	var lower := line.to_lower()
+	for token in ["token=", "player_id=", "peer=", "lobby_id=", "address=", "ip="]:
+		assert_false(token in lower, "identity marker %s in %s" % [token, line])
+	for value in forbidden_values:
+		if value == "" or value == "0":
+			continue
+		assert_false(value in line, "identity value %s in %s" % [value, line])
 
 
 func test_warden_log_is_off_by_default_and_not_client_controlled() -> void:
@@ -46,9 +73,19 @@ func test_warden_log_is_off_by_default_and_not_client_controlled() -> void:
 	other.stop()
 
 
+func test_warden_log_is_refused_when_not_a_debug_build() -> void:
+	_host = _new_host()
+	_host.warden_log = true
+	_host.is_debug_build = func() -> bool: return false
+	assert_eq(_host.start(), ERR_UNAVAILABLE)
+	assert_false(_host.sim.warden_log_enabled())
+	assert_false(_host.hearth.sim.warden_log_enabled())
+
+
 func test_warden_log_enables_the_sim_api_and_is_not_sent_to_clients() -> void:
 	_host = _new_host()
 	_host.warden_log = true
+	_enable_debug(_host)
 	var lines: Array[String] = []
 	_host.warden_log_sink = func(line: String) -> void: lines.append(line)
 	assert_eq(_host.start(), OK)
@@ -70,6 +107,7 @@ func test_warden_log_enables_the_sim_api_and_is_not_sent_to_clients() -> void:
 func test_warden_log_lines_from_the_sim_and_collapse_notify() -> void:
 	_host = _new_host()
 	_host.warden_log = true
+	_enable_debug(_host)
 	var lines: Array[String] = []
 	_host.warden_log_sink = func(line: String) -> void: lines.append(line)
 	assert_eq(_host.start(), OK)
@@ -77,7 +115,6 @@ func test_warden_log_lines_from_the_sim_and_collapse_notify() -> void:
 	var inst: LobbyHost.HostInstance = _host._instance_by_portal["loadtest:0"]
 	assert_not_null(inst)
 	assert_true(inst.sim.warden_log_enabled(), "new dungeon sims get the sink")
-	# Seat a player in the vault and start the fight the same way the sim tests do.
 	var dest_id: int = inst.sim.alloc_player_id()
 	assert_true(inst.sim.add_player(dest_id, {"class_id": "thornguard", "x": 36.0, "y": 6.0}))
 	inst.sim.step()
@@ -95,11 +132,8 @@ func test_warden_log_lines_from_the_sim_and_collapse_notify() -> void:
 			start_lines.append(line)
 	assert_eq(start_lines.size(), 1, "seal emits a fight-start line")
 	var rec: Dictionary = _parse(String(start_lines[0]))
-	# Slot/class identification (slots=s0:class). The sim also emits other
-	# fight fields; this test records them rather than hiding them.
 	assert_true(rec.has("slots"), start_lines[0])
 	assert_true(String(rec["slots"]).begins_with("s0:"), rec["slots"])
-	# Collapse path: put the instance on a non-persistent record and expire it.
 	var record := LobbyHost.PortalRecord.new()
 	record.source = _host.instances[0]
 	record.portal_id = 1
@@ -116,3 +150,34 @@ func test_warden_log_lines_from_the_sim_and_collapse_notify() -> void:
 	assert_eq(ends.size(), 1)
 	var end_rec: Dictionary = _parse(String(ends[0]))
 	assert_eq(end_rec.get("outcome", ""), "collapse")
+
+
+func test_warden_log_sample_line_has_no_player_identity() -> void:
+	_host = _new_host()
+	_host.warden_log = true
+	_enable_debug(_host)
+	var lines: Array[String] = []
+	_host.warden_log_sink = func(line: String) -> void: lines.append(line)
+	assert_eq(_host.start(), OK)
+	_host._create_loadtest_instance(0)
+	var inst: LobbyHost.HostInstance = _host._instance_by_portal["loadtest:0"]
+	var dest_id: int = inst.sim.alloc_player_id()
+	assert_true(inst.sim.add_player(dest_id, {"class_id": "thornguard", "x": 36.0, "y": 6.0}))
+	inst.sim.step()
+	var warden_id := 0
+	for e in inst.sim.snapshot().enemies:
+		if e.def_id == "tallow_warden":
+			warden_id = e.id
+			break
+	assert_gt(warden_id, 0)
+	inst.sim.hurt_enemy(warden_id, 200, dest_id)
+	inst.sim.step()
+	assert_gt(lines.size(), 0, "expected a fight line to inspect")
+	var forbidden := PackedStringArray([
+		str(dest_id),
+		str(warden_id),
+		_host.settings().join_code,
+		_host.bind_address,
+	])
+	for line in lines:
+		_assert_no_identity(String(line), forbidden)

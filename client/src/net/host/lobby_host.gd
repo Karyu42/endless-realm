@@ -293,12 +293,16 @@ var loadtest_distinct_admitted: bool = false
 ## Wilds instead of the Hearth (vision §7.1), so load rows and the Wilds and
 ## instance test suites start there. Rejoin routing is unchanged by it.
 var join_in_wilds: bool = false
-## Off-by-default host Warden fight log (CLI: --warden-log). Uses the sim
-## API (set_warden_log / notify_warden_collapse). Stdout only; never sent
-## to clients; no client message can turn it on.
+## Dev-only host Warden fight log (CLI: --warden-log). Off by default and
+## refused in a release export. Uses the sim API (set_warden_log /
+## notify_warden_collapse). Stdout only; never sent to clients; no client
+## message can turn it on.
 var warden_log: bool = false
 ## Tests replace this to capture log lines. Empty means print() to stdout.
 var warden_log_sink: Callable = Callable()
+## Tests replace this to exercise the release-export gate. Empty means
+## OS.is_debug_build().
+var is_debug_build: Callable = Callable()
 var _loadtest_admitted: Dictionary = {}  # lobby player id -> true
 const LINGER_TICKS: int = 5 * SimConstants.TICK_HZ
 const EMPTY_INSTANCE_CLOSE_TICKS: int = 60 * SimConstants.TICK_HZ
@@ -601,6 +605,8 @@ func start() -> Error:
 	if loadtest_entrances > 0:
 		_open_loadtest_entrances()
 	if warden_log:
+		if not _debug_build():
+			return ERR_UNAVAILABLE
 		_enable_warden_log()
 	var err := _tcp.listen(port, bind_address)
 	if err != OK:
@@ -611,13 +617,19 @@ func start() -> Error:
 	return OK
 
 
+func _debug_build() -> bool:
+	if is_debug_build.is_valid():
+		return bool(is_debug_build.call())
+	return OS.is_debug_build()
+
+
 func _enable_warden_log() -> void:
 	for inst in _all_instances():
 		_bind_warden_log(inst.sim)
 
 
 func _bind_warden_log(psim: LocalSim) -> void:
-	if psim == null or not warden_log or not psim.has_method("set_warden_log"):
+	if psim == null or not warden_log or not _debug_build() or not psim.has_method("set_warden_log"):
 		return
 	psim.set_warden_log(true, _warden_log_write)
 

@@ -23,8 +23,9 @@ extends SceneTree
 ##                          LOAD TEST: admit every remote player to a distinct
 ##                          subset of those entrances (per-viewer worst case)
 ##   --loadtest-join-wilds  LOAD TEST: fresh joins land in the Wilds, not the Hearth
-##   --warden-log           HOST ONLY: enable the sim Warden fight log (stdout).
-##                          Off by default. Never sent to clients.
+##   --warden-log           DEV ONLY: enable the sim Warden fight log (stdout).
+##                          Off by default; refused in a release export.
+##                          Never sent to clients.
 ##   --arena TILES          square arena edge in tiles (default 48)
 ##   --expect-clients N     record stats only while >= N players are connected
 ##   --run-seconds S        hard stop after S seconds (default 0 = no limit)
@@ -106,6 +107,11 @@ func _initialize() -> void:
 		_host.set_loadtest_unsafe_max_players(n)
 	var err := _host.start()
 	if err != OK:
+		if err == ERR_UNAVAILABLE:
+			printerr("HOST_ERROR --warden-log is not available in release exports")
+			_host = null
+			quit(2)
+			return
 		printerr("HOST_ERROR listen %s:%d failed: %s" % [_host.bind_address, _host.port, error_string(err)])
 		quit(1)
 		return
