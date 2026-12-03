@@ -7,8 +7,10 @@ import (
 )
 
 const (
-	casesPath  = "fixtures/gear/cases.json"
-	goldenPath = "fixtures/gear/golden.json"
+	casesPath         = "fixtures/gear/cases.json"
+	goldenPath        = "fixtures/gear/golden.json"
+	pinnedCaseCount   = 82
+	pinnedGoldenCount = 39
 )
 
 func repoRoot(t *testing.T) string {
@@ -47,8 +49,8 @@ func loadParity(t *testing.T) (*Catalog, casesFile, map[string]any) {
 	if cases.Version != 1 {
 		t.Fatalf("cases.json version %d, want 1", cases.Version)
 	}
-	if len(cases.Cases) == 0 {
-		t.Fatal("cases.json has no cases")
+	if len(cases.Cases) != pinnedCaseCount {
+		t.Fatalf("cases.json has %d cases, pin is %d; update the pin when adding fixtures", len(cases.Cases), pinnedCaseCount)
 	}
 	eMax, err := Int64(cases.Limits["e_max"])
 	if err != nil {
@@ -70,8 +72,8 @@ func loadParity(t *testing.T) (*Catalog, casesFile, map[string]any) {
 	if err := DecodeFile(filepath.Join(root, goldenPath), &golden); err != nil {
 		t.Fatal(err)
 	}
-	if len(golden) == 0 {
-		t.Fatal("golden.json is empty")
+	if len(golden) != pinnedGoldenCount {
+		t.Fatalf("golden.json has %d entries, pin is %d; update the pin when adding fixtures", len(golden), pinnedGoldenCount)
 	}
 	return cat, cases, golden
 }

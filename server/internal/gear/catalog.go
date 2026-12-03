@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"sort"
 )
 
 // Catalog is the packed SimScaling, GearTiers, loot coefficients, and the
@@ -92,7 +93,7 @@ func loadGearTiers(path string, s *Scaling) error {
 		}
 		s.Bands = append(s.Bands, b)
 	}
-	// Bands are packed already sorted by from_tier; keep that order.
+	sortBands(s.Bands)
 	if s.SalvageDustCoef, err = Int64(doc.Salvage["dust_coef"]); err != nil {
 		return fmt.Errorf("%s salvage.dust_coef: %w", path, err)
 	}
@@ -217,4 +218,12 @@ func loadClasses(path string, c *Catalog) error {
 		return nil
 	}
 	return fmt.Errorf("%s: missing gleamwright", path)
+}
+
+// sortBands orders bands by from_tier ascending, matching GearTiers.from_json.
+// BandForIntoTier walks this order and stops at the first band above into_tier.
+func sortBands(bands []Band) {
+	sort.SliceStable(bands, func(i, j int) bool {
+		return bands[i].FromTier < bands[j].FromTier
+	})
 }
