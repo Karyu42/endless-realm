@@ -2518,6 +2518,71 @@ func test_list_instances_shows_capacity_but_hides_live_count_of_worlds_never_adm
 	r.ws.close()
 
 
+func _list_info(r: _Remote, index: int):
+	r.list = null
+	var m = PB.ClientMessage.new()
+	m.new_list_instances()
+	r.ws.send(m.to_bytes())
+	assert_true(_pump(r, func() -> bool: return r.list != null))
+	for i in r.list.get_instances():
+		if int(i.get_instance()) == index:
+			return i
+	return null
+
+
+func test_admitted_count_is_historical_on_every_door() -> void:
+	_assert_historical_admitted(_open_and_fill.bind(true))
+	_assert_historical_admitted(_open_and_fill.bind(false))
+
+
+func _open_and_fill(persistent: bool) -> Array:
+	_host = _new_host()
+	assert_eq(_host.start(), OK)
+	var outsider := _connect_remote()
+	var portal := _open_portal(persistent)
+	var a := _join_near_portal(portal)
+	var b := _join_near_portal(portal)
+	_enter(a, portal)
+	_enter(b, portal, 1)
+	return [outsider, portal, a, b]
+
+
+func _assert_historical_admitted(setup: Callable) -> void:
+	var r: Array = setup.call()
+	var outsider: _Remote = r[0]
+	var portal: PortalSnapshot = r[1]
+	var a: int = r[2]
+	var b: int = r[3]
+	var inst := _instance_of(a)
+	assert_eq(_instance_of(b), inst)
+	_exit_here(b, 5)
+	_host.run_tick()
+	assert_ne(_instance_of(b), inst, "left the instance")
+	assert_eq(_host._occupants(inst, -1), 1, "one player still inside")
+	var rec: LobbyHost.PortalRecord = _host._portal_records[inst.portal_key]
+	assert_eq(rec.admitted.size(), 2)
+	var pt = _wire_portal(_fresh_snapshot(outsider), portal.id)
+	assert_not_null(pt, "the entrance is in the outsider's snapshot")
+	assert_eq(pt.get_admitted_count(), 2, "snapshot: historical admitted count")
+	var hidden = _list_info(outsider, inst.index)
+	assert_not_null(hidden, "an entrance in view is listed")
+	assert_eq(hidden.get_admitted_count(), 2, "list: historical admitted count")
+	assert_eq(hidden.get_player_count(), 0, "live count hidden from a viewer never admitted")
+	var inside: LobbyHost.HostPlayer = _host._find_player(a)
+	var listing = PB.ServerMessage.new()
+	listing.from_bytes(_host._encode_instance_list(inside))
+	var shown = null
+	for i in listing.get_instance_list().get_instances():
+		if int(i.get_instance()) == inst.index:
+			shown = i
+	assert_not_null(shown)
+	assert_eq(shown.get_admitted_count(), 2)
+	assert_eq(shown.get_player_count(), 1, "live count drops for an admitted viewer")
+	outsider.ws.close()
+	_host.stop()
+	_host = null
+
+
 func test_empty_class_maps_to_default() -> void:
 	_host = _new_host()
 	_host.add_local_player()

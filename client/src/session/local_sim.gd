@@ -134,8 +134,11 @@ var _boss_damage_by: Dictionary = {} # player_id -> damage dealt during the figh
 var _boss_near_ticks: Dictionary = {} # player_id -> ticks within 12 tiles
 var _boss_ally_heals: Dictionary = {} # player_id -> ally-affecting casts during the fight
 var _hazards: Array[HazardState] = []
+var _beams: Array[BeamState] = []
 var _pattern_jobs: Array[PatternJob] = []
 var _lobby_settings: LobbySettings = null
+## Off-by-default Warden playtest log (playtest-warden.md §2).
+var _warden_log: WardenFightLog = WardenFightLog.new()
 
 
 func _init(config: SimConfig = null, start_x: float = 0.0, start_y: float = 0.0, catalog: DataCatalog = null) -> void:
@@ -625,6 +628,9 @@ func step() -> void:
 	_refresh_encounter_scaling()
 	_tick_pattern_jobs(sim_tick)
 	_tick_hazards(sim_tick)
+	_tick_beams(sim_tick)
+	if warden_log_enabled():
+		_warden_tick_pools(sim_tick)
 	_apply_combat(sim_tick)
 	_sample_boss_fight_tick(sim_tick)
 	_tick_ability_clocks()
@@ -641,6 +647,7 @@ func step() -> void:
 	_cull_projectiles(sim_tick)
 	_cull_pattern_bullets(sim_tick)
 	_cull_hazards(sim_tick)
+	_cull_beams(sim_tick)
 	_cull_pattern_jobs()
 	_cull_enemies()
 	_maybe_lift_empty_arena(sim_tick)
@@ -712,8 +719,10 @@ func world_view(player_id: int) -> WorldSnapshot:
 	snap.enemies = enemy_snaps
 	snap.portals = _portals.duplicate()
 	snap.hazards = _hazards.duplicate()
+	snap.beams = _beams.duplicate()
 	snap.zone_id = _zone_id
 	snap.is_town = is_town()
+	snap.zone_known = true
 	if _dungeon != null:
 		snap.dungeon_id = _dungeon.id
 		snap.dungeon_name = _dungeon.name
@@ -1165,8 +1174,12 @@ func _pattern_shots_vs_players(sim_tick: int) -> void:
 					attacker_level = src.content_level
 					if src.def != null:
 						dmg = src.def.damage_for(b.damage_key)
+				if warden_log_enabled():
+					_warden_log.begin_hit(b.pattern_id, b.damage_key, b.ring_serial)
 				if _hurt_player(p, dmg, DamageSource.ENEMY, b.source_id, attacker_level):
 					b.consumed = true
+				if warden_log_enabled():
+					_warden_log.clear_hit()
 				break
 
 
@@ -1187,8 +1200,12 @@ func _contact_vs_players() -> void:
 				if _ability_of(p.id).invuln_ticks > 0:
 					continue
 				var dmg: int = e.def.contact_damage if e.def != null else 0
+				if warden_log_enabled():
+					_warden_log.begin_hit("contact", "contact")
 				if _hurt_player(p, dmg, DamageSource.ENEMY, e.id, e.content_level):
 					e.contact_cooldown = _config.contact_cooldown_ticks
+				if warden_log_enabled():
+					_warden_log.clear_hit()
 				break
 
 
@@ -1216,6 +1233,7 @@ func _hurt_player(p: SimPlayerState, amount: int, source_kind: int, attacker_id:
 		p.hp = 0
 	p.flash_ticks = _config.player_flash_ticks
 	_record_hit(HitEvent.KIND_PLAYER_TAKEN, p.id, p.x, p.y, amount)
+	_warden_log_player_hurt(p, amount)
 	return true
 
 
@@ -1579,6 +1597,47 @@ func boss_defeated() -> bool:
 	return _boss_defeated
 
 
+## Warden playtest log (playtest-warden.md §2). Off by default. When
+## enabled, `sink` is called with one deterministic `WARDEN_*` line per
+## event. An empty Callable drops the sink. Nothing is formatted or
+## emitted while disabled. Players are identified as s0, s1, … plus
+## class; character, account, and entity ids are never written.
+func set_warden_log(enabled: bool, sink: Callable = Callable()) -> void:
+	_warden_log.set_enabled(enabled, sink)
+
+
+func warden_log_enabled() -> bool:
+	return _warden_log.enabled()
+
+
+## Log bookkeeping only; for tests. Combat fields are not included.
+func warden_log_bookkeeping() -> Dictionary:
+	var d: Dictionary = _warden_log.bookkeeping_snapshot()
+	var flags: Array = []
+	for h in _hazards:
+		flags.append({
+			"log_active_emitted": h.log_active_emitted,
+			"log_expired_emitted": h.log_expired_emitted,
+		})
+	d["hazard_log_flags"] = flags
+	return d
+
+
+## Test hook: override the soft-enrage delay (ticks after seal). Pass
+## a negative value to use the encounter data again.
+func set_test_warden_enrage_after(ticks: int) -> void:
+	_warden_log.set_enrage_after_override(ticks)
+
+
+## Host hook for instance collapse (playtest-warden.md §2 FIGHT_END).
+## Emits WARDEN_FIGHT_END with outcome=collapse when a logged fight is
+## open. No-op if logging is off or no fight is in progress.
+func notify_warden_collapse() -> void:
+	if not _warden_log.enabled() or not _warden_log.fight_open():
+		return
+	_warden_end_fight("collapse", _tick)
+
+
 ## Read-only view for the host's instance-lifetime code. Does not mutate sim state.
 func vault_exit_open() -> bool:
 	return _exit_spawned
@@ -1785,6 +1844,7 @@ func configure_dungeon(
 	_projectiles.clear()
 	_pattern_bullets.clear()
 	_hazards.clear()
+	_beams.clear()
 	_pattern_jobs.clear()
 	_ground_drops.clear()
 	_granted_drop_ids.clear()
@@ -1928,10 +1988,10 @@ func _gear_hp(p: SimPlayerState) -> int:
 	var hp: int = 0
 	var armor: ItemState = p.inventory.equipped_armor
 	if armor != null:
-		hp += SimScaling.round_half_up(_loot.armor_hp_coef * _scaling.g(armor.tier))
+		hp += _scaling.scaled_stat(int(_loot.armor_hp_coef), armor.tier)
 	var charm: ItemState = p.inventory.equipped_charm
 	if charm != null and charm.charm_line == "hp":
-		hp += SimScaling.round_half_up(_loot.charm_hp_coef() * _scaling.g(charm.tier))
+		hp += _scaling.scaled_stat(int(_loot.charm_hp_coef()), charm.tier)
 	return hp
 
 
@@ -2979,6 +3039,7 @@ func _begin_boss_fight(_e: EnemyState, sim_tick: int) -> void:
 	if not _arena_room().is_empty():
 		_set_arena_sealed(true)
 	_sample_boss_fight_tick(sim_tick)
+	_warden_log_fight_start(_e, sim_tick)
 
 
 func _maybe_lift_empty_arena(sim_tick: int) -> void:
@@ -2995,14 +3056,28 @@ func _maybe_lift_empty_arena(sim_tick: int) -> void:
 
 
 func _reset_abandoned_boss_fight(sim_tick: int) -> void:
+	if _warden_log.fight_open():
+		for other in _enemies:
+			if other.alive and other.summoned:
+				_warden_log.emit_add(sim_tick, "death", other.summon_index, other.max_hp())
+				other.drops_loot = false
+				other.invulnerable = false
+				other.alive = false
+				other.hp = 0
+				other.flash_ticks = 0
+				_cancel_jobs_from(other.id)
+		_warden_end_fight("wipe", sim_tick)
 	_boss_n_peak = 0
 	_reset_boss_fight_trackers()
 	_boss_untouched_until = sim_tick + BOSS_RESET_UNTOUCHED_TICKS
 	_pattern_bullets.clear()
 	_hazards.clear()
+	_beams.clear()
 	for e in _enemies:
 		if e.is_boss():
 			_cancel_jobs_from(e.id)
+
+			_cancel_beams_from(e.id)
 			e.seal_tick = -1
 			e.damaged_by.clear()
 			e.rewards_granted = false
@@ -3020,6 +3095,7 @@ func _reset_abandoned_boss_fight(sim_tick: int) -> void:
 			e.flash_ticks = 0
 			_cancel_jobs_from(e.id)
 
+			_cancel_beams_from(e.id)
 
 func _tick_boss_untouched(sim_tick: int) -> void:
 	if _boss_untouched_until < 0:
@@ -3046,6 +3122,7 @@ func _sample_boss_fight_tick(sim_tick: int) -> void:
 		return
 	_boss_fight_sampled_tick = sim_tick
 	_boss_fight_ticks += 1
+	_warden_on_fight_tick(sim_tick)
 	var boss: EnemyState = _living_boss()
 	if boss == null:
 		return
@@ -3201,6 +3278,8 @@ func _hurt_enemy(e: EnemyState, amount: int, attacker_id: int, sim_tick: int) ->
 		if e.is_boss() and dealt > 0:
 			var acc: int = int(_boss_damage_by.get(attacker_id, 0))
 			_boss_damage_by[attacker_id] = acc + dealt
+			if warden_log_enabled():
+				_warden_log.add_boss_dmg(attacker_id, dealt)
 	e.flash_ticks = _config.player_flash_ticks
 	if dealt > 0:
 		_record_hit(HitEvent.KIND_DEALT, e.id, e.x, e.y, dealt)
@@ -3222,6 +3301,9 @@ func _kill_enemy(e: EnemyState, sim_tick: int) -> void:
 		e.flash_ticks = _config.player_flash_ticks
 	if e.is_boss() and not _boss_defeated:
 		_on_boss_defeated(e, sim_tick)
+	elif e.summoned:
+		if warden_log_enabled():
+			_warden_log.emit_add(sim_tick, "death", e.summon_index, e.max_hp())
 	_grant_kill_rewards(e, sim_tick)
 	if e.is_boss():
 		_reset_boss_fight_trackers()
@@ -3234,7 +3316,10 @@ func _on_boss_defeated(e: EnemyState, sim_tick: int) -> void:
 	_boss_untouched_until = -1
 	_pattern_bullets.clear()
 	_hazards.clear()
+	_beams.clear()
 	_cancel_jobs_from(e.id)
+
+	_cancel_beams_from(e.id)
 	# Living Waxen Acolytes die on the same tick, with no loot or XP, and
 	# play the normal death flash (content-v0.1, Design).
 	for other in _enemies:
@@ -3242,6 +3327,7 @@ func _on_boss_defeated(e: EnemyState, sim_tick: int) -> void:
 			other.invulnerable = false
 			other.drops_loot = false
 			_kill_enemy(other, sim_tick)
+	_warden_end_fight("clear", sim_tick)
 
 
 func _maybe_boss_transition(e: EnemyState) -> void:
@@ -3262,12 +3348,15 @@ func _maybe_boss_transition(e: EnemyState) -> void:
 
 func _enter_boss_phase(e: EnemyState, index: int) -> void:
 	_cancel_jobs_from(e.id)
+
+	_cancel_beams_from(e.id)
 	e.phase_index = index
 	e.phase_age = 0
 	e.loop_once_fired.clear()
 	var phase: Dictionary = e.current_phase()
 	e.invulnerable = bool(phase.get("invulnerable", false))
 	_run_phase_enter(e, phase)
+	_warden_log_phase(e)
 	# A hit can cross more than one threshold: after a transition ends (or a
 	# combat phase is entered), latch immediately if HP is already at or below
 	# the new phase's threshold (content-v0.1 §3.4).
@@ -3319,9 +3408,12 @@ func _summon_at_corners(boss: EnemyState, enemy_id: String, count: int, loot: bo
 			continue
 		add.drops_loot = loot
 		add.summoned = true
+		add.summon_index = i
 		add.room_id = boss.room_id
 		_apply_n_peak(add, maxi(_boss_n_peak, 1))
 		add.hp = add.scaled_max_hp
+		if warden_log_enabled():
+			_warden_log.emit_add(_tick, "spawn", i, add.max_hp())
 
 
 func _step_boss(e: EnemyState, sim_tick: int) -> void:
@@ -3463,6 +3555,8 @@ func _boss_aim(e: EnemyState, def: PatternDef, sim_tick: int) -> float:
 	var tid: int = _pick_boss_aim_target(e, sim_tick)
 	if tid == 0:
 		return e.aim
+	if def != null and warden_log_enabled():
+		_warden_log.emit_target(sim_tick, def.id, tid, _class_id_of(tid), _count_living_in_arena())
 	var p: SimPlayerState = _players.get(tid, null) as SimPlayerState
 	if p == null:
 		return e.aim
@@ -3537,6 +3631,9 @@ func _fire_pattern(e: EnemyState, def: PatternDef, sim_tick: int, aim: float, vo
 	if def.type == "hazard":
 		_spawn_hazards(e, def, sim_tick)
 		return
+	if def.type == "beam":
+		_spawn_beam(e, def, sim_tick, aim)
+		return
 	if def.type == "burst":
 		_start_burst_job(e, def, sim_tick, aim)
 		return
@@ -3549,10 +3646,14 @@ func _fire_pattern(e: EnemyState, def: PatternDef, sim_tick: int, aim: float, vo
 func _emit_pattern_now(e: EnemyState, def: PatternDef, sim_tick: int, aim: float, volley: int) -> void:
 	var seed: int = _mix_seed(_world_seed, e.id, sim_tick + volley)
 	var bullets := def.emit(seed, e.x, e.y, aim, volley)
+	var ring_serial: int = -1
+	if def.id == "warden_gapring" and warden_log_enabled():
+		ring_serial = _warden_log.next_gap_ring(sim_tick, def.ring_gap_start(seed))
 	for b in bullets:
 		b.id = _alloc_id()
 		b.spawn_tick = sim_tick
 		b.source_id = e.id
+		b.ring_serial = ring_serial
 		_pattern_bullets.append(b)
 
 
@@ -3683,7 +3784,11 @@ func _spawn_hazards(e: EnemyState, def: PatternDef, sim_tick: int) -> void:
 		h.damage_key = def.damage_key
 		h.source_id = e.id
 		h.spawn_tick = sim_tick
+		h.target_id = pid
 		_hazards.append(h)
+		if warden_log_enabled():
+			_warden_log.emit_target(sim_tick, def.id, pid, _class_id_of(pid), ids.size())
+			_warden_log.emit_pool(sim_tick, pid, _class_id_of(pid), "placed")
 
 
 func _tick_hazards(sim_tick: int) -> void:
@@ -3701,7 +3806,13 @@ func _tick_hazards(sim_tick: int) -> void:
 			if p.hp <= 0:
 				continue
 			if h.contains(p.x, p.y):
-				_hurt_player(p, amount, DamageSource.ENEMY, h.source_id, attacker_level)
+				if warden_log_enabled():
+					_warden_log.begin_hit("warden_pools", h.damage_key)
+				if _hurt_player(p, amount, DamageSource.ENEMY, h.source_id, attacker_level):
+					if h.target_id == p.id and h.first_hit_tick < 0:
+						h.first_hit_tick = sim_tick
+				if warden_log_enabled():
+					_warden_log.clear_hit()
 
 
 func _cull_hazards(sim_tick: int) -> void:
@@ -3711,6 +3822,177 @@ func _cull_hazards(sim_tick: int) -> void:
 			_hazards[write] = h
 			write += 1
 	_hazards.resize(write)
+
+
+func _spawn_beam(e: EnemyState, def: PatternDef, sim_tick: int, aim: float) -> void:
+	if e == null or def == null:
+		return
+	var beam := BeamState.new()
+	beam.id = _alloc_id()
+	beam.source_id = e.id
+	beam.def = def
+	beam.spawn_tick = sim_tick
+	if def.aim == "fixed":
+		beam.theta0 = deg_to_rad(def.start_angle_deg)
+	else:
+		beam.theta0 = aim
+	beam.live = true
+	_beams.append(beam)
+
+
+func _tick_beams(sim_tick: int) -> void:
+	for beam in _beams:
+		if not beam.live:
+			continue
+		var src: EnemyState = _enemy_by_id(beam.source_id)
+		if src == null or not src.alive:
+			beam.live = false
+			continue
+		if not beam.is_active(sim_tick):
+			continue
+		var k: int = beam.active_k(sim_tick)
+		var amount: int = 0
+		var attacker_level: int = 1
+		if src.def != null:
+			amount = src.def.damage_for(beam.def.damage_key)
+			attacker_level = src.content_level
+		var n: int = beam.def.beam_count if beam.def.beam_count > 0 else 1
+		var ticks: int = beam.def.sweep_ticks
+		for i in range(n):
+			var ang: float = BeamState.angle_rad(
+				beam.theta0, i, n, beam.def.sweep_deg, ticks, k, beam.def.alternate_dir
+			)
+			for id in _sorted_ids:
+				var p: SimPlayerState = _players[id]
+				if p.hp <= 0:
+					continue
+				if not BeamState.hits_target(
+					src.x, src.y, ang, beam.def.length_tiles, beam.def.beam_width, p.x, p.y
+				):
+					continue
+				if not beam.can_hit(i, id, sim_tick):
+					continue
+				beam.mark_hit(i, id, sim_tick)
+				_hurt_player(p, amount, DamageSource.ENEMY, src.id, attacker_level)
+
+
+func _cancel_beams_from(source_id: int) -> void:
+	for beam in _beams:
+		if beam.source_id == source_id:
+			beam.live = false
+
+
+func _cull_beams(sim_tick: int) -> void:
+	var write: int = 0
+	for beam in _beams:
+		if beam.live and not beam.expired(sim_tick):
+			_beams[write] = beam
+			write += 1
+	_beams.resize(write)
+
+
+func live_beams() -> Array[BeamState]:
+	return _beams
+
+
+func _warden_tick_pools(sim_tick: int) -> void:
+	if not _warden_log.enabled() or not _warden_log.fight_open():
+		return
+	for h in _hazards:
+		if not h.log_active_emitted and h.is_active(sim_tick):
+			h.log_active_emitted = true
+			_warden_log.emit_pool(sim_tick, h.target_id, _class_id_of(h.target_id), "active")
+		if not h.log_expired_emitted and h.expired(sim_tick):
+			h.log_expired_emitted = true
+			_warden_log.emit_pool(sim_tick, h.target_id, _class_id_of(h.target_id), "expired", h.first_hit_tick)
+
+
+func _class_id_of(player_id: int) -> String:
+	var p: SimPlayerState = _players.get(player_id, null) as SimPlayerState
+	return p.class_id if p != null else ""
+
+
+func _is_tallow_warden(e: EnemyState) -> bool:
+	return e != null and e.def != null and e.def.id == "tallow_warden"
+
+
+func _warden_boss() -> EnemyState:
+	for e in _enemies:
+		if _is_tallow_warden(e):
+			return e
+	return null
+
+
+func _warden_enrage_after(e: EnemyState) -> int:
+	if e == null or e.def == null:
+		return 0
+	for phase in e.def.phases:
+		if not (phase is Dictionary):
+			continue
+		var raw: Variant = phase.get("enrage", null)
+		if raw is Dictionary:
+			return int(raw.get("after_ticks", 0))
+	return 0
+
+
+func _warden_phase_id() -> String:
+	var e: EnemyState = _warden_boss()
+	return e.phase_id() if e != null else ""
+
+
+func _warden_assign_slots() -> void:
+	var ids: Array[int] = []
+	var classes := PackedStringArray()
+	var room: Dictionary = _arena_room()
+	for id in _sorted_ids:
+		var p: SimPlayerState = _players[id]
+		if p.hp <= 0:
+			continue
+		if room.is_empty() or (_dungeon != null and _dungeon.room_contains(room, p.x, p.y)):
+			ids.append(id)
+			classes.append(p.class_id)
+	_warden_log.assign_slots(ids, classes)
+
+
+func _warden_log_fight_start(e: EnemyState, sim_tick: int) -> void:
+	if not _warden_log.enabled() or not _is_tallow_warden(e):
+		return
+	_warden_assign_slots()
+	var n_peak: int = maxi(_boss_n_peak, 1)
+	_warden_log.start_fight(sim_tick, _instance_content_level, _instance_m100, n_peak, e.max_hp(), _warden_enrage_after(e))
+	_warden_log.emit_phase(sim_tick, e.phase_id(), e.hp, e.max_hp(), _count_living_in_arena())
+
+
+func _warden_log_phase(e: EnemyState) -> void:
+	if not _warden_log.enabled() or not _warden_log.fight_open() or not _is_tallow_warden(e):
+		return
+	_warden_log.emit_phase(_tick, e.phase_id(), e.hp, e.max_hp(), _count_living_in_arena())
+
+
+func _warden_log_player_hurt(p: SimPlayerState, dmg: int) -> void:
+	if not _warden_log.enabled() or not _warden_log.fight_open() or not _warden_log.has_hit_context():
+		return
+	var boss: EnemyState = _warden_boss()
+	var dist: float = 0.0
+	if boss != null:
+		var dx: float = p.x - boss.x
+		var dy: float = p.y - boss.y
+		dist = sqrt(dx * dx + dy * dy)
+	_warden_log.emit_hit(_tick, _warden_phase_id(), p.id, p.class_id, dmg, p.hp, dist)
+
+
+func _warden_on_fight_tick(sim_tick: int) -> void:
+	if not _warden_log.enabled() or not _warden_log.fight_open():
+		return
+	var phase: String = _warden_phase_id()
+	_warden_log.maybe_flush_boss_dmg(sim_tick, phase)
+	_warden_log.maybe_enrage(sim_tick)
+
+
+func _warden_end_fight(outcome: String, sim_tick: int) -> void:
+	if not warden_log_enabled():
+		return
+	_warden_log.end_fight(sim_tick, outcome, _warden_phase_id())
 
 
 func _dungeon_has_boss() -> bool:

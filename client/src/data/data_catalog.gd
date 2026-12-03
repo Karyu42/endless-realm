@@ -34,7 +34,11 @@ static func load_from(data_dir: String) -> DataCatalog:
 	cat.scaling = SimScaling.from_json(DataCatalog._read_json(data_dir.path_join("scaling.json")))
 	cat.loot = LootTables.from_json(DataCatalog._read_json(data_dir.path_join("loot.json")))
 	cat.feel = FeelSettings.from_json(DataCatalog._read_json(data_dir.path_join("feel.json")))
+	cat.gear_tiers = GearTiers.from_json(DataCatalog._read_json(data_dir.path_join("gear_tiers.json")))
+	cat.scaling.bind_gear_tiers(cat.gear_tiers)
+	cat._check_g100_parity()
 	cat.report_unknown_ids()
+	cat._warn_loop_interval_conflicts()
 	return cat
 
 
@@ -46,6 +50,7 @@ var dungeons: Dictionary = {} # String -> DungeonDef
 var scaling: SimScaling = SimScaling.new()
 var loot: LootTables = LootTables.new()
 var feel: FeelSettings = FeelSettings.new()
+var gear_tiers: GearTiers = GearTiers.new()
 
 
 ## Merge an extra { "patterns": [...] } file, used for fixtures-only defs.
@@ -247,6 +252,11 @@ func unknown_reference_ids() -> PackedStringArray:
 			if not seen.has(mid):
 				ids.append(mid)
 				seen[mid] = true
+	if gear_tiers != null:
+		for mid in gear_tiers.missing_pack_ids():
+			if not seen.has(mid):
+				ids.append(mid)
+				seen[mid] = true
 	for did in dungeons.keys():
 		var ddef: DungeonDef = dungeons[did] as DungeonDef
 		if ddef == null:
@@ -269,6 +279,18 @@ func unknown_reference_ids() -> PackedStringArray:
 	return ids
 
 
+func _check_g100_parity() -> void:
+	# gear-tiers.md §8.1: g100 must equal 100 × scaling.json g_intercept / g_per_tier.
+	if gear_tiers == null or scaling == null:
+		return
+	if not gear_tiers._present.has("g100.intercept") or not gear_tiers._present.has("g100.per_tier"):
+		return
+	if gear_tiers.g100_intercept != scaling.g100_intercept:
+		report_unknown_id("gear_tiers.g100.intercept")
+	if gear_tiers.g100_per_tier != scaling.g100_per_tier:
+		report_unknown_id("gear_tiers.g100.per_tier")
+
+
 func report_unknown_ids() -> void:
 	for id in unknown_reference_ids():
 		report_unknown_id(id)
@@ -276,3 +298,30 @@ func report_unknown_ids() -> void:
 
 static func report_unknown_id(id: String) -> void:
 	push_error("DataCatalog: unknown id %s" % id)
+
+
+## A phase-loop pattern must not also set interval_ticks (the loop's
+## every_ticks is the cadence). Burst.interval_ticks is the gap between
+## repeats, not a loop period, and is allowed.
+func _warn_loop_interval_conflicts() -> void:
+	var logged: Dictionary = {}
+	for eid in enemies:
+		var e: EnemyDef = enemies[eid] as EnemyDef
+		if e == null:
+			continue
+		for phase in e.phases:
+			var loops: Variant = phase.get("loops", [])
+			if not (loops is Array):
+				continue
+			for loop in loops:
+				if not (loop is Dictionary) or not loop.has("every_ticks"):
+					continue
+				var pid: String = String(loop.get("pattern", ""))
+				if pid == "" or logged.has(pid):
+					continue
+				var def: PatternDef = pattern(pid)
+				if def == null or def.type == "burst":
+					continue
+				if def._present.has("interval_ticks") and def.interval_ticks > 0:
+					logged[pid] = true
+					push_error("DataCatalog: %s.interval_ticks conflicts with a phase loop every_ticks" % pid)

@@ -74,6 +74,7 @@
         "zone_wilds",
         "gate_to_hearth",
         "gate_to_wilds",
+        "gate_neutral",
         "class_change_hint"
       ],
       "properties": {
@@ -117,6 +118,7 @@
         "zone_wilds": { "type": "string", "minLength": 1 },
         "gate_to_hearth": { "type": "string", "minLength": 1 },
         "gate_to_wilds": { "type": "string", "minLength": 1 },
+        "gate_neutral": { "type": "string", "minLength": 1 },
         "class_change_hint": { "type": "string", "minLength": 1 }
       }
     },

@@ -103,6 +103,7 @@ check-client-data:
 # pattern-reference and damage_key checks (content-v0.1 §5), and packed-copy sync.
 data-validate:
 	python3 .github/scripts/validate-data.py
+	python3 .github/scripts/test_validate_data.py
 	@$(MAKE) check-client-data
 
 # Go and GDScript must agree on fixtures/pcg32 and fixtures/patterns.

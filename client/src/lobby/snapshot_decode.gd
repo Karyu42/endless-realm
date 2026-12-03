@@ -44,6 +44,7 @@ static func fill_world(snap: WorldSnapshot, proto_snap, catalog: DataCatalog) ->
 	for state in _trimmed_portal_states(states, admitted):
 		portals.append(portal_from_state(state, admitted, catalog))
 	snap.portals = portals
+	_fill_zone_fields(snap, proto_snap)
 
 
 ## When a snapshot has more portals than the cap, keep exits and this
@@ -88,6 +89,21 @@ static func report_unknown_id(id: String) -> void:
 		return
 	_logged_unknown_ids[id] = true
 	DataCatalog.report_unknown_id(id)
+
+
+## Snapshot.zone_id (6), is_town (7), and gate_ready_tick (8) are filled
+## when the generated proto exposes them. Until the host sends a zone id
+## or town flag, the snapshot stays zone-unknown.
+static func _fill_zone_fields(snap: WorldSnapshot, proto_snap) -> void:
+	if snap == null or proto_snap == null:
+		return
+	if proto_snap.has_method("get_zone_id"):
+		snap.zone_id = String(proto_snap.get_zone_id())
+	if proto_snap.has_method("get_is_town"):
+		snap.is_town = bool(proto_snap.get_is_town())
+	if proto_snap.has_method("get_gate_ready_tick"):
+		snap.gate_ready_tick = int(proto_snap.get_gate_ready_tick())
+	snap.zone_known = snap.is_town or snap.zone_id != ""
 
 
 static func portal_from_state(state, admitted: Dictionary, catalog: DataCatalog) -> PortalSnapshot:

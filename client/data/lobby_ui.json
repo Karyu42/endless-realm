@@ -50,6 +50,7 @@
     "zone_wilds": "The Wilds",
     "gate_to_hearth": "E to enter the Hearth",
     "gate_to_wilds": "E to enter the Wilds",
+    "gate_neutral": "E to use the gate",
     "class_change_hint": "Class changes are available here"
   },
   "import_messages": {
