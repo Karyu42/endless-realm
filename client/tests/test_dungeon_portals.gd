@@ -12,6 +12,14 @@ func _pid(sim: LocalSim) -> int:
 	return ids[0]
 
 
+func _living_count(sim: LocalSim) -> int:
+	var n: int = 0
+	for e in sim.snapshot().enemies:
+		if e.alive:
+			n += 1
+	return n
+
+
 func _default_settings() -> LobbySettings:
 	# Defaults: m100_min = m100_max = 100, which includes the practice portal.
 	return LobbySettings.new()
@@ -145,39 +153,61 @@ func test_rooms_activate_on_entry_and_exit_spawns_when_cleared() -> void:
 	assert_eq(sim.snapshot().enemies.size(), 0)
 	var pid := _pid(sim)
 	var p := sim.get_player(pid)
-	# Walk into Drip Hall (origin 15,0 size 16x12).
-	p.x = 16.0
-	p.y = 6.0
+
+	var expected := {
+		"drip_hall": ["waxen_acolyte", "waxen_acolyte", "waxen_acolyte", "waxen_acolyte", "cinderwisp", "cinderwisp"],
+		"wick_kennels": ["wickhound", "wickhound", "wickhound", "wickhound"],
+		"censer_gallery": ["gloomlantern_sentinel", "gloomlantern_sentinel", "waxen_acolyte", "waxen_acolyte", "waxen_acolyte"],
+		"wax_chapel": ["waxen_acolyte", "waxen_acolyte", "waxen_acolyte", "waxen_acolyte", "wickhound", "wickhound", "wickhound", "wickhound", "cinderwisp", "cinderwisp"],
+	}
+	for rid in expected:
+		var room: Dictionary = {}
+		for item in def.rooms:
+			if String(item.get("id", "")) == rid:
+				room = item
+				break
+		var origin: Array = room["origin"]
+		var size: Array = room["size"]
+		p.x = float(origin[0]) + float(size[0]) * 0.5
+		p.y = float(origin[1]) + float(size[1]) * 0.5
+		p.prev_x = p.x
+		p.prev_y = p.y
+		sim.step()
+		var got: Array = []
+		for e in sim.snapshot().enemies:
+			if e.def_id == "tallow_warden":
+				continue
+			assert_eq(e.content_level, 1)
+			got.append(e.def_id)
+		got.sort()
+		var want: Array = expected[rid].duplicate()
+		want.sort()
+		assert_eq(got, want, rid)
+		# Drain any later wave (Wick Kennels wave 2) and clear the room.
+		for _w in range(3):
+			sim.defeat_all_enemies()
+			sim.step()
+		assert_false(sim.boss_defeated())
+		assert_false(sim.vault_exit_open(), "trash clear does not open the vault exit")
+
+	var sanctum: Dictionary = {}
+	for item in def.rooms:
+		if String(item.get("id", "")) == "warden_sanctum":
+			sanctum = item
+			break
+	var sox: float = float(sanctum["origin"][0]) + float(sanctum["size"][0]) * 0.5
+	var soy: float = float(sanctum["origin"][1]) + float(sanctum["size"][1]) * 0.5
+	p.x = sox
+	p.y = soy
+	p.prev_x = p.x
+	p.prev_y = p.y
 	sim.step()
-	var after_hall := sim.snapshot()
-	assert_eq(after_hall.enemies.size(), 2, "Drip Hall burrmites spawn on entry")
-	for e in after_hall.enemies:
-		assert_eq(e.content_level, 1)
-		assert_eq(e.def_id, "burrmite")
-	# Clear them and enter Wick Kennels (origin 34,0).
-	sim.defeat_all_enemies()
-	p.x = 36.0
-	p.y = 6.0
-	sim.step()
-	var after_kennels := sim.snapshot()
-	var ids: PackedStringArray = PackedStringArray()
-	for e in after_kennels.enemies:
-		ids.append(e.def_id)
-	assert_eq(after_kennels.enemies.size(), 2, "Wick Kennels spawns a Driftcap and the Tallow Warden")
-	assert_true("driftcap_spore" in ids)
-	assert_true("tallow_warden" in ids)
+	var boss_ids: PackedStringArray = PackedStringArray()
+	for e in sim.snapshot().enemies:
+		boss_ids.append(e.def_id)
+	assert_true("tallow_warden" in boss_ids)
 	assert_false(sim.boss_defeated())
 	assert_false(sim.vault_exit_open())
-	# Clear only the Driftcap: the exit stays closed while the Warden lives.
-	for e in after_kennels.enemies:
-		if e.def_id == "driftcap_spore":
-			var cap: EnemyState = sim.get_enemy(e.id)
-			if cap != null:
-				cap.invulnerable = false
-				sim.hurt_enemy(e.id, cap.hp, pid)
-	sim.step()
-	assert_false(sim.boss_defeated())
-	assert_false(sim.vault_exit_open(), "trash clear does not open the vault exit")
 	sim.defeat_all_enemies()
 	sim.step()
 	var exits := 0
@@ -186,12 +216,13 @@ func test_rooms_activate_on_entry_and_exit_spawns_when_cleared() -> void:
 		if item.kind == PortalSnapshot.KIND_EXIT:
 			exits += 1
 			exit_id = item.id
-			assert_almost_eq(item.x, 44.0, 0.0001)
+			assert_almost_eq(item.x, float(sanctum["exit_portal"]["x"]), 0.0001)
+			assert_almost_eq(item.y, float(sanctum["exit_portal"]["y"]), 0.0001)
 	assert_eq(exits, 1, "exit portal appears once the Tallow Warden is defeated")
 	assert_true(sim.boss_defeated())
 	assert_true(sim.vault_exit_open())
-	p.x = 44.0
-	p.y = 6.0
+	p.x = float(sanctum["exit_portal"]["x"])
+	p.y = float(sanctum["exit_portal"]["y"])
 	sim.apply_input(pid, _enter_intent(1, exit_id))
 	sim.step()
 	var transfers := sim.take_pending_transfers()
@@ -364,7 +395,7 @@ func test_reentering_mid_clear_starts_uncleared() -> void:
 	p.x = 16.0
 	p.y = 6.0
 	sim.step()
-	assert_eq(sim.snapshot().enemies.size(), 2, "Drip Hall is activated")
+	assert_eq(_living_count(sim), 6, "Drip Hall is activated")
 	sim.defeat_all_enemies()
 	# Mid-clear: hall is empty, kennels not entered, no exit yet.
 	var exits := 0
@@ -389,4 +420,4 @@ func test_reentering_mid_clear_starts_uncleared() -> void:
 	p2.x = 16.0
 	p2.y = 6.0
 	again.step()
-	assert_eq(again.snapshot().enemies.size(), 2, "Drip Hall spawns a fresh pair")
+	assert_eq(_living_count(again), 6, "Drip Hall spawns a fresh roster")
