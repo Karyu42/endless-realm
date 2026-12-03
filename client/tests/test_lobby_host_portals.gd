@@ -2139,6 +2139,14 @@ func _reference_snapshot(inst: LobbyHost.HostInstance, bags: Array, viewer: int)
 			b.set_spawn_tick(maxi(bag.spawn_tick, 0))
 	for portal in inst.sim.portals():
 		_host._encode_portal(s.add_portals(), portal, inst)
+	var zone := _host._snapshot_zone_id(inst)
+	if zone != "":
+		s.set_zone_id(zone)
+	if inst.sim.is_town():
+		s.set_is_town(true)
+	var gate_ready: int = _host._viewer_gate_ready_tick(inst, viewer)
+	if gate_ready > 0:
+		s.set_gate_ready_tick(gate_ready)
 	for e in _host._entrance_records(inst):
 		if _host._may_reenter(e[1], viewer):
 			s.add_admitted_portal_ids(e[0])

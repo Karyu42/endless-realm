@@ -117,6 +117,8 @@ class HostConn:
 	var error_window_start: int = 0
 	var errors_in_window: int = 0
 	var last_instance_list_tick: int = -1000
+	## Last tick a ChangeClass from this peer was considered.
+	var last_change_class_tick: int = -1000
 
 
 ## One world the host runs: the overworld (index 0) or a portal dungeon.
@@ -1215,11 +1217,40 @@ func _on_packet(c: HostConn, data: PackedByteArray) -> void:
 		if tick - c.last_instance_list_tick >= SimConstants.TICK_HZ / 2:
 			c.last_instance_list_tick = tick
 			c.ws.put_packet(_encode_instance_list(c.player))
+	elif c.player != null and msg.has_change_class():
+		_on_change_class(c, String(msg.get_change_class().get_class_id()))
 	elif c.player != null and (msg.has_open_portal() or msg.has_join_instance() \
 			or msg.has_leave_instance()):
 		# vision §6.1 rule 11: entry only at an entrance portal, no command
 		# to leave an instance, portals are opened in the world.
 		_send_error(c, PB.ErrorCode.COMMAND_NOT_ALLOWED, "command is not allowed")
+
+
+## ChangeClass from a connected peer. At most one consideration per half-
+## second; later messages in that window are ignored (no reply). A class
+## the current zone does not allow is COMMAND_NOT_ALLOWED. A same-class
+## request is a no-op. A change uses the same arrival path as a Hearth
+## class-change arrival, then the host class record follows the sim.
+func _on_change_class(c: HostConn, class_id: String) -> void:
+	if tick - c.last_change_class_tick < SimConstants.TICK_HZ / 2:
+		return
+	c.last_change_class_tick = tick
+	var p: HostPlayer = c.player
+	if p == null or p.is_lingering() or not p.in_sim:
+		_send_error(c, PB.ErrorCode.COMMAND_NOT_ALLOWED, "command is not allowed")
+		return
+	var sim: LocalSim = p.instance.sim
+	if not sim.class_change_allowed(p.sim_id, class_id):
+		_send_error(c, PB.ErrorCode.COMMAND_NOT_ALLOWED, "command is not allowed")
+		return
+	if class_id == p.class_id:
+		return
+	if not sim.apply_class_change_arrival(p.sim_id, class_id):
+		_send_error(c, PB.ErrorCode.COMMAND_NOT_ALLOWED, "command is not allowed")
+		return
+	var body := sim.get_player(p.sim_id)
+	if body != null:
+		p.class_id = body.class_id
 
 
 ## Shared by remote InputFrames and submit_local_input: applied once per seq,
@@ -2619,6 +2650,11 @@ func _encode_snapshot_for(bags: Array, inst: HostInstance = null, owner_id: int 
 func _shared_snapshot_body(inst: HostInstance) -> PackedByteArray:
 	var s = PB.Snapshot.new()
 	s.set_tick(tick)
+	var zone := _snapshot_zone_id(inst)
+	if zone != "":
+		s.set_zone_id(zone)
+	if inst.sim.is_town():
+		s.set_is_town(true)
 	for p in players:
 		if p.instance != inst:
 			continue
@@ -2630,19 +2666,24 @@ func _shared_snapshot_body(inst: HostInstance) -> PackedByteArray:
 	return s.to_bytes()
 
 
-## One viewer's own Snapshot fields: their bags and the entrances they may
-## still re-enter. Empty when there are none. Protobuf merges fields that
-## follow the shared body (repeated fields append), so the two concatenate.
+## One viewer's own Snapshot fields: their bags, the entrances they may
+## still re-enter, and their Hearth-gate deadline. Empty when there are
+## none. Protobuf merges fields that follow the shared body (repeated
+## fields append), so the two concatenate.
 func _viewer_snapshot_body(inst: HostInstance, bags: Array, owner_id: int, entrances: Variant = null) -> PackedByteArray:
 	var reenter: Array[int] = []
+	var gate_ready: int = _viewer_gate_ready_tick(inst, owner_id)
 	if owner_id >= 0:
 		for e in (entrances if entrances != null else _entrance_records(inst)):
 			if _may_reenter(e[1], owner_id):
 				reenter.append(e[0])
-	if bags.is_empty() and reenter.is_empty():
+	if bags.is_empty() and reenter.is_empty() and gate_ready == 0:
 		return PackedByteArray()  # the common case: nothing of their own
 	var s = PB.Snapshot.new()
 	var any := false
+	if gate_ready > 0:
+		s.set_gate_ready_tick(gate_ready)
+		any = true
 	for bag in bags:
 		if not inst.sim.ground_drops().has(bag):
 			continue
@@ -2658,6 +2699,33 @@ func _viewer_snapshot_body(inst: HostInstance, bags: Array, owner_id: int, entra
 		s.add_admitted_portal_ids(id)
 		any = true
 	return s.to_bytes() if any else PackedByteArray()
+
+
+## Snapshot zone_id: LocalSim.zone_id() when set (the Hearth is "hearth");
+## otherwise "wilds" for the overworld and the packed dungeon id for a
+## dungeon instance.
+func _snapshot_zone_id(inst: HostInstance) -> String:
+	var zone := inst.sim.zone_id()
+	if zone != "":
+		return zone
+	if inst.is_overworld():
+		return "wilds"
+	if inst.is_dungeon() and inst.dungeon_id != "":
+		return inst.dungeon_id
+	return zone
+
+
+## This viewer's own gate deadline tick, or 0 when they may cross again
+## or are not a player in `inst`.
+func _viewer_gate_ready_tick(inst: HostInstance, owner_id: int) -> int:
+	if owner_id < 0:
+		return 0
+	var viewer := _find_player(owner_id)
+	if viewer == null or viewer.instance != inst:
+		return 0
+	if tick >= viewer.gate_ready_tick:
+		return 0
+	return viewer.gate_ready_tick
 
 
 ## [portal id, record] for each entrance in `inst` the host has a record for.
@@ -2707,6 +2775,8 @@ func _encode_instance_list(viewer: HostPlayer) -> PackedByteArray:
 			info.set_player_count(_occupants(inst, -1))
 		info.set_capacity(record.capacity if record != null else _settings.max_players)
 		info.set_admitted_count(_admitted_count(record) if record != null else _occupants(inst, -1))
+		if inst.is_hearth():
+			info.set_display_name("The Hearth")
 	return msg.to_bytes()
 
 
@@ -2823,7 +2893,8 @@ func _encode_shared_snapshots() -> Dictionary:
 
 
 ## Sends each viewer their instance's shared Snapshot; a viewer with own
-## fields (bags, re-enterable entrances) gets them appended to that body.
+## fields (bags, re-enterable entrances, their gate deadline) gets them
+## appended to that body.
 func _send(shared: Dictionary) -> int:
 	var sent: int = 0
 	_tick_viewer_bytes = 0
