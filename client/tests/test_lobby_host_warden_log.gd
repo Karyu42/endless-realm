@@ -32,6 +32,16 @@ func _parse(line: String) -> Dictionary:
 	return out
 
 
+func _slot_re() -> RegEx:
+	var re := RegEx.new()
+	re.compile("^s\\d+$")
+	return re
+
+
+func _assert_slot_token(slot: String, line: String) -> void:
+	assert_not_null(_slot_re().search(slot), "slot %s must match ^s\\d+$ in %s" % [slot, line])
+
+
 func _assert_no_identity(line: String, forbidden_values: PackedStringArray = PackedStringArray()) -> void:
 	var rec: Dictionary = _parse(line)
 	var identity_keys := PackedStringArray([
@@ -46,6 +56,12 @@ func _assert_no_identity(line: String, forbidden_values: PackedStringArray = Pac
 		var k := String(key).to_lower()
 		assert_false(k in identity_keys, "identity key %s in %s" % [key, line])
 		assert_false(k.ends_with("_id") and k != "damage_key", "id key %s in %s" % [key, line])
+	if rec.has("slot"):
+		_assert_slot_token(String(rec["slot"]), line)
+	if rec.has("slots"):
+		for entry in String(rec["slots"]).split(",", false):
+			var slot := entry.get_slice(":", 0)
+			_assert_slot_token(slot, line)
 	var lower := line.to_lower()
 	for token in ["token=", "player_id=", "peer=", "lobby_id=", "address=", "ip="]:
 		assert_false(token in lower, "identity marker %s in %s" % [token, line])
@@ -152,7 +168,7 @@ func test_warden_log_lines_from_the_sim_and_collapse_notify() -> void:
 	assert_eq(end_rec.get("outcome", ""), "collapse")
 
 
-func test_warden_log_sample_line_has_no_player_identity() -> void:
+func test_warden_log_full_fight_has_no_player_identity() -> void:
 	_host = _new_host()
 	_host.warden_log = true
 	_enable_debug(_host)
@@ -163,6 +179,8 @@ func test_warden_log_sample_line_has_no_player_identity() -> void:
 	var inst: LobbyHost.HostInstance = _host._instance_by_portal["loadtest:0"]
 	var dest_id: int = inst.sim.alloc_player_id()
 	assert_true(inst.sim.add_player(dest_id, {"class_id": "thornguard", "x": 36.0, "y": 6.0}))
+	var dest2: int = inst.sim.alloc_player_id()
+	assert_true(inst.sim.add_player(dest2, {"class_id": "gleamwright", "x": 36.0, "y": 8.0}))
 	inst.sim.step()
 	var warden_id := 0
 	for e in inst.sim.snapshot().enemies:
@@ -170,14 +188,39 @@ func test_warden_log_sample_line_has_no_player_identity() -> void:
 			warden_id = e.id
 			break
 	assert_gt(warden_id, 0)
+	inst.sim.set_test_warden_enrage_after(8)
 	inst.sim.hurt_enemy(warden_id, 200, dest_id)
+	for _i in range(40):
+		for pid in [dest_id, dest2]:
+			var body = inst.sim.get_player(pid)
+			if body != null:
+				body.hp = maxi(body.hp, 2000)
+		inst.sim.step()
+	var live = inst.sim.get_enemy(warden_id)
+	assert_not_null(live, "warden should still be up mid-fight")
+	inst.sim.hurt_enemy(warden_id, live.hp, dest2)
 	inst.sim.step()
-	assert_gt(lines.size(), 0, "expected a fight line to inspect")
+	var starts: int = 0
+	var ends: int = 0
+	var slot_lines: int = 0
+	for line in lines:
+		var rec: Dictionary = _parse(String(line))
+		if rec.get("_event", "") == "WARDEN_FIGHT_START":
+			starts += 1
+		elif rec.get("_event", "") == "WARDEN_FIGHT_END":
+			ends += 1
+		if rec.has("slot") or rec.has("slots"):
+			slot_lines += 1
+	assert_eq(starts, 1, "expected a fight start")
+	assert_eq(ends, 1, "expected a fight end")
+	assert_gt(slot_lines, 1, "expected slot fields across the fight, not only a start line")
 	var forbidden := PackedStringArray([
 		str(dest_id),
+		str(dest2),
 		str(warden_id),
 		_host.settings().join_code,
 		_host.bind_address,
 	])
+	assert_gt(lines.size(), 2, "expected a full fight log, not a single sample line")
 	for line in lines:
 		_assert_no_identity(String(line), forbidden)
