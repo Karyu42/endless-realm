@@ -38,6 +38,12 @@ var max_targets: int = 0
 var telegraph_ticks: int = 0
 var tick_interval_ticks: int = 0
 var slow_pct: float = 0.0
+var beam_count: int = 0
+var sweep_deg: float = 0.0
+var sweep_ticks: int = 0
+var length_tiles: float = 0.0
+var beam_width: float = 0.0
+var alternate_dir: bool = false
 var _present: Dictionary = {}
 
 
@@ -95,6 +101,12 @@ static func from_json(d: Dictionary) -> PatternDef:
 	p.telegraph_ticks = int(d.get("telegraph_ticks", 0))
 	p.tick_interval_ticks = int(d.get("tick_interval_ticks", 0))
 	p.slow_pct = float(d.get("slow_pct", 0.0))
+	p.beam_count = int(d.get("beams", 0))
+	p.sweep_deg = float(d.get("sweep_deg", 0.0))
+	p.sweep_ticks = int(d.get("sweep_ticks", 0))
+	p.length_tiles = float(d.get("length", 0.0))
+	p.beam_width = float(d.get("width", 0.0))
+	p.alternate_dir = bool(d.get("alternate_dir", false))
 	var child_raw: Variant = d.get("child", null)
 	if child_raw is Dictionary:
 		p.child = PatternDef.from_json(child_raw)
@@ -131,7 +143,7 @@ func ring_gap_start(seed: int) -> int:
 
 
 func emit(seed: int, origin_x: float, origin_y: float, aim_rad: float, volley_index: int) -> Array[PatternBullet]:
-	if type == "hazard":
+	if type == "hazard" or type == "beam":
 		return []
 	if type == "burst":
 		return _emit_burst(seed, origin_x, origin_y, aim_rad, volley_index)
