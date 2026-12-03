@@ -35,6 +35,7 @@ static func load_from(data_dir: String) -> DataCatalog:
 	cat.loot = LootTables.from_json(DataCatalog._read_json(data_dir.path_join("loot.json")))
 	cat.feel = FeelSettings.from_json(DataCatalog._read_json(data_dir.path_join("feel.json")))
 	cat.report_unknown_ids()
+	cat._warn_loop_interval_conflicts()
 	return cat
 
 
@@ -276,3 +277,30 @@ func report_unknown_ids() -> void:
 
 static func report_unknown_id(id: String) -> void:
 	push_error("DataCatalog: unknown id %s" % id)
+
+
+## A phase-loop pattern must not also set interval_ticks (the loop's
+## every_ticks is the cadence). Burst.interval_ticks is the gap between
+## repeats, not a loop period, and is allowed.
+func _warn_loop_interval_conflicts() -> void:
+	var logged: Dictionary = {}
+	for eid in enemies:
+		var e: EnemyDef = enemies[eid] as EnemyDef
+		if e == null:
+			continue
+		for phase in e.phases:
+			var loops: Variant = phase.get("loops", [])
+			if not (loops is Array):
+				continue
+			for loop in loops:
+				if not (loop is Dictionary) or not loop.has("every_ticks"):
+					continue
+				var pid: String = String(loop.get("pattern", ""))
+				if pid == "" or logged.has(pid):
+					continue
+				var def: PatternDef = pattern(pid)
+				if def == null or def.type == "burst":
+					continue
+				if def._present.has("interval_ticks") and def.interval_ticks > 0:
+					logged[pid] = true
+					push_error("DataCatalog: %s.interval_ticks conflicts with a phase loop every_ticks" % pid)
