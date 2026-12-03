@@ -135,6 +135,13 @@ func missing_pack_ids() -> PackedStringArray:
 	return out
 
 
+## Deterministic gap start for a ring with skip.start = rng. Matches emit().
+func ring_gap_start(seed: int) -> int:
+	if skip_start_rng and count > 0:
+		return int(PCG32.new(seed, 1).uint32() % (count as int))
+	return skip_start
+
+
 func emit(seed: int, origin_x: float, origin_y: float, aim_rad: float, volley_index: int) -> Array[PatternBullet]:
 	if type == "hazard" or type == "beam":
 		return []
