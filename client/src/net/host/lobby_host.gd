@@ -238,6 +238,8 @@ class HostPlayer:
 	var linger_identity: String = ""
 	## First tick the Hearth gate pair accepts this character again.
 	var gate_ready_tick: int = 0
+	## First tick this character may open another board portal (vision §6.1 rule 10).
+	var open_portal_ready_tick: int = 0
 	func is_lingering() -> bool:
 		return linger_until_tick >= 0
 	## Ability state to apply right after the step that adds this player:
@@ -316,6 +318,11 @@ var hearth_entries: int = 0
 var collapses: int = 0
 ## After any crossing, either gate refuses that character for this long.
 const GATE_COOLDOWN_TICKS: int = 5 * SimConstants.TICK_HZ
+## vision §6.1 rule 10: after a character opens a portal, they wait this
+## long before opening another, in any dungeon.
+const OPEN_PORTAL_COOLDOWN_TICKS: int = 60 * SimConstants.TICK_HZ
+## Hearth board entrances, clear of the gate at (8, 2) and the arrival at (8, 4).
+const HEARTH_BOARD := Vector2(12.0, 10.0)
 var _instance_by_portal: Dictionary = {}  # portal_key -> HostInstance
 var portal_rejections: int = 0
 var catalog: DataCatalog
@@ -463,6 +470,91 @@ static func _add_zone_gate(psim: LocalSim, at: Vector2, id: int) -> int:
 func place_in_hearth_for_test(player_id: int) -> bool:
 	var p := _find_player(player_id)
 	return p != null and not p.is_lingering() and _enter_hearth(p)
+
+
+## Opens a dungeon entrance from the Hearth board (vision §6.1 rule 10).
+## The reserved OpenPortal command stays refused. Sigil payment is a later claim.
+## Returns [ErrorCode or 0, reason, portal_id].
+func open_board_portal(player_id: int, dungeon_id: String, m100: int = 100) -> Array:
+	var p := _find_player(player_id)
+	if p == null or p.is_lingering() or p.instance != hearth:
+		var who: HostPlayer = p
+		if who != null:
+			_reject_portal(who, PB.ErrorCode.COMMAND_NOT_ALLOWED, "the portal board is only in the Hearth")
+		return [PB.ErrorCode.COMMAND_NOT_ALLOWED, "the portal board is only in the Hearth", 0]
+	var def: DungeonDef = catalog.dungeon(dungeon_id) if catalog != null else null
+	if def == null:
+		_reject_portal(p, PB.ErrorCode.INSTANCE_NOT_FOUND, "dungeon is not available")
+		return [PB.ErrorCode.INSTANCE_NOT_FOUND, "dungeon is not available", 0]
+	if not is_m100_allowed(m100) or not hearth.sim.m100_allowed(m100):
+		_reject_portal(p, PB.ErrorCode.MULTIPLIER_NOT_ALLOWED, "portal multiplier is not allowed in this lobby")
+		return [PB.ErrorCode.MULTIPLIER_NOT_ALLOWED, "portal multiplier is not allowed in this lobby", 0]
+	var limit := _open_portal_limit_refusal(p)
+	if int(limit[0]) != 0:
+		_reject_portal(p, int(limit[0]), String(limit[1]))
+		return [limit[0], limit[1], 0]
+	var sc := hearth.sim.scaling()
+	if sc == null:
+		_reject_portal(p, PB.ErrorCode.INSTANCE_NOT_FOUND, "portal entrance is unavailable")
+		return [PB.ErrorCode.INSTANCE_NOT_FOUND, "portal entrance is unavailable", 0]
+	var body := hearth.sim.get_player(p.sim_id)
+	var opener_lp: int = body.level if body != null else 1
+	var portal := PortalSnapshot.new()
+	portal.id = hearth.sim._alloc_id()
+	var n := _live_board_portal_count()
+	portal.x = HEARTH_BOARD.x + float(n % 3) * 1.5
+	portal.y = HEARTH_BOARD.y + float(int(n / 3)) * 1.5
+	portal.radius = 0.75
+	portal.kind = PortalSnapshot.KIND_ENTER
+	portal.dungeon_id = def.id
+	portal.dungeon_name = def.name
+	portal.m100 = m100
+	portal.base_level = sc.instance_base_level(def.base_level, opener_lp)
+	portal.content_level = sc.portal_content_level(portal.base_level, m100)
+	portal.persistent = false
+	portal.grants_persistent = def.grants_persistent
+	hearth.sim.add_portal(portal)
+	_sync_portal_records()
+	var record := _record_for(hearth, portal.id)
+	record.opener_source_id = p.sim_id
+	record.opener_lobby_id = p.id
+	p.open_portal_ready_tick = tick + OPEN_PORTAL_COOLDOWN_TICKS
+	return [0, "", portal.id]
+
+
+## vision §6.1 rule 10: one still-open board portal per player, plus the
+## shared cooldown. Found and practice entrances have no opener and do not count.
+func _open_portal_limit_refusal(p: HostPlayer) -> Array:
+	if _has_open_board_portal(p.id):
+		return [PB.ErrorCode.OPEN_PORTAL_LIMIT, "you already have a portal open"]
+	if tick < p.open_portal_ready_tick:
+		return [PB.ErrorCode.OPEN_PORTAL_LIMIT, "you cannot open another portal yet"]
+	return [0, ""]
+
+
+func _has_open_board_portal(player_id: int) -> bool:
+	for record in _portal_records.values():
+		var rec: PortalRecord = record
+		if rec.opener_lobby_id != player_id:
+			continue
+		if rec.persistent or rec.closed:
+			continue
+		if tick >= rec.created_tick + _entrance_lifetime_ticks(rec):
+			continue
+		return true
+	return false
+
+
+func _live_board_portal_count() -> int:
+	var n := 0
+	for record in _portal_records.values():
+		var rec: PortalRecord = record
+		if rec.source != hearth or rec.closed or rec.persistent:
+			continue
+		if tick >= rec.created_tick + _entrance_lifetime_ticks(rec):
+			continue
+		n += 1
+	return n
 
 
 ## Moves a body into the Hearth, carrying the character. `respawn` is the
@@ -1151,6 +1243,7 @@ func _add_player(character: Variant = null, identity: String = "", ready_if_new:
 		# The gate cooldown belongs to the character: an absolute deadline
 		# tick, so time offline counts toward it.
 		p.gate_ready_tick = int(saved.get("gate_ready_tick", 0))
+		p.open_portal_ready_tick = int(saved.get("open_portal_ready_tick", 0))
 	elif takes_builtin:
 		p.id = 1  # reuse LocalSim's built-in player 1 before the first step
 		_builtin_taken = true
@@ -1366,7 +1459,8 @@ func _leave(p: HostPlayer, identity: String = "") -> void:
 			_stash_ability(identity, {"id": p.id, "cooldown": saved["cooldown"], "focus": saved["focus"],
 					"left_tick": saved["left_tick"], "progression": {}, "class_id": p.class_id,
 					"hp": maxi(0, leaving.hp) if leaving != null else -1,
-					"gate_ready_tick": p.gate_ready_tick})
+					"gate_ready_tick": p.gate_ready_tick,
+					"open_portal_ready_tick": p.open_portal_ready_tick})
 	if lingers:
 		p.linger_until_tick = tick + LINGER_TICKS
 		p.linger_identity = identity
@@ -1817,7 +1911,7 @@ func _record_for(source: HostInstance, portal_id: int) -> PortalRecord:
 
 
 func _sync_portal_records() -> void:
-	for inst in instances:
+	for inst in _all_instances():
 		for portal in inst.sim.portals():
 			if portal.kind == PortalSnapshot.KIND_ENTER:
 				_record_for(inst, portal.id)
@@ -1871,8 +1965,8 @@ func _route_transfer(source: HostInstance, xfer: PortalTransfer) -> void:
 				and source.sim.scaling().in_accept_range(SimConstants.interact_distance(sp.x, sp.y, gate.x, gate.y)):
 			_cross_zone_gate(p)
 		return
-	if source == hearth:
-		return  # the Hearth has no dungeon entrances or other exits
+	if source == hearth and xfer.kind != PortalTransfer.KIND_ENTER:
+		return  # the Hearth has no exits other than its zone gate
 	if xfer.kind == PortalTransfer.KIND_EXIT:
 		# content §3: a dungeon exit portal leads to the Hearth (a living
 		# arrival: HP, Focus and cooldown as they are). Practice exits restore
