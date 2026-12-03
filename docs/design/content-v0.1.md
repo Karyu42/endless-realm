@@ -6,6 +6,8 @@ This spec turns `vision.md` into numbers the engineer can put straight into `dat
 
 All names and content are original. All numbers are starting values that Design can tune after playtests (vision §10, tuning ownership).
 
+Companion: [`dungeon-2.md`](dungeon-2.md) adds the second dungeon (the Sunken Orrery), its boss, its Wilds portal source and its Sigil.
+
 Companion: [`playtest-warden.md`](playtest-warden.md), the first-playtest tuning checklist for the Tallow Warden.
 
 ---
