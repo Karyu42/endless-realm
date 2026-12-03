@@ -12,11 +12,12 @@ const (
 )
 
 // MatchingE is max(1, 5 T) for the official §6.3 row.
+// The 5×T product saturates at Int64Max so a huge tier cannot wrap.
 func MatchingE(tier int64) int64 {
 	if tier < 0 {
 		tier = 0
 	}
-	e := 5 * tier
+	e := SatMul(5, tier)
 	if e < 1 {
 		return 1
 	}
