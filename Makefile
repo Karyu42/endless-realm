@@ -106,9 +106,11 @@ data-validate:
 	python3 .github/scripts/test_validate_data.py
 	@$(MAKE) check-client-data
 
-# Go and GDScript must agree on fixtures/pcg32 and fixtures/patterns.
-# Runs server/internal/sim tests (including the golden fixtures) and the
-# full GUT suite, which includes test_pcg32.gd, test_pattern.gd, and test_combat.gd.
+# Go and GDScript must agree on fixtures/pcg32, fixtures/patterns, and
+# fixtures/gear. Runs server/internal/sim tests (including the golden
+# fixtures) and the full GUT suite, which includes test_pcg32.gd,
+# test_pattern.gd, test_combat.gd, and test_gear_parity.gd.
+# fixtures/gear/ is not loaded by the pattern or PCG32 globbers.
 fixtures-parity:
 	cd server && $(GO) test -race -count=1 ./internal/sim
 	@$(MAKE) client-test

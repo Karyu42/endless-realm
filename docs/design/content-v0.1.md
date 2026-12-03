@@ -29,7 +29,7 @@ Companion: [`playtest-warden.md`](playtest-warden.md), the first-playtest tuning
 |---|---|
 | Content level E, M in whole hundredths (`M100`), off-step rejection, round-half-up | vision §6 |
 | Extra boss rolls `floor((M100 − 100) / 25)` and Riftstone `round(4 × M²)` per eligible player | vision §6 |
-| Opening a portal with a **Vault Sigil** (price, rules, refunds) | vision §5, §6 |
+| Opening a portal with that dungeon's **Sigil** (Vault Sigil 150, Orrery Sigil 175; price, rules, refunds) | vision §5, §6 |
 | Riftstone **deposit** `(5 × M100² + 9999) div 10000` for M > 1, refunded on a boss kill even if the opener is absent, refunded on a server fault, otherwise forfeited | vision §6, §7.3 |
 | Effective level `Le = min(Lp, E + 5)` in portals, and which formulas use `Le` and which use the real `Lp` | vision §3.2a |
 | `attackerLevel` in mitigation (`E` when an enemy hits; weapon gear level `W = max(1, 5 × T_eff)` when a player hits), rounding and min 1 | vision §3.2 |
@@ -539,7 +539,7 @@ data/
 | `line_drop` | While the source moves, emits bullets at angles relative to its heading | `emit_interval_ticks`, `emits`, `angles_rel_heading_deg[]` |
 | `hazard` | A ground area that hurts and/or slows players inside it. Each pool is **placed at the target's position on the spawn tick**, when the telegraph starts, and doesn't move. The telegraph runs `telegraph_ticks` with no effect, then the pool is active for `duration_ticks`. Damage applies on active ticks 0, t, 2t … < duration. `warden_pools`: 20-tick (1.0 s) telegraph, then 80 ticks (4.0 s) active, 5.0 s in total, so a player who stays in it takes at most 8 hits | `shape` (`circle` or `cell`), `radius`, `placement` (`under_targets`), `max_targets`, `telegraph_ticks`, `duration_ticks`, `tick_interval_ticks`, `damage_key`, `slow_pct` |
 | `beam` | A telegraphed sweeping line, not a bullet. See `dungeon-2.md` §3.1 | `beams`, `sweep_deg`, `sweep_ticks`, `alternate_dir`, `telegraph_ticks`, `length`, `width`, `tick_interval_ticks` |
-| `echo` | A delayed mirrored copy of a `child` pattern. See `dungeon-2.md` §3.2 | `delay_ticks`, `mode` (`mirror_point` or `points`), `child` |
+| `echo` | A delayed mirrored copy of a `child` pattern. See `dungeon-2.md` §3.2. The child's `trigger` is optional and defaults to `timer` | `delay_ticks`, `mode` (`mirror_point` or `points`), `child` |
 | `wall` | A straight row of bullets with a moving gap. See `dungeon-2.md` §3.3 | gap and shift fields in `dungeon-2.md` §3.3 |
 | `tether` | A link to a picked player that deals damage until it ends. See `dungeon-2.md` §3.5 | fields in `dungeon-2.md` §3.5 |
 

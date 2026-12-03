@@ -74,7 +74,7 @@ All normal enemies are inside the 1–5 s target and the Seer is inside the 20�
 
 **Spyglass Sentry** (a brass spyglass on a pedestal)
 - AI: never moves. It wakes when a player is within 10 tiles.
-- `sentry_beam`: a telegraphed beam (§3.1). A 1.0 s telegraph with a thin line on the floor, then a 0.5 s beam, 10 tiles long and 0.5 wide, aimed at the target's position when the telegraph starts, with no sweep. 22 damage per hit, and a player can be hit at most once per 0.5 s. Then a 3.0 s pause.
+- `sentry_beam`: a telegraphed beam (§3.1). A 1.0 s telegraph with a thin line on the floor, then a 0.5 s beam, 10 tiles long and 0.5 wide, aimed at the target's position when the telegraph starts, with no sweep. 22 damage per hit, and a player can be hit at most once per 0.5 s. Then a 1.5 s pause (60 ticks fire-to-fire, matching `fire_interval_ticks` 60 in §9).
 
 **Mirror Cantor** (a robed singer with a mirror for a face)
 - AI: hovers 7 tiles away and side-steps 2 tiles every 3 s. Aggro radius 8.
@@ -107,7 +107,7 @@ A beam is **not a bullet**. It is a line from the source that damages everything
 At 1.8° per tick (the Regent's P1 sweep), a beam moves at 6.3 tiles/s at 10 tiles from the source. That is faster than any class's Stride, so **the wedge, not outrunning it, is the answer**: the telegraph shows which part of the arena will be crossed, and a player outside the wedge is safe. It slows to 3.8 tiles/s at 6 tiles and to 1.9 tiles/s at 3 tiles, so players near the Regent can also walk with it.
 
 ### 3.2 `echo` (a delayed mirrored copy of a shot)
-`echo` wraps a `child` pattern (inline, as `burst` does). The child fires normally at its spawn tick. Then it fires again, **once**, at each echo origin, `delay_ticks` later.
+`echo` wraps a `child` pattern (inline, as `burst` does). The child fires normally at its spawn tick. Then it fires again, **once**, at each echo origin, `delay_ticks` later. The child's `trigger` is optional and defaults to `timer`.
 - **What is copied:** the angles, resolved at the original spawn tick. An aimed child is aimed once. Echoes never re-aim and never echo again. Speed, range, size and damage are those of the child.
 - **`mode: mirror_point`:** one echo, from the point reflection of the source's spawn position through the **center** (the center of the room's rectangle, the arena center in room 6, or the lair point for a Wilds enemy). Every angle is rotated by 180°. In short: the same shot, from the opposite side, flying the opposite way, so it crosses the middle of the room.
 - **`mode: points`:** one echo from each of `points` (offsets from the arena center), with the **same** absolute angles as the original. Four parallel copies of one fan.
@@ -232,7 +232,7 @@ Each hit uses the vision §3.2 formula with `attackerLevel = E`, so these base n
 ---
 
 ## 6. How you get in
-There are two ways in, as for the Warden (content §3.5). Vision §6 and §5 would need to name the Orrery explicitly, and the changes are listed in §10.
+There are two ways in, as for the Warden (content §3.5). Vision §5–§6 and content §3.5 name both dungeons and a Sigil per dungeon.
 
 ### 6.1 Found portal: the Glasswater Seer (Wilds, free, M = 1.00)
 A new elite lives in ring 4 (the Hollow Heart, E 16–20), next to the Mirebell Matron.
@@ -273,7 +273,7 @@ So the Orrery's free portal is about **1.6× rarer** than the Warden's (36.1 vs 
 **Sigil income check (L20 player, on-level).** A run pays `ceil(m(20)) = 2` Glint per kill, so `32 × 2 + 60 = 124` Glint in the Orrery against `29 × 2 + 60 = 118` in the Warden's vault. That is 11.8 Glint/min against 13.1 Glint/min. **Sigil price:** see §6.3. The two Sigils cost 341 against 293 Glint at level 20, which is about 29 min and 22 min of on-level runs.
 
 ### 6.3 Opened portal and its own Sigil
-- **Own Sigil.** Content §3.5 says a Sigil opens "a Hollowmere Vault portal". The Orrery needs a separate item, the **Orrery Sigil**, so one Sigil can't open a harder dungeon. It follows every Vault Sigil rule (vision §5, §6, content §0.3, §3.5): bought from the Hearth vendor, **bound to the buyer**, not tradeable, stacks to 10 per slot, consumed at the portal board, `CONSUMED` tombstone if the buyer is Fallen or deleted, and restored by a hardcore incident revert.
+- **Own Sigil.** Each dungeon has its own Sigil (content §3.5, vision §5–§6). The **Orrery Sigil** opens the Sunken Orrery; a Vault Sigil cannot. It follows every Sigil rule (vision §5, §6, content §0.3, §3.5): bought from the Hearth vendor, **bound to the buyer**, not tradeable, stacks to 10 per slot, consumed at the portal board, `CONSUMED` tombstone if the buyer is Fallen or deleted, and restored by a hardcore incident revert.
 - **Price:** `175 × m(Lp)` Glint, computed as `(175 × (100 + 5 × (Lp − 1)) + 50) div 100`, at the buyer's real level (L1 → 175, L20 → 341, L50 → 604, L100 → 1,041). The Vault Sigil is 150, so the Orrery Sigil is 17% dearer, in line with its 17% longer run and its higher tier row. Both prices are `price_coef × m(Lp)` in `scaling.json`.
 - **Opening:** at the Hearth portal board, the opener picks the dungeon (the board now lists two), consumes the matching Sigil, picks M and pays the Riftstone deposit if M > 1. Everything is taken in one transaction with the instance's creation (vision §6). The deposit, refund and forfeit rules are unchanged.
 - **Base level:** `B = max(20, opener's real Lp)`. A level-10 opener gets `E = 20` at M 1.00.

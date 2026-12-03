@@ -1150,6 +1150,21 @@ class Snapshot:
 		service.field = __admitted_portal_ids
 		data[__admitted_portal_ids.tag] = service
 		
+		__zone_id = PBField.new("zone_id", PB_DATA_TYPE.STRING, PB_RULE.OPTIONAL, 6, true, DEFAULT_VALUES_3[PB_DATA_TYPE.STRING])
+		service = PBServiceField.new()
+		service.field = __zone_id
+		data[__zone_id.tag] = service
+		
+		__is_town = PBField.new("is_town", PB_DATA_TYPE.BOOL, PB_RULE.OPTIONAL, 7, true, DEFAULT_VALUES_3[PB_DATA_TYPE.BOOL])
+		service = PBServiceField.new()
+		service.field = __is_town
+		data[__is_town.tag] = service
+		
+		__gate_ready_tick = PBField.new("gate_ready_tick", PB_DATA_TYPE.UINT32, PB_RULE.OPTIONAL, 8, true, DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32])
+		service = PBServiceField.new()
+		service.field = __gate_ready_tick
+		data[__gate_ready_tick.tag] = service
+		
 	var data = {}
 	
 	var __tick: PBField
@@ -1206,6 +1221,45 @@ class Snapshot:
 		__admitted_portal_ids.value.clear()
 	func add_admitted_portal_ids(value : int) -> void:
 		__admitted_portal_ids.value.append(value)
+	
+	var __zone_id: PBField
+	func has_zone_id() -> bool:
+		if __zone_id.value != null:
+			return true
+		return false
+	func get_zone_id() -> String:
+		return __zone_id.value
+	func clear_zone_id() -> void:
+		data[6].state = PB_SERVICE_STATE.UNFILLED
+		__zone_id.value = DEFAULT_VALUES_3[PB_DATA_TYPE.STRING]
+	func set_zone_id(value : String) -> void:
+		__zone_id.value = value
+	
+	var __is_town: PBField
+	func has_is_town() -> bool:
+		if __is_town.value != null:
+			return true
+		return false
+	func get_is_town() -> bool:
+		return __is_town.value
+	func clear_is_town() -> void:
+		data[7].state = PB_SERVICE_STATE.UNFILLED
+		__is_town.value = DEFAULT_VALUES_3[PB_DATA_TYPE.BOOL]
+	func set_is_town(value : bool) -> void:
+		__is_town.value = value
+	
+	var __gate_ready_tick: PBField
+	func has_gate_ready_tick() -> bool:
+		if __gate_ready_tick.value != null:
+			return true
+		return false
+	func get_gate_ready_tick() -> int:
+		return __gate_ready_tick.value
+	func clear_gate_ready_tick() -> void:
+		data[8].state = PB_SERVICE_STATE.UNFILLED
+		__gate_ready_tick.value = DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32]
+	func set_gate_ready_tick(value : int) -> void:
+		__gate_ready_tick.value = value
 	
 	func _to_string() -> String:
 		return PBPacker.message_to_string(data)
@@ -1865,6 +1919,51 @@ class LeaveInstance:
 			return PB_ERR.PARSE_INCOMPLETE
 		return result
 	
+class ChangeClass:
+	func _init():
+		var service
+		
+		__class_id = PBField.new("class_id", PB_DATA_TYPE.STRING, PB_RULE.OPTIONAL, 1, true, DEFAULT_VALUES_3[PB_DATA_TYPE.STRING])
+		service = PBServiceField.new()
+		service.field = __class_id
+		data[__class_id.tag] = service
+		
+	var data = {}
+	
+	var __class_id: PBField
+	func has_class_id() -> bool:
+		if __class_id.value != null:
+			return true
+		return false
+	func get_class_id() -> String:
+		return __class_id.value
+	func clear_class_id() -> void:
+		data[1].state = PB_SERVICE_STATE.UNFILLED
+		__class_id.value = DEFAULT_VALUES_3[PB_DATA_TYPE.STRING]
+	func set_class_id(value : String) -> void:
+		__class_id.value = value
+	
+	func _to_string() -> String:
+		return PBPacker.message_to_string(data)
+		
+	func to_bytes() -> PackedByteArray:
+		return PBPacker.pack_message(data)
+		
+	func from_bytes(bytes : PackedByteArray, offset : int = 0, limit : int = -1) -> int:
+		var cur_limit = bytes.size()
+		if limit != -1:
+			cur_limit = limit
+		var result = PBPacker.unpack_message(data, bytes, offset, cur_limit)
+		if result == cur_limit:
+			if PBPacker.check_required(data):
+				if limit == -1:
+					return PB_ERR.NO_ERRORS
+			else:
+				return PB_ERR.REQUIRED_FIELDS
+		elif limit == -1 && result > 0:
+			return PB_ERR.PARSE_INCOMPLETE
+		return result
+	
 class ListInstances:
 	func _init():
 		var service
@@ -1940,6 +2039,11 @@ class InstanceInfo:
 		service = PBServiceField.new()
 		service.field = __closed
 		data[__closed.tag] = service
+		
+		__display_name = PBField.new("display_name", PB_DATA_TYPE.STRING, PB_RULE.OPTIONAL, 10, true, DEFAULT_VALUES_3[PB_DATA_TYPE.STRING])
+		service = PBServiceField.new()
+		service.field = __display_name
+		data[__display_name.tag] = service
 		
 		__dungeon_id = PBField.new("dungeon_id", PB_DATA_TYPE.STRING, PB_RULE.OPTIONAL, 11, true, DEFAULT_VALUES_3[PB_DATA_TYPE.STRING])
 		service = PBServiceField.new()
@@ -2064,6 +2168,19 @@ class InstanceInfo:
 		__closed.value = DEFAULT_VALUES_3[PB_DATA_TYPE.BOOL]
 	func set_closed(value : bool) -> void:
 		__closed.value = value
+	
+	var __display_name: PBField
+	func has_display_name() -> bool:
+		if __display_name.value != null:
+			return true
+		return false
+	func get_display_name() -> String:
+		return __display_name.value
+	func clear_display_name() -> void:
+		data[10].state = PB_SERVICE_STATE.UNFILLED
+		__display_name.value = DEFAULT_VALUES_3[PB_DATA_TYPE.STRING]
+	func set_display_name(value : String) -> void:
+		__display_name.value = value
 	
 	var __dungeon_id: PBField
 	func has_dungeon_id() -> bool:
@@ -2421,6 +2538,12 @@ class ClientMessage:
 		service.func_ref = Callable(self, "new_leave_instance")
 		data[__leave_instance.tag] = service
 		
+		__change_class = PBField.new("change_class", PB_DATA_TYPE.MESSAGE, PB_RULE.OPTIONAL, 7, true, DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE])
+		service = PBServiceField.new()
+		service.field = __change_class
+		service.func_ref = Callable(self, "new_change_class")
+		data[__change_class.tag] = service
+		
 	var data = {}
 	
 	enum PayloadCase {
@@ -2431,6 +2554,7 @@ class ClientMessage:
 		JOIN_INSTANCE = 4,
 		LIST_INSTANCES = 5,
 		LEAVE_INSTANCE = 6,
+		CHANGE_CLASS = 7,
 	}
 	var _payload_case: int = 0
 
@@ -2455,6 +2579,8 @@ class ClientMessage:
 		data[5].state = PB_SERVICE_STATE.UNFILLED
 		__leave_instance.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
 		data[6].state = PB_SERVICE_STATE.UNFILLED
+		__change_class.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[7].state = PB_SERVICE_STATE.UNFILLED
 		__hello.value = Hello.new()
 		return __hello.value
 	
@@ -2479,6 +2605,8 @@ class ClientMessage:
 		data[5].state = PB_SERVICE_STATE.UNFILLED
 		__leave_instance.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
 		data[6].state = PB_SERVICE_STATE.UNFILLED
+		__change_class.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[7].state = PB_SERVICE_STATE.UNFILLED
 		__input.value = InputFrame.new()
 		return __input.value
 	
@@ -2503,6 +2631,8 @@ class ClientMessage:
 		data[5].state = PB_SERVICE_STATE.UNFILLED
 		__leave_instance.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
 		data[6].state = PB_SERVICE_STATE.UNFILLED
+		__change_class.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[7].state = PB_SERVICE_STATE.UNFILLED
 		__open_portal.value = OpenPortal.new()
 		return __open_portal.value
 	
@@ -2527,6 +2657,8 @@ class ClientMessage:
 		data[5].state = PB_SERVICE_STATE.UNFILLED
 		__leave_instance.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
 		data[6].state = PB_SERVICE_STATE.UNFILLED
+		__change_class.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[7].state = PB_SERVICE_STATE.UNFILLED
 		__join_instance.value = JoinInstance.new()
 		return __join_instance.value
 	
@@ -2551,6 +2683,8 @@ class ClientMessage:
 		_payload_case = 5
 		__leave_instance.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
 		data[6].state = PB_SERVICE_STATE.UNFILLED
+		__change_class.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[7].state = PB_SERVICE_STATE.UNFILLED
 		__list_instances.value = ListInstances.new()
 		return __list_instances.value
 	
@@ -2575,8 +2709,36 @@ class ClientMessage:
 		data[5].state = PB_SERVICE_STATE.UNFILLED
 		data[6].state = PB_SERVICE_STATE.FILLED
 		_payload_case = 6
+		__change_class.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[7].state = PB_SERVICE_STATE.UNFILLED
 		__leave_instance.value = LeaveInstance.new()
 		return __leave_instance.value
+	
+	var __change_class: PBField
+	func has_change_class() -> bool:
+		return data[7].state == PB_SERVICE_STATE.FILLED
+	func get_change_class() -> ChangeClass:
+		return __change_class.value
+	func clear_change_class() -> void:
+		data[7].state = PB_SERVICE_STATE.UNFILLED
+		__change_class.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+	func new_change_class() -> ChangeClass:
+		__hello.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[1].state = PB_SERVICE_STATE.UNFILLED
+		__input.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[2].state = PB_SERVICE_STATE.UNFILLED
+		__open_portal.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[3].state = PB_SERVICE_STATE.UNFILLED
+		__join_instance.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[4].state = PB_SERVICE_STATE.UNFILLED
+		__list_instances.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[5].state = PB_SERVICE_STATE.UNFILLED
+		__leave_instance.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[6].state = PB_SERVICE_STATE.UNFILLED
+		data[7].state = PB_SERVICE_STATE.FILLED
+		_payload_case = 7
+		__change_class.value = ChangeClass.new()
+		return __change_class.value
 	
 	func get_payload_case() -> int:
 		return _payload_case
