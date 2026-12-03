@@ -68,6 +68,7 @@
     "INSTANCE_FULL": "That area is full right now. You can try again when someone leaves.",
     "INSTANCE_NOT_FOUND": "That portal is no longer open.",
     "JOIN_REFUSED": "You don't meet the requirements to join this area.",
-    "COMMAND_NOT_ALLOWED": "You can only enter or leave an area through its portal."
+    "COMMAND_NOT_ALLOWED": "You can only enter or leave an area through its portal.",
+    "OPEN_PORTAL_LIMIT": "You can't open another portal right now."
   }
 }
