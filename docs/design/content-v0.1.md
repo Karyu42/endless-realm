@@ -457,6 +457,7 @@ Each item has one base type, a tier T, and a server-minted `item_uid` (vision §
 | Tallow Warden (boss) | 100% | 2 + extra rolls (vision §6) | Boss | Riftstone (§4.4) |
 | Boss phase adds / Matron summons | 0% | — | — | — |
 
+- **`found_portal_dungeon`:** required on every loot table row that drops a portal (`found_portal_chance` > 0), with no default. The Matron row is `"hollowmere_vault"`. `validate-data` rejects a portal-dropping row that leaves the field out, or that names a dungeon file that does not exist.
 - **Slot weights** for every item roll: weapon 40, armor 35, charm 25.
 - **Weapon class:** 70% the looter's class, and 15% for each of the other two (that 30% feeds trading).
 
@@ -669,7 +670,7 @@ The charges, dives, pounces and the Matron's summon are AI actions with contact 
   "weapon_class_weights": { "own": 70, "other_each": 15 },
   "tables": {
     "wilds_normal":   { "item_chance": 0.04, "rolls": 1, "row": "normal" },
-    "matron":         { "item_chance": 0.04, "rolls": 1, "row": "normal", "found_portal_chance": 0.10 },
+    "matron":         { "item_chance": 0.04, "rolls": 1, "row": "normal", "found_portal_chance": 0.10, "found_portal_dungeon": "hollowmere_vault" },
     "tallow_warden":  { "item_chance": 1.0,  "rolls": 2, "row": "boss", "m_extra_step": 25,
                         "riftstone": { "yield_coef": 4, "deposit_coef": 5 } }
   }
@@ -686,6 +687,7 @@ The charges, dives, pounces and the Matron's summon are AI actions with contact 
 | Every `pattern` reference (in AI steps, phase loops and `child`) resolves to an id in `patterns.json` | `make data-validate` script |
 | Every pattern's `damage_key` resolves to a key in the `base.damage` map of **every** enemy that uses that pattern (hazards included). An unused `damage_key` on an enemy is a warning | `make data-validate` script |
 | Each tier row's weights, `slot_weights` and `weapon_class_weights` (own + 2 × other_each) sum to 100 | `make data-validate` script |
+| Every loot table row with `found_portal_chance` > 0 has `found_portal_dungeon` set to an existing dungeon id. There is no default. A missing, empty or unknown value is rejected | `make data-validate` script |
 | A golden fixture for each pattern (seed plus tick to positions) passes on both Go and GDScript | CI `fixtures-parity` job |
 
 The `make data-validate` target is added by the data PR. Until then, CI skips it with a notice (`ci.yml`).

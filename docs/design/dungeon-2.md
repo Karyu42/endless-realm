@@ -413,7 +413,8 @@ These blocks follow the schema in content §5 and use the same field names as th
 ] }
 ```
 
-`loot.json` (new `tables`)
+`loot.json` (new `tables`). `found_portal_dungeon` is required on every loot table row that drops a portal (`found_portal_chance` > 0), with no default. The Seer row is `"sunken_orrery"`; the existing Matron row is `"hollowmere_vault"` (content §4.2, §5). `validate-data` rejects a portal-dropping row that leaves the field out, or that names a dungeon file that does not exist.
+
 ```json
 {
   "tables": {
@@ -509,6 +510,6 @@ Small, independently mergeable issues. Each lists its own acceptance tests from 
 - **SE-3 · Portal board and rate limits.** One open portal per player and one 60 s cooldown across both dungeons.
 - **SE-4 · Seer in the Wilds.** Lairs, one alive at a time, the 5 min respawn, the Hearth announcement and the 15% found-portal roll, with `dungeon_id` on the portal record. Test 11.
 - **SE-5 · Loot tables.** `orrery_normal`, `glasswater_seer` and `orrery_regent` in `loot.json`, the extra-boss-roll rule, Riftstone yield and deposit, and the refund. Test 8.
-- **SE-6 · Data validation.** Extend `validate-data.py` so a pattern's `type` must be one of the table, `found_portal_dungeon` must name a dungeon file, and each dungeon's enemy ids resolve.
+- **SE-6 · Data validation.** Extend `validate-data.py` so a pattern's `type` must be one of the table, `found_portal_dungeon` is required on every portal-dropping row with no default and must name a dungeon file, and each dungeon's enemy ids resolve.
 
 **Design (this PR's follow-ups).** The integration edits in §10 in a later docs PR, and the tuning checklist for the first playtest of both bosses.
