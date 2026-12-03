@@ -174,7 +174,7 @@ static func _marker_name(def: DungeonDef, marker_id: String) -> String:
 static func instance_from_info(info) -> Dictionary:
 	if info == null:
 		return {}
-	return {
+	var row := {
 		"instance": int(info.get_instance()),
 		"m100": int(info.get_m100()),
 		"seed": int(info.get_seed()),
@@ -184,7 +184,11 @@ static func instance_from_info(info) -> Dictionary:
 		"capacity": int(info.get_capacity()),
 		"admitted_count": int(info.get_admitted_count()),
 		"closed": bool(info.get_closed()),
+		"display_name": "",
 	}
+	if info.has_method("get_display_name"):
+		row["display_name"] = String(info.get_display_name())
+	return row
 
 
 static func instances_from_list(listing) -> Array:

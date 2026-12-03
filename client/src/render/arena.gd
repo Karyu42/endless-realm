@@ -45,6 +45,8 @@ var _seal_cue_left: float = 0.0
 var _saw_sealed: bool = false
 var _zone: Label
 var _class_hint: Label
+var _class_picker: ItemList
+var _class_picker_ready: bool = false
 var _hp: Label
 var _level: Label
 var _xp: Label
@@ -142,6 +144,11 @@ func _ready() -> void:
 	_class_hint.add_theme_font_size_override("font_size", 14)
 	_class_hint.add_theme_color_override("font_color", Color(0.82, 0.9, 0.88))
 	_class_hint.visible = false
+	_class_picker = ItemList.new()
+	_class_picker.name = "ClassPicker"
+	_class_picker.visible = false
+	_class_picker.custom_minimum_size = Vector2(0, 72)
+	_class_picker.item_selected.connect(_on_class_picked)
 	_hp = Label.new()
 	_hp.name = "HP"
 	_hp.add_theme_font_size_override("font_size", 16)
@@ -214,6 +221,7 @@ func _ready() -> void:
 	vbox.add_child(_hint)
 	vbox.add_child(_zone)
 	vbox.add_child(_class_hint)
+	vbox.add_child(_class_picker)
 	vbox.add_child(_hp)
 	vbox.add_child(_level)
 	vbox.add_child(_xp)
@@ -684,6 +692,7 @@ func _update_hud() -> void:
 	var class_text: String = ZoneHudFormat.class_change_hint(snap, _lobby_ui)
 	_class_hint.text = class_text
 	_class_hint.visible = class_text != ""
+	_refresh_class_picker(snap)
 	_hp.text = "HP %d / %d" % [snap.player_hp, snap.player_max_hp]
 	_level.text = "Lv %d" % snap.player_level
 	var need: int = snap.xp_to_next_tenths
@@ -756,6 +765,58 @@ func _update_hud() -> void:
 	_loot_btn.visible = false
 	_sticks.interact_available = _sticks.using_touch and _bag_in_range()
 	_refresh_instance_list()
+
+
+func _refresh_class_picker(snap: WorldSnapshot) -> void:
+	if _class_picker == null:
+		return
+	var enabled: bool = ClassChangeClient.picker_enabled(snap)
+	_class_picker.visible = enabled
+	if not enabled:
+		return
+	if not _class_picker_ready:
+		_fill_class_picker()
+	# Keep the current class highlighted without sending.
+	var current: String = GameSession.class_change.current_class(
+		snap.player_class_id if snap != null else ""
+	)
+	if current != "":
+		for i in range(_class_picker.item_count):
+			if String(_class_picker.get_item_metadata(i)) == current:
+				_class_picker.set_block_signals(true)
+				_class_picker.select(i)
+				_class_picker.set_block_signals(false)
+				break
+
+
+func _fill_class_picker() -> void:
+	_class_picker.clear()
+	if GameSession.catalog == null:
+		return
+	var ids: Array = GameSession.catalog.classes.keys()
+	ids.sort()
+	for id in ids:
+		var def: ClassDef = GameSession.catalog.class_def(String(id))
+		if def == null:
+			continue
+		var label: String = def.display_name if def.display_name != "" else def.id
+		var idx: int = _class_picker.add_item(label)
+		_class_picker.set_item_metadata(idx, def.id)
+	_class_picker_ready = _class_picker.item_count > 0
+
+
+func _on_class_picked(index: int) -> void:
+	if _class_picker == null or index < 0 or index >= _class_picker.item_count:
+		return
+	var class_id: String = String(_class_picker.get_item_metadata(index))
+	var snap := GameSession.curr_snapshot
+	if not ClassChangeClient.picker_enabled(snap):
+		return
+	var now_sec: float = Time.get_ticks_msec() / 1000.0
+	var snap_class: String = snap.player_class_id if snap != null else ""
+	if not GameSession.class_change.should_send(class_id, snap_class, now_sec, GameSession._now_tick()):
+		return
+	GameSession.request_change_class(class_id)
 
 
 func _refresh_instance_list() -> void:

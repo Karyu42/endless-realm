@@ -16,6 +16,8 @@ var status_font_size: int = 0
 var stack_narrow_px: int = 0
 var assume_dpi: int = 0
 var message_max_width_mm: float = 0.0
+## Ticks a ChangeClass send stays pending. 0 when the pack has no usable value.
+var class_change_pending_ticks: int = 0
 var strings: Dictionary = {}
 var import_messages: Dictionary = {}
 var error_messages: Dictionary = {}
@@ -89,6 +91,16 @@ static func from_json(d: Dictionary, feel_touch: Dictionary = {}) -> LobbyUiSett
 		var feel_margin: float = float(feel_touch["margin_mm"])
 		if feel_margin > 0.0:
 			u.margin_mm = feel_margin
+	if d.has("class_change_pending_ticks"):
+		var raw: Variant = d["class_change_pending_ticks"]
+		if typeof(raw) != TYPE_INT and typeof(raw) != TYPE_FLOAT:
+			push_error("LobbyUiSettings: invalid class_change_pending_ticks")
+			return u
+		var ticks: int = int(raw)
+		if ticks < 1 or float(raw) != float(ticks):
+			push_error("LobbyUiSettings: invalid class_change_pending_ticks")
+			return u
+		u.class_change_pending_ticks = ticks
 	u._valid = true
 	return u
 
