@@ -2681,8 +2681,8 @@ func test_collapse_moves_everyone_inside_to_the_hearth() -> void:
 	assert_eq(_host.collapses, 1)
 	assert_true(_instance_of(a).is_hearth(), "living: moved to the Hearth")
 	assert_eq(_sp(a).hp, 41, "a living arrival keeps its HP")
-	assert_true(_instance_of(b).is_hearth(), "dead: moved to the Hearth still in the wait")
-	assert_eq(_sp(b).hp, 0, "collapse does not skip the death wait")
+	_assert_unplaced_dead(b, "dead: no position until the original deadline")
+	assert_false(_visible_to(a, b), "the waiting body is in no one's world_view")
 	assert_eq(_host.hearth_entries, entries + 1, "only the living arrival banks now")
 	assert_null(_host._find_player(c), "collapse ends the linger at once")
 	assert_false(_host.instances.has(inst), "the instance is retired at once")
@@ -2738,6 +2738,35 @@ func _assert_full_ready(id: int) -> void:
 	assert_almost_eq(p.instance.sim.focus(p.sim_id), float(p.instance.sim.focus_max(p.sim_id)), 1e-6,
 			"full Focus")
 	assert_eq(p.instance.sim.ability_cooldown_ticks(p.sim_id), 0, "ability ready")
+
+
+func _assert_unplaced_dead(id: int, context: String = "") -> void:
+	var p := _host._find_player(id)
+	assert_not_null(p, context)
+	assert_true(p.is_unplaced(), context)
+	assert_null(p.instance, context)
+	for inst in _host._all_instances():
+		if inst.sim_ids.has(id):
+			assert_null(inst.sim.get_player(int(inst.sim_ids[id])), context)
+	var view := _host.world_view(id)
+	assert_not_null(view, context)
+	assert_eq(view.player_hp, 0, context)
+	assert_false(view.player_alive(), context)
+	assert_gt(p.respawn_tick, _host.tick, context)
+
+
+func _visible_to(viewer: int, target: int) -> bool:
+	var v := _host._find_player(viewer)
+	var t := _host._find_player(target)
+	if v == null or t == null or v.instance == null or t.instance == null:
+		return false
+	if v.instance != t.instance:
+		return false
+	var snap := v.instance.sim.world_view(v.sim_id)
+	for ps in snap.players:
+		if ps.id == t.sim_id:
+			return true
+	return false
 
 
 func test_offline_dead_is_ready_in_the_hearth_after_the_deadline() -> void:
@@ -2806,18 +2835,63 @@ func test_collapse_during_the_wait_keeps_the_standard_respawn() -> void:
 	_host = _new_host()
 	var portal := _open_portal()
 	var a := _join_near_portal(portal)
+	var b := _join_near_portal(portal)
 	_enter(a, portal)
+	_enter(b, portal)
 	_ticks(2)
 	var inst := _instance_of(a)
 	_sp(a).hp = 0
 	_host.run_tick()
 	assert_eq(_host.death_events, 1)
+	var deadline := _host._find_player(a).death_event_tick + LobbyHost.RESPAWN_DELAY_TICKS
 	assert_true(_host.expire_instance_for_test(inst.index))
 	_host.run_tick()
-	assert_true(_instance_of(a).is_hearth())
-	assert_eq(_sp(a).hp, 0, "still in the original wait")
-	_ticks(LobbyHost.RESPAWN_DELAY_TICKS - 1)
+	_assert_unplaced_dead(a, "collapse drops the body from every sim")
+	assert_true(_instance_of(b).is_hearth(), "a living body arrives at once")
+	assert_gt(_sp(b).hp, 0)
+	assert_false(_visible_to(b, a), "absent from every world_view")
+	var view := _host.world_view(a)
+	assert_not_null(view, "the client still has a death-screen view")
+	assert_eq(view.player_hp, 0, "death screen: hp 0")
+	assert_eq(_host._find_player(a).respawn_tick, deadline, "original deadline kept")
+	assert_eq(_host._find_player(a).death_event_tick, deadline - LobbyHost.RESPAWN_DELAY_TICKS)
+	var pa := _host._find_player(a)
+	var seq0: int = pa.seq
+	_host.submit_local_input(a, InputIntent.from_raw(seq0 + 1, 1.0, 0.0, 0.0, true, false, 0, 0, true))
+	_host.run_tick()
+	_assert_unplaced_dead(a, "inputs are ignored while unplaced")
+	assert_eq(_host.hearth.sim.projectiles().size(), 0)
+	_ticks(deadline - _host.tick)
 	_assert_full_ready(a)
+	assert_eq(_host.death_events, 1)
+	assert_true(_visible_to(b, a), "visible in the Hearth after the Standard respawn")
+
+
+func test_pending_respawn_survives_rejoin_store_eviction() -> void:
+	_host = _new_host()
+	var portal := _open_portal()
+	var a := _join_near_portal(portal)
+	_enter(a, portal)
+	_ticks(2)
+	_sp(a).hp = 0
+	_host.run_tick()
+	assert_eq(_host.death_events, 1)
+	var deadline := _host._find_player(a).death_event_tick + LobbyHost.RESPAWN_DELAY_TICKS
+	var token := _host.remove_local_player(a)
+	_host.run_tick()
+	for i in range(LobbyHost.MAX_ABILITY_STASH + 4):
+		_host._stash_ability("flood-%d" % i, {"id": 100000 + i, "cooldown": 0, "focus": 0.0,
+				"left_tick": 0, "progression": {}, "class_id": "", "hp": -1})
+	assert_eq(_host.ability_stash_size(), LobbyHost.MAX_ABILITY_STASH)
+	assert_lt(_host.tick, deadline, "still inside the wait")
+	var back := _host.add_local_player(null, token)
+	_host.run_tick()
+	assert_gt(back, 0, "the token still rejoins")
+	assert_true(_instance_of(back).is_hearth())
+	assert_eq(_sp(back).hp, 0, "the original wait is not skipped")
+	assert_eq(_host._find_player(back).respawn_tick, deadline)
+	_ticks(deadline - _host.tick)
+	_assert_full_ready(back)
 	assert_eq(_host.death_events, 1)
 
 
