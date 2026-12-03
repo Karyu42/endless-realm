@@ -34,10 +34,14 @@ func test_packed_data_loads_loot_and_scaling() -> void:
 	assert_true(FileAccess.file_exists("res://data/scaling.json"))
 	assert_true(FileAccess.file_exists("res://data/classes.json"))
 	assert_true(FileAccess.file_exists("res://data/feel.json"))
+	assert_true(FileAccess.file_exists("res://data/gear_tiers.json"))
 	var catalog := DataCatalog.load_default()
 	assert_not_null(catalog.loot)
 	assert_true(catalog.feel.is_valid())
 	assert_eq(catalog.loot.item_chance_pct("normal"), 4)
+	assert_not_null(catalog.gear_tiers)
+	assert_eq(catalog.gear_tiers.t_max, 250000)
+	assert_eq(catalog.gear_tiers.boss_deep_row().size(), 4)
 	assert_eq(catalog.scaling.xp_to_next(10), 308)
 	assert_not_null(catalog.class_def("thornguard"))
 	assert_eq(catalog.class_def("thornguard").base_hp, 200)
@@ -110,4 +114,17 @@ func test_packed_data_loads_hollowmere_vault() -> void:
 	assert_eq(catalog.scaling.portal_m100_max, 150)
 	assert_eq(catalog.scaling.portal_m100_step, 5)
 	assert_eq(catalog.unknown_reference_ids().size(), 0)
+
+
+func test_phase_loop_pattern_interval_ticks_is_logged() -> void:
+	# A phase loop's every_ticks is the cadence; a pattern that also sets
+	# interval_ticks must be logged (burst.interval_ticks is allowed).
+	var catalog := DataCatalog.load_default()
+	var def := catalog.pattern("warden_gapring")
+	assert_not_null(def)
+	assert_false(def._present.has("interval_ticks"), "the packed pattern has no second knob")
+	def._present["interval_ticks"] = true
+	def.interval_ticks = 60
+	catalog._warn_loop_interval_conflicts()
+	assert_push_error("DataCatalog: warden_gapring.interval_ticks conflicts with a phase loop every_ticks")
 
