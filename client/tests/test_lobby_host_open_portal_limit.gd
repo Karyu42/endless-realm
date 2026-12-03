@@ -34,7 +34,13 @@ func _join_hearth(level: int = 25) -> int:
 	var p := _host._find_player(id)
 	assert_true(p.instance.is_hearth(), "fresh joins land in the Hearth")
 	_host.hearth.sim.get_player(p.sim_id).level = level
+	_stand_at_board(id)
 	return id
+
+
+func _stand_at_board(id: int) -> void:
+	var p := _host._find_player(id)
+	_host.hearth.sim.place_player(p.sim_id, LobbyHost.HEARTH_BOARD.x - 1.0, LobbyHost.HEARTH_BOARD.y)
 
 
 func _inject_other_dungeon() -> void:
@@ -186,3 +192,15 @@ func test_a_hearth_entrance_can_be_entered() -> void:
 	assert_true(inst.is_dungeon())
 	assert_eq(inst.dungeon_id, VAULT)
 	assert_eq(inst.created_from.base_level, 25)
+
+
+
+func test_open_is_refused_out_of_range_of_the_board() -> void:
+	_host = _new_host()
+	var a := _join_hearth()
+	var p := _host._find_player(a)
+	# Arrival is in the Hearth but farther than accept range from the board.
+	_host.hearth.sim.place_player(p.sim_id, LobbyHost.HEARTH_ARRIVAL.x, LobbyHost.HEARTH_ARRIVAL.y)
+	var result: Array = _host.open_board_portal(a, VAULT, 100)
+	assert_eq(int(result[0]), PB.ErrorCode.COMMAND_NOT_ALLOWED)
+	assert_eq(_host._live_board_portal_count(), 0)
