@@ -426,5 +426,75 @@ def _dungeon_schema_rejects_missing():
 
 _dungeon_schema_rejects_missing()
 
+# --- gear-tiers.md §8: g100 parity, band order, boss_deep weights ---
+gear_tiers_path = root / "gear_tiers.json"
+scaling_path = root / "scaling.json"
+if gear_tiers_path.exists() and scaling_path.exists():
+    gear = json.loads(gear_tiers_path.read_text(encoding="utf-8"))
+    scaling = json.loads(scaling_path.read_text(encoding="utf-8"))
+
+    def hundredths(x):
+        # Positive-side half-up of x * 100, matching SimScaling.round_half_up.
+        v = float(x) * 100.0
+        if v >= 0.0:
+            return int(v + 0.5)
+        return int(v - 0.5) if v % 1 == 0.5 else int(round(v))
+
+    g100 = gear.get("g100") or {}
+    got_i = int(g100.get("intercept", 0))
+    got_p = int(g100.get("per_tier", 0))
+    want_i = hundredths(scaling.get("g_intercept", 0))
+    want_p = hundredths(scaling.get("g_per_tier", 0))
+    if got_i != want_i:
+        err(
+            f"gear_tiers.json g100.intercept {got_i} != 100 × scaling.json "
+            f"g_intercept ({want_i})"
+        )
+    if got_p != want_p:
+        err(
+            f"gear_tiers.json g100.per_tier {got_p} != 100 × scaling.json "
+            f"g_per_tier ({want_p})"
+        )
+    bands = ((gear.get("tier_up") or {}).get("bands")) or []
+    prev = None
+    for i, b in enumerate(bands):
+        if not isinstance(b, dict):
+            err(f"gear_tiers.json tier_up.bands[{i}] is not an object")
+            continue
+        ft = int(b.get("from_tier", -1))
+        if i == 0 and ft != 0:
+            err("gear_tiers.json tier_up.bands[0].from_tier must be 0")
+        if prev is not None and ft <= prev:
+            err(
+                f"gear_tiers.json tier_up.bands[{i}].from_tier {ft} must be "
+                f"strictly greater than {prev}"
+            )
+        prev = ft
+        for pct_key in ("dust_pct", "glint_pct"):
+            pct = int(b.get(pct_key, 0))
+            if pct < 1:
+                err(f"gear_tiers.json tier_up.bands[{i}].{pct_key} is {pct}, expected ≥ 1")
+    rows = gear.get("tier_rows") or {}
+    # T_eff = min(T, T*(E) + 3); a drop row offset above that is not reachable.
+    t_eff_above_star = 3
+    for row_name, row in rows.items():
+        if not isinstance(row, list):
+            continue
+        total = 0
+        for i, entry in enumerate(row):
+            if not isinstance(entry, dict):
+                continue
+            total += int(entry.get("w", 0))
+            off = int(entry.get("offset", 0))
+            if off > t_eff_above_star:
+                err(
+                    f"gear_tiers.json tier_rows.{row_name}[{i}].offset {off} "
+                    f"is above {t_eff_above_star}"
+                )
+        if total != 100:
+            err(f"gear_tiers.json tier_rows.{row_name} weights sum to {total}, expected 100")
+    if "boss_deep" not in rows:
+        err("gear_tiers.json tier_rows.boss_deep is missing")
+
 print(f"data-validate: {len(data_files)} data files, {len(schemas)} schemas, {errors} errors")
 sys.exit(1 if errors else 0)
