@@ -46,7 +46,6 @@ var _saw_sealed: bool = false
 var _zone: Label
 var _class_hint: Label
 var _class_picker: ItemList
-var _class_change := ClassChangeClient.new()
 var _class_picker_ready: bool = false
 var _hp: Label
 var _level: Label
@@ -778,9 +777,12 @@ func _refresh_class_picker(snap: WorldSnapshot) -> void:
 	if not _class_picker_ready:
 		_fill_class_picker()
 	# Keep the current class highlighted without sending.
-	if snap != null and snap.player_class_id != "":
+	var current: String = GameSession.class_change.current_class(
+		snap.player_class_id if snap != null else ""
+	)
+	if current != "":
 		for i in range(_class_picker.item_count):
-			if String(_class_picker.get_item_metadata(i)) == snap.player_class_id:
+			if String(_class_picker.get_item_metadata(i)) == current:
 				_class_picker.set_block_signals(true)
 				_class_picker.select(i)
 				_class_picker.set_block_signals(false)
@@ -811,11 +813,10 @@ func _on_class_picked(index: int) -> void:
 	if not ClassChangeClient.picker_enabled(snap):
 		return
 	var now_sec: float = Time.get_ticks_msec() / 1000.0
-	var current: String = snap.player_class_id if snap != null else ""
-	if not _class_change.should_send(class_id, current, now_sec):
+	var snap_class: String = snap.player_class_id if snap != null else ""
+	if not GameSession.class_change.should_send(class_id, snap_class, now_sec, GameSession._now_tick()):
 		return
 	GameSession.request_change_class(class_id)
-	_class_change.mark_sent(class_id, now_sec)
 
 
 func _refresh_instance_list() -> void:

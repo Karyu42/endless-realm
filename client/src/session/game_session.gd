@@ -43,8 +43,8 @@ var last_hit_tick: int = -1
 ## Packed portal / ErrorReply copy for the local player; empty when none.
 var portal_error_text: String = ""
 var portal_error_code: int = 0
-## True after a ChangeClass send until its COMMAND_NOT_ALLOWED is applied.
-var _class_change_pending: bool = false
+## Shared class-picker state: pending window, last requested/accepted class.
+var class_change := ClassChangeClient.new()
 ## Packed Hello-time join refusal copy; empty when none. Not portal copy.
 var join_error_text: String = ""
 var join_error_code: int = 0
@@ -230,7 +230,7 @@ func _on_host_portal_rejected(player_id: int, code: int, _reason: String) -> voi
 
 
 func _on_client_portal_error(code: int, _reason: String) -> void:
-	if _take_class_change_refusal(code):
+	if class_change.take_refusal(code, _now_tick()):
 		apply_class_change_error()
 		return
 	apply_portal_error(code)
@@ -295,7 +295,7 @@ func request_change_class(class_id: String) -> void:
 		return
 	if lobby_client != null:
 		if lobby_client.send_change_class(class_id):
-			_class_change_pending = true
+			_arm_class_change(class_id)
 		return
 	if lobby_host != null:
 		_host_local_change_class(class_id)
@@ -304,30 +304,54 @@ func request_change_class(class_id: String) -> void:
 		_sim_change_class(source as LocalSim, local_player_id, class_id)
 
 
+func _arm_class_change(class_id: String) -> void:
+	var ui := LobbyUiSettings.load_default()
+	var window: int = ClassChangeClient.pending_window_ticks(ui)
+	class_change.arm(class_id, _now_tick(), window, Time.get_ticks_msec() / 1000.0)
+
+
+func _now_tick() -> int:
+	if source != null:
+		return source.tick()
+	if curr_snapshot != null:
+		return curr_snapshot.tick
+	return 0
+
+
+func _observe_class_change() -> void:
+	class_change.observe_tick(_now_tick())
+	if curr_snapshot != null:
+		class_change.note_snapshot_class(curr_snapshot.player_class_id)
+
+
 func _host_local_change_class(class_id: String) -> void:
 	for p in lobby_host.players:
 		if p == null or p.id != local_player_id:
 			continue
 		if p.instance == null or p.instance.sim == null:
 			return
-		_sim_change_class(p.instance.sim, p.sim_id, class_id)
+		var sim: LocalSim = p.instance.sim
+		if not sim.class_change_allowed(p.sim_id, class_id):
+			apply_class_change_error()
+			return
+		sim.set_player_class_for(p.sim_id, class_id)
+		# Mirror LobbyHost._on_change_class: the host class record follows the sim.
+		var body: SimPlayerState = sim.get_player(p.sim_id)
+		if body != null:
+			p.class_id = body.class_id
+			class_change.accept(body.class_id)
+		else:
+			class_change.accept(class_id)
 		return
 
 
 func _sim_change_class(sim: LocalSim, player_id: int, class_id: String) -> void:
 	if sim.class_change_allowed(player_id, class_id):
 		sim.set_player_class_for(player_id, class_id)
+		var body: SimPlayerState = sim.get_player(player_id)
+		class_change.accept(body.class_id if body != null else class_id)
 	else:
 		apply_class_change_error()
-
-
-func _take_class_change_refusal(code: int) -> bool:
-	if not _class_change_pending:
-		return false
-	if code != PB.ErrorCode.COMMAND_NOT_ALLOWED:
-		return false
-	_class_change_pending = false
-	return true
 
 
 ## Packed class-change refusal. Empty when the pack has no line (no fallback).
@@ -388,9 +412,11 @@ func _reset_snapshots() -> void:
 	_seq = 0
 	curr_snapshot = source.snapshot() if source != null else WorldSnapshot.new()
 	prev_snapshot = curr_snapshot.duplicate_snapshot()
+	_observe_class_change()
 
 
 func _teardown_net() -> void:
+	class_change.reset()
 	clear_portal_error()
 	if beacon != null:
 		beacon.stop()
@@ -439,6 +465,7 @@ func _process(delta: float) -> void:
 		_apply_solo_transfers()
 		prev_snapshot = curr_snapshot
 		curr_snapshot = source.snapshot()
+		_observe_class_change()
 		_capture_hits()
 	# If we hit the catch-up cap, drop leftover time so the sim does not spiral.
 	if steps >= MAX_CATCH_UP_TICKS and _accum >= dt:
@@ -468,6 +495,7 @@ func _process_host(delta: float) -> void:
 	if view != null and view.tick != curr_snapshot.tick:
 		prev_snapshot = curr_snapshot
 		curr_snapshot = view
+		_observe_class_change()
 		_capture_hits()
 	var due: int = lobby_host.next_deadline_usec()
 	var now: int = lobby_host.clock.call() if lobby_host.clock.is_valid() else Time.get_ticks_usec()

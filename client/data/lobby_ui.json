@@ -9,6 +9,7 @@
     "assume_dpi": 96,
     "message_max_width_mm": 72.0
   },
+  "class_change_pending_ticks": 30,
   "strings": {
     "imports_ok": "Imports OK",
     "imports_no_offline": "No Offline",

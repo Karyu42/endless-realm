@@ -5,7 +5,7 @@ extends GutTest
 
 func after_each() -> void:
 	GameSession.clear_portal_error()
-	GameSession._class_change_pending = false
+	GameSession.class_change.reset()
 
 
 func _catalog() -> DataCatalog:
@@ -247,13 +247,13 @@ func test_class_picker_is_only_enabled_in_a_known_town() -> void:
 
 func test_class_change_skips_the_same_class_and_debounces() -> void:
 	var client := ClassChangeClient.new()
-	assert_false(client.should_send("", "thornguard", 1.0))
-	assert_false(client.should_send("thornguard", "thornguard", 1.0))
-	assert_true(client.should_send("gleamwright", "thornguard", 1.0))
-	client.mark_sent("gleamwright", 1.0)
-	assert_false(client.should_send("driftrunner", "thornguard", 1.4), "within 0.5s")
-	assert_true(client.should_send("driftrunner", "thornguard", 1.5))
-	assert_true(client.should_send("gleamwright", "", 2.0), "empty current class is not a skip")
+	assert_false(client.should_send("", "thornguard", 1.0, 0))
+	assert_false(client.should_send("thornguard", "thornguard", 1.0, 0))
+	assert_true(client.should_send("gleamwright", "thornguard", 1.0, 0))
+	client.arm("gleamwright", 10, 30, 1.0)
+	assert_false(client.should_send("driftrunner", "thornguard", 1.4, 10), "within 0.5s")
+	assert_true(client.should_send("driftrunner", "thornguard", 1.5, 10))
+	assert_false(client.should_send("gleamwright", "thornguard", 2.0, 10), "already in flight")
 
 
 func test_class_change_refusal_uses_a_dedicated_packed_line() -> void:
@@ -268,7 +268,7 @@ func test_class_change_refusal_uses_a_dedicated_packed_line() -> void:
 	assert_eq(ClassChangeClient.refusal_message(null), "")
 
 	GameSession.clear_portal_error()
-	GameSession._class_change_pending = false
+	GameSession.class_change.reset()
 	assert_eq(GameSession.apply_portal_error(PB.ErrorCode.COMMAND_NOT_ALLOWED), portal_line)
 	assert_eq(GameSession.portal_error_text, portal_line)
 
@@ -278,13 +278,101 @@ func test_class_change_refusal_uses_a_dedicated_packed_line() -> void:
 	assert_ne(GameSession.portal_error_text, portal_line)
 
 	GameSession.clear_portal_error()
-	GameSession._class_change_pending = true
+	var tick: int = GameSession._now_tick()
+	GameSession.class_change.arm("gleamwright", tick, 30, 0.0)
 	GameSession._on_client_portal_error(PB.ErrorCode.COMMAND_NOT_ALLOWED, "host reason")
 	assert_eq(GameSession.portal_error_text, class_line)
 	assert_false(GameSession.portal_error_text.contains("host reason"))
-	assert_false(GameSession._class_change_pending)
+	assert_false(GameSession.class_change.is_pending(tick))
 
 	GameSession.clear_portal_error()
 	GameSession._on_client_portal_error(PB.ErrorCode.COMMAND_NOT_ALLOWED, "host reason")
 	assert_eq(GameSession.portal_error_text, portal_line)
 	GameSession.clear_portal_error()
+
+
+func test_portal_refusal_after_a_successful_class_change_uses_the_portal_line() -> void:
+	var ui := _ui()
+	const PB := preload("res://src/net/proto/protocol_v1_pb.gd")
+	var class_line: String = ui.text("class_change_refused")
+	var portal_line: String = ui.error_message(PB.ErrorCode.COMMAND_NOT_ALLOWED)
+	GameSession.class_change.arm("gleamwright", 10, 30, 0.0)
+	GameSession.class_change.note_snapshot_class("gleamwright")
+	assert_false(GameSession.class_change.is_pending(10))
+	GameSession._on_client_portal_error(PB.ErrorCode.COMMAND_NOT_ALLOWED, "portal entrance is closed")
+	assert_eq(GameSession.portal_error_text, portal_line)
+	assert_ne(GameSession.portal_error_text, class_line)
+
+
+func test_class_change_pending_window_expires_and_accepts() -> void:
+	var ui := _ui()
+	assert_eq(ui.class_change_pending_ticks, 30)
+	assert_eq(ClassChangeClient.pending_window_ticks(ui), 30)
+	assert_eq(ClassChangeClient.pending_window_ticks(null), 0)
+	var client := ClassChangeClient.new()
+	client.arm("gleamwright", 10, 30, 1.0)
+	assert_true(client.is_pending(10))
+	assert_true(client.is_pending(39))
+	assert_false(client.is_pending(40), "expires at send_tick + window")
+	assert_eq(client.last_accepted_class, "gleamwright")
+	const PB := preload("res://src/net/proto/protocol_v1_pb.gd")
+	assert_false(client.take_refusal(PB.ErrorCode.COMMAND_NOT_ALLOWED, 41))
+	# After a successful change the remote snapshot has no class field, so
+	# skip resending the accepted class.
+	assert_false(client.should_send("gleamwright", "", 3.0, 41))
+	assert_true(client.should_send("driftrunner", "", 3.0, 41))
+
+
+func test_class_change_teardown_clears_the_pending_window() -> void:
+	var ui := _ui()
+	const PB := preload("res://src/net/proto/protocol_v1_pb.gd")
+	var portal_line: String = ui.error_message(PB.ErrorCode.COMMAND_NOT_ALLOWED)
+	GameSession.class_change.arm("gleamwright", 10, 30, 0.0)
+	assert_true(GameSession.class_change.is_pending(10))
+	GameSession._teardown_net()
+	assert_false(GameSession.class_change.is_pending(10))
+	assert_eq(GameSession.class_change.last_accepted_class, "")
+	GameSession._on_client_portal_error(PB.ErrorCode.COMMAND_NOT_ALLOWED, "host reason")
+	assert_eq(GameSession.portal_error_text, portal_line)
+	# _teardown_net leaves GameSession without a source; restore solo.
+	GameSession.start_solo()
+
+
+func test_remote_picker_does_not_resend_the_current_class() -> void:
+	var client := ClassChangeClient.new()
+	# First request of an unknown current class is allowed.
+	assert_true(client.should_send("thornguard", "", 1.0, 0))
+	client.arm("thornguard", 5, 30, 1.0)
+	assert_false(client.should_send("thornguard", "", 2.0, 10), "in-flight request is not resent")
+	client.observe_tick(35)
+	assert_eq(client.last_accepted_class, "thornguard")
+	assert_false(client.should_send("thornguard", "", 3.0, 35), "accepted class is not resent")
+	assert_true(client.should_send("gleamwright", "", 3.0, 35))
+
+
+func test_listen_host_snapshot_reflects_a_class_change() -> void:
+	var gs: Node = load("res://src/session/game_session.gd").new()
+	var cfg := LobbyConfig.new()
+	cfg.ws_port = 0
+	assert_eq(gs.start_host(cfg, "127.0.0.1"), OK)
+	var host: LobbyHost = gs.lobby_host
+	var pid: int = gs.local_player_id
+	host.run_tick()
+	var before: String = ""
+	for p in host.players:
+		if p != null and p.id == pid:
+			before = String(p.class_id)
+			break
+	assert_eq(before, "thornguard")
+	gs.request_change_class("gleamwright")
+	var after: String = ""
+	for p in host.players:
+		if p != null and p.id == pid:
+			after = String(p.class_id)
+			break
+	assert_eq(after, "gleamwright")
+	var src := HostWorldSource.new(host, pid)
+	var snap: WorldSnapshot = src.snapshot()
+	assert_eq(snap.player_class_id, "gleamwright")
+	gs._teardown_net()
+	gs.free()
