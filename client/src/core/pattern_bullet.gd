@@ -17,6 +17,8 @@ var pattern_id: String = ""
 var source_id: int = 0
 ## Gap-ring serial for Warden log hits; -1 if this is not a gap ring.
 var ring_serial: int = -1
+## Non-zero when this shot belongs to a wall emission (dungeon-2.md §3.3).
+var wall_emission_id: int = 0
 var consumed: bool = false
 
 
