@@ -152,6 +152,59 @@ message JoinInstance {
 // Hearth return after linger, or instance collapse.
 message LeaveInstance {}
 
+// Ledger commands (gear-tiers.md). The host sets whether the player is in
+// the Hearth from their real zone; the client cannot claim it. request_id
+// is the client's idempotency key (0 is invalid).
+message TierUp {
+  string item_uid = 1;
+  uint32 steps = 2;
+  uint64 request_id = 3;
+}
+
+message Salvage {
+  string item_uid = 1;
+  uint64 request_id = 2;
+}
+
+message Sell {
+  string item_uid = 1;
+  uint64 request_id = 2;
+}
+
+message VendorBuy {
+  string offer_id = 1;
+  uint64 request_id = 2;
+}
+
+// Result of a ledger command. LedgerCode values are prefixed so they do
+// not collide with ErrorCode (COMMAND_NOT_ALLOWED already exists there
+// for reserved instance commands).
+enum LedgerCode {
+  LEDGER_CODE_UNSPECIFIED = 0;
+  LEDGER_OK = 1;
+  LEDGER_NOT_OWNER = 2;
+  LEDGER_FROZEN = 3;
+  LEDGER_INSUFFICIENT_FUNDS = 4;
+  LEDGER_TIER_MAX = 5;
+  LEDGER_INVALID_STEPS = 6;
+  LEDGER_ITEM_EQUIPPED = 7;
+  // Outside the Hearth (tier-up, salvage, sell, and the vendor).
+  LEDGER_COMMAND_NOT_ALLOWED = 8;
+  // Further HostLedger refusals, so the mapping is not lossy.
+  LEDGER_INVALID_REQUEST = 9;
+  LEDGER_INVALID_ITEM = 10;
+  LEDGER_VENDOR_TIER = 11;
+  LEDGER_IDEMPOTENCY_CONFLICT = 12;
+  LEDGER_WALLET_FULL = 13;
+  LEDGER_FAULT = 14;
+  LEDGER_DUPLICATE_ITEM = 15;
+}
+
+message LedgerResult {
+  uint64 request_id = 1;
+  LedgerCode code = 2;
+}
+
 // Informational listing (InstanceList). Never an admission check: entry is
 // decided by the host at the entrance portal.
 message ListInstances {}
@@ -213,6 +266,8 @@ message ErrorReply {
 }
 
 message ClientMessage {
+  // Field 7 is ChangeClass (PR #110). Left unused so this change composes
+  // when #110 lands; do not reuse the number or the name change_class.
   oneof payload {
     Hello hello = 1;
     InputFrame input = 2;
@@ -220,6 +275,10 @@ message ClientMessage {
     JoinInstance join_instance = 4;
     ListInstances list_instances = 5;
     LeaveInstance leave_instance = 6;
+    TierUp tier_up = 8;
+    Salvage salvage = 9;
+    Sell sell = 10;
+    VendorBuy vendor_buy = 11;
   }
 }
 
@@ -232,5 +291,6 @@ message ServerMessage {
     JoinInstanceOk join_instance_ok = 5;
     InstanceList instance_list = 6;
     ErrorReply error = 7;
+    LedgerResult ledger_result = 8;
   }
 }
