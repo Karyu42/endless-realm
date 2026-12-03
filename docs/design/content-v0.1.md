@@ -6,6 +6,8 @@ This spec turns `vision.md` into numbers the engineer can put straight into `dat
 
 All names and content are original. All numbers are starting values that Design can tune after playtests (vision §10, tuning ownership).
 
+Companion: [`playtest-warden.md`](playtest-warden.md), the first-playtest tuning checklist for the Tallow Warden.
+
 ---
 
 ## 0. Conventions and rules this spec relies on
