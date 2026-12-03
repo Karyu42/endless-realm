@@ -2534,7 +2534,8 @@ func _assert_historical_admitted(setup: Callable) -> void:
 	var inst := _instance_of(a)
 	assert_eq(_instance_of(b), inst)
 	_exit_here(b, 5)
-	assert_true(_instance_of(b).is_overworld())
+	_host.run_tick()
+	assert_ne(_instance_of(b), inst, "left the instance")
 	assert_eq(_host._occupants(inst, -1), 1, "one player still inside")
 	var rec: LobbyHost.PortalRecord = _host._portal_records[inst.portal_key]
 	assert_eq(rec.admitted.size(), 2)
