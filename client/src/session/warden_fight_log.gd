@@ -37,6 +37,24 @@ func enabled() -> bool:
 	return _enabled
 
 
+func bookkeeping_snapshot() -> Dictionary:
+	return {
+		"fight_open": _fight_open,
+		"seal_tick": _seal_tick,
+		"enrage_after": _enrage_after,
+		"enrage_emitted": _enrage_emitted,
+		"ring_serial": _ring_serial,
+		"slot_of": _slot_of.duplicate(),
+		"class_of": _class_of.duplicate(),
+		"next_slot": _next_slot,
+		"window_dealt": _window_dealt.duplicate(),
+		"window_flushed_tick": _window_flushed_tick,
+		"hit_pattern": _hit_pattern,
+		"hit_damage_key": _hit_damage_key,
+		"hit_ring_serial": _hit_ring_serial,
+	}
+
+
 func fight_open() -> bool:
 	return _fight_open
 
