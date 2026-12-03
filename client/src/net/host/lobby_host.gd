@@ -293,6 +293,12 @@ var loadtest_distinct_admitted: bool = false
 ## Wilds instead of the Hearth (vision §7.1), so load rows and the Wilds and
 ## instance test suites start there. Rejoin routing is unchanged by it.
 var join_in_wilds: bool = false
+## Off-by-default host Warden fight log (CLI: --warden-log). Uses the sim
+## API (set_warden_log / notify_warden_collapse). Stdout only; never sent
+## to clients; no client message can turn it on.
+var warden_log: bool = false
+## Tests replace this to capture log lines. Empty means print() to stdout.
+var warden_log_sink: Callable = Callable()
 var _loadtest_admitted: Dictionary = {}  # lobby player id -> true
 const LINGER_TICKS: int = 5 * SimConstants.TICK_HZ
 const EMPTY_INSTANCE_CLOSE_TICKS: int = 60 * SimConstants.TICK_HZ
@@ -594,6 +600,8 @@ func start() -> Error:
 		_create_loadtest_instance(i)
 	if loadtest_entrances > 0:
 		_open_loadtest_entrances()
+	if warden_log:
+		_enable_warden_log()
 	var err := _tcp.listen(port, bind_address)
 	if err != OK:
 		return err
@@ -601,6 +609,24 @@ func start() -> Error:
 	_start_usec = clock.call()
 	_n = 1
 	return OK
+
+
+func _enable_warden_log() -> void:
+	for inst in _all_instances():
+		_bind_warden_log(inst.sim)
+
+
+func _bind_warden_log(psim: LocalSim) -> void:
+	if psim == null or not warden_log or not psim.has_method("set_warden_log"):
+		return
+	psim.set_warden_log(true, _warden_log_write)
+
+
+func _warden_log_write(line: String) -> void:
+	if warden_log_sink.is_valid():
+		warden_log_sink.call(line)
+	else:
+		print(line)
 
 
 func stop() -> void:
@@ -2118,6 +2144,7 @@ func _build_dungeon_sim(def: DungeonDef, xfer: PortalTransfer, id_floor: int, gr
 	# destination id allocated later. Preserve that creation provenance.
 	dsim.configure_dungeon(def, xfer.seed, xfer.m100, xfer.base_level, xfer.content_level,
 			xfer.opener_id, xfer.opener_lp, grants_persistent)
+	_bind_warden_log(dsim)
 	return dsim
 
 
@@ -2225,6 +2252,8 @@ func _collapse_expired_instances() -> void:
 		if inst == null or record.persistent or not inst.is_dungeon() \
 				or tick - inst.created_tick < INSTANCE_MAX_LIFETIME_TICKS:
 			continue
+		if inst.sim.has_method("notify_warden_collapse"):
+			inst.sim.notify_warden_collapse()
 		if not record.closed:
 			collapses += 1
 		record.closed = true  # close admission before routing occupants
