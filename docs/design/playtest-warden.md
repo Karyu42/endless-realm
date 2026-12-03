@@ -7,6 +7,7 @@ This is one session's worth of measuring and tuning for the Tallow Warden. It ad
 ## 1. Session setup
 
 - **Content:** the official Hollowmere Vault at `E = 10`, `M = 1.00` (found portal, so no deposit). Players have on-level gear (`T = T*(10)`) and `Lp ≥ 10`. The practice vault is not used (it is `E = 1`).
+- **Dev-only host flag `--playtest-vault`:** off by default and never in release exports. It opens the official 6-room Hollowmere Vault at `E = 10`, `M100 = 100`, without a portal or Sigil. It gives testers a preset of `Lp = 10` and `T*(10)` gear in every slot. The preset is session-only: no ledger writes, banking, trades or persistence.
 - **Runs** (a run is one seal-to-end attempt of room 6):
 
 | Group | `n_peak` | Players | Attempts | Required? |
@@ -25,7 +26,7 @@ This is one session's worth of measuring and tuning for the Tallow Warden. It ad
 
 At the time of writing, `origin/main` has no boss-fight telemetry (only host start-up lines such as `HOST_READY`). The lines below are the **minimal set** the checklist needs. Until they exist, run the session with a stopwatch and a screen recording and record the results by hand (the template in section 6 still applies).
 
-**Format:** one line per event on the host's log (stdout), `WARDEN_<EVENT> key=value ...`, tick-stamped, enabled by a flag (proposed: `--warden-log`) that is off by default. Players are identified by **slot** (`s0`, `s1`, ...) and class only, never by character or account id. Nothing is sent to clients.
+**Format:** one line per event on the host's log (stdout), `WARDEN_<EVENT> key=value ...`, tick-stamped, enabled by `--warden-log` (host-only, slot and class only, off by default). Players are identified by **slot** (`s0`, `s1`, ...) and class only, never by character or account id. Nothing is sent to clients.
 
 | Line | Fields | Emitted when | Feeds |
 |---|---|---|---|
@@ -108,11 +109,11 @@ The bands for `n ≥ 2` are this doc's reading of the spec (the solo band's −6
   - No more than 1 ring in a run is the sole killing hit while the twin spirals are also active (counted from `WARDEN_DEATH.pattern`).
 - **Knobs (order 5, only if the row fails):**
 
-| Field (`patterns.json` → `warden_gapring`) | Spec | Allowed range | Effect |
+| Field | Spec | Allowed range | Effect |
 |---|---|---|---|
-| `skip.consecutive` | 4 | 3–6 | wider safe lane. This is the first knob to try |
-| `interval_ticks` | 60 | 50–80 | time between rings. Enrage still multiplies it by 0.8 |
-| `speed` | 6.0 | 5.0–7.0 | slower is easier to read. `range` stays 12, so lifetime follows |
+| `patterns.json` → `warden_gapring.skip.consecutive` | 4 | 3–6 | wider safe lane. This is the first knob to try |
+| `enemies.json` → `tallow_warden.phases[p3].loops` entry `warden_gapring`, `every_ticks` | 60 | 50–80 | time between rings. Enrage still multiplies it by 0.8 |
+| `patterns.json` → `warden_gapring.speed` | 6.0 | 5.0–7.0 | slower is easier to read. `range` stays 12, so lifetime follows |
 | `damage_key` → `p3_ring` | 26 | see 3.2 | last resort |
 
 ### 3.5 Pool telegraph fairness (`p2`)
@@ -191,7 +192,7 @@ Do these in order. Don't skip ahead, and don't change two knobs at once.
 | 2 | 3.1 phase split | `hp_above` of `p1` and `p2` | same |
 | 3 | 3.2 and 3.3 damage and deaths | `base.damage.*` | 3 solo, 1 at `n = 4` |
 | 4 | 3.5 pools | `warden_pools.*` | 3 solo |
-| 5 | 3.4 gap ring | `warden_gapring.*` | 3 solo |
+| 5 | 3.4 gap ring | `phases[p3]` `every_ticks` for `warden_gapring`; `warden_gapring.skip` / `speed` | 3 solo |
 | 6 | 3.6 adds | `count`, `waxen_acolyte.*` | 2 solo, 1 at `n = 4` |
 | 7 | 3.7 enrage | `enrage.*` | only if the rate fails |
 | 8 | 3.8 transitions | `phases[t1].ticks`, `phases[t2].ticks` | 1 solo |
