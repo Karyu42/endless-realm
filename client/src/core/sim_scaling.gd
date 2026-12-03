@@ -3,6 +3,11 @@ extends RefCounted
 ## Vision §3 and §4 coefficients, loaded from data/scaling.json.
 ## Formulas live here; the JSON only stores the numbers.
 
+## Arithmetic guard rails (gear-tiers.md P3 / §5). Not design caps:
+## content level and level-ups stop at E_MAX, tier-ups at T_MAX.
+const E_MAX: int = 1000000
+const T_MAX: int = 250000
+
 var m_intercept: float = 1.0
 var m_per_level: float = 0.05
 var g_intercept: float = 1.0
@@ -118,12 +123,21 @@ static func round_half_up(x: float) -> int:
 	return int(ceil(x - 0.5))
 
 
+## Upper-only cap so existing floors (level 0, negative tiers) stay as they are.
+func cap_level(level: int) -> int:
+	return E_MAX if level > E_MAX else level
+
+
+func cap_tier(tier: int) -> int:
+	return T_MAX if tier > T_MAX else tier
+
+
 func m(level: int) -> float:
-	return m_intercept + m_per_level * float(level - 1)
+	return m_intercept + m_per_level * float(cap_level(level) - 1)
 
 
 func g(tier: int) -> float:
-	return g_intercept + g_per_tier * float(maxi(tier, 0))
+	return g_intercept + g_per_tier * float(maxi(cap_tier(tier), 0))
 
 
 ## g100(T) = 100 + 25 T at the packed coefficients. Integer, T ≥ 0.
@@ -132,9 +146,11 @@ func g100(tier: int) -> int:
 
 
 func t_star(content_level: int) -> int:
-	if content_level <= 0:
+	var e: int = cap_level(content_level)
+	if e <= 0:
 		return 0
-	return int(content_level / 5)
+	var t: int = int(e / 5)
+	return T_MAX if t > T_MAX else t
 
 
 ## T_eff = min(T, T*(E) + 3) (vision §4.1). T and E are clamped at 0.
@@ -227,15 +243,22 @@ func credited_kill_tenths(content_level: int, le: int, rank: String) -> int:
 
 
 func effective_level(lp: int, content_level: int, in_portal: bool) -> int:
+	var le: int
 	if not in_portal:
-		return lp
-	return mini(lp, content_level + sync_plus)
+		le = lp
+	else:
+		le = mini(lp, content_level + sync_plus)
+	return cap_level(le)
 
 
 ## Max HP from a class base, rounded half-up in integer hundredths of m.
 func scaled_hp(base_hp: int, level: int, gear_hp: int = 0) -> int:
-	var m100: int = round_half_up(m(level) * 100.0)
-	return (base_hp * m100 + 50) / 100 + gear_hp
+	if base_hp < 0:
+		base_hp = 0
+	if gear_hp < 0:
+		gear_hp = 0
+	var m100: int = m100_of_level(level)
+	return Int64Math.add_sat(Int64Math.mul_add_div(base_hp, m100, 50, 100), gear_hp)
 
 
 func in_prompt_range(distance: float) -> bool:
@@ -268,12 +291,15 @@ func is_valid_m100(m100: int) -> bool:
 
 ## B is the higher of the dungeon base level and the opener's real Lp.
 func instance_base_level(dungeon_base: int, opener_lp: int) -> int:
-	return maxi(dungeon_base, opener_lp)
+	return cap_level(maxi(dungeon_base, opener_lp))
 
 
-## E = max(1, (B × M100 + 50) div 100), vision §6.
+## E = max(1, (B × M100 + 50) div 100), vision §6, then capped at E_MAX.
 func portal_content_level(base_level: int, m100: int) -> int:
-	return maxi(1, (base_level * m100 + 50) / 100)
+	var b: int = cap_level(base_level)
+	var mul: int = m100 if m100 > 0 else 0
+	var e: int = maxi(1, Int64Math.mul_add_div(b, mul, 50, 100))
+	return cap_level(e)
 
 
 ## True when real Lp is below the join floor (Lp < numer/denom × E).
@@ -302,27 +328,40 @@ func s100(n: int, kind: String) -> int:
 
 ## Encounter max HP: (baseHP × m100(E) × s100(n) + 5000) div 10000.
 func encounter_hp(base_hp: int, content_level: int, n: int, kind: String) -> int:
-	return (base_hp * m100_of_level(content_level) * s100(n, kind) + 5000) / 10000
+	if base_hp <= 0:
+		return 0
+	var m100: int = m100_of_level(content_level)
+	var scale: int = s100(n, kind)
+	var prod: int = Int64Math.mul_sat(base_hp, m100)
+	return Int64Math.mul_add_div(prod, scale, 5000, 10000)
 
 
 ## Threshold HP: max HP × fraction, rounded half-up in hundredths.
 func hp_threshold(max_hp: int, fraction: float) -> int:
+	if max_hp <= 0:
+		return 0
 	var hundredths: int = round_half_up(fraction * 100.0)
-	return (max_hp * hundredths + 50) / 100
+	if hundredths < 0:
+		hundredths = 0
+	return Int64Math.mul_add_div(max_hp, hundredths, 50, 100)
 
 
 ## Riftstone grant: (yield_coef × M100² + 5000) div 10000, i.e. round(4 × M²).
 func riftstone_yield(m100: int) -> int:
-	return (riftstone_yield_coef * m100 * m100 + 5000) / 10000
+	var mul: int = m100 if m100 > 0 else 0
+	var sq: int = Int64Math.mul_sat(mul, mul)
+	return Int64Math.mul_add_div(riftstone_yield_coef, sq, 5000, 10000)
 
 
 ## Mid-encounter HP: curHP' = (curHP × maxHP' + maxHP div 2) div maxHP (vision §3.5).
 func keep_hp_fraction(cur_hp: int, old_max: int, new_max: int) -> int:
 	if old_max <= 0:
-		return new_max
+		return new_max if new_max > 0 else 0
 	if cur_hp <= 0:
 		return 0
-	var hp: int = (cur_hp * new_max + int(old_max / 2)) / old_max
+	if new_max < 0:
+		new_max = 0
+	var hp: int = Int64Math.mul_add_div(cur_hp, new_max, int(old_max / 2), old_max)
 	if hp < 1:
 		hp = 1
 	if hp > new_max:

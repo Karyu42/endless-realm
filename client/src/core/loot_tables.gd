@@ -239,7 +239,8 @@ func _roll_tier(rng: PCG32, content_level: int, rank: String) -> int:
 				weights.append(int(entry.get("w", 0)))
 	var t_star: int = 0
 	if content_level > 0:
-		t_star = int(content_level / 5)
+		var e: int = content_level if content_level <= SimScaling.E_MAX else SimScaling.E_MAX
+		t_star = int(e / 5)
 	var off: int = 0
 	if not weights.is_empty():
 		var i: int = _weighted(rng, weights)
