@@ -24,7 +24,7 @@ for value, why in ((-1, "negative balance"), (2**63, "int64 overflow"), (1.5, "f
         continue
     sys.exit("schema accepted a %s" % why)
 try:
-    db.execute("INSERT INTO items VALUES ('i', 'p', 'STANDARD', 'weapon', 'b', 250001, 0, 'LIVE')")
+    db.execute("INSERT INTO items VALUES ('i', 'p', 'STANDARD', 'weapon', 'b', 250001, 0, 0, 'LIVE')")
 except sqlite3.IntegrityError:
     pass
 else:

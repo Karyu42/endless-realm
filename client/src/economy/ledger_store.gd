@@ -67,6 +67,11 @@ func set_item_frozen(uid: String, frozen: bool) -> void:
 		items[uid]["frozen"] = frozen
 
 
+func set_item_equipped(uid: String, equipped: bool) -> void:
+	if items.has(uid):
+		items[uid]["equipped"] = equipped
+
+
 func balance_of(e: Dictionary) -> int:
 	return int(balances.get(account_key(e), 0))
 
@@ -133,6 +138,8 @@ func apply(tx: Dictionary) -> int:
 				return TIER_RANGE
 			item["frozen"] = false
 			item["state"] = "LIVE"
+			if not item.has("equipped"):
+				item["equipped"] = false
 			staged_items[uid] = item
 			continue
 		var uid2: String = String(op["uid"])

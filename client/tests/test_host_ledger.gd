@@ -1,6 +1,6 @@
 extends GutTest
-## S1 / S2: gear prices in integer units, the minimal ledger, single-step
-## tier-up as one atomic transaction, idempotency, session-only wallets.
+## S1 / S2 / S3: gear prices, the minimal ledger, single-step and batch
+## tier-up as one atomic transaction, Hearth-only actions, equipped items.
 
 const P: String = "profile-a"
 const M: String = HostLedger.MODE_STANDARD
@@ -287,3 +287,159 @@ func test_session_wallet_never_writes_the_persistent_ledger() -> void:
 func _fund_session(l: HostLedger) -> void:
 	assert_true(l.grant("conn-7", M, HostLedger.DUST, 1000, "gd", true)["ok"])
 	assert_true(l.grant("conn-7", M, HostLedger.GLINT, 1000, "gg", true)["ok"])
+
+
+func test_batch_cost_goldens_and_k_boundaries() -> void:
+	var pr := GearPrices.new(_catalog().gear_tiers)
+	assert_eq(pr.batch_max(), 1000)
+	var ten: Dictionary = pr.batch_cost(0, 10)
+	assert_true(ten["ok"])
+	assert_eq(ten["dust"], 475)
+	assert_eq(ten["glint"], 2375)
+	assert_eq(ten["new_tier"], 10)
+	var mid: Dictionary = pr.batch_cost(990, 10)
+	assert_true(mid["ok"])
+	assert_eq(mid["dust"], 49975)
+	assert_eq(mid["glint"], 249875)
+	assert_eq(mid["new_tier"], 1000)
+	# Matches the sum of the ten individual steps, not a closed form.
+	var dust: int = 0
+	var glint: int = 0
+	for t in range(991, 1001):
+		dust += pr.tier_up_dust(t)
+		glint += pr.tier_up_glint(t)
+	assert_eq(dust, 49975)
+	assert_eq(glint, 249875)
+	assert_eq(pr.batch_cost(0, 0)["error"], "INVALID_STEPS")
+	assert_eq(pr.batch_cost(0, -1)["error"], "INVALID_STEPS")
+	assert_eq(pr.batch_cost(0, 1001)["error"], "INVALID_STEPS")
+	assert_eq(pr.batch_cost(0, 9223372036854775807)["error"], "INVALID_STEPS")
+	assert_eq(pr.batch_cost(pr.t_max(), 1)["error"], "TIER_MAX")
+	assert_eq(pr.batch_cost(pr.t_max() - 5, 6)["error"], "TIER_MAX")
+	assert_true(pr.batch_cost(pr.t_max() - 5, 5)["ok"])
+	assert_eq(pr.batch_cost(-1, 1)["error"], "INVALID_ITEM")
+
+
+func test_batch_tier_up_is_one_atomic_transaction() -> void:
+	var l := _ledger()
+	_fund(l, 475, 2375)
+	l.register_item("b1", P, M, "weapon", "thorn", 0)
+	var writes: int = l.persistent.write_count
+	var txs: int = l.persistent.txs.size()
+	var r: Dictionary = l.tier_up_batch(P, M, "b1", 10, "batch10")
+	assert_true(r["ok"])
+	assert_eq(r["new_tier"], 10)
+	assert_eq(r["dust"], 475)
+	assert_eq(r["glint"], 2375)
+	assert_eq(r["k"], 10)
+	assert_eq(l.persistent.items["b1"]["tier"], 10)
+	assert_eq(l.balance(P, M, HostLedger.DUST), 0)
+	assert_eq(l.balance(P, M, HostLedger.GLINT), 0)
+	assert_eq(l.persistent.write_count, writes + 1)
+	assert_eq(l.persistent.txs.size(), txs + 1)
+	# Replay is the same transaction; a different k is a conflict.
+	var again: Dictionary = l.tier_up_batch(P, M, "b1", 10, "batch10")
+	assert_true(again["replayed"])
+	assert_eq(again["tx_id"], r["tx_id"])
+	assert_eq(l.persistent.items["b1"]["tier"], 10)
+	assert_eq(l.tier_up_batch(P, M, "b1", 9, "batch10")["error"], "IDEMPOTENCY_CONFLICT")
+	# Goldens from mid-climb, still one write.
+	_fund(l, 49975, 249875)
+	l.register_item("b2", P, M, "armor", "ward", 990)
+	assert_true(l.tier_up_batch(P, M, "b2", 10, "b990")["ok"])
+	assert_eq(l.persistent.items["b2"]["tier"], 1000)
+	assert_eq(l.balance(P, M, HostLedger.DUST), 0)
+	assert_eq(l.balance(P, M, HostLedger.GLINT), 0)
+
+
+func test_batch_k_boundaries_and_fault_atomicity() -> void:
+	var l := _ledger()
+	_fund(l, 100000, 100000)
+	l.register_item("i1", P, M, "weapon", "thorn", 0)
+	var writes: int = l.persistent.write_count
+	assert_eq(l.tier_up_batch(P, M, "i1", 0, "k0")["error"], "INVALID_STEPS")
+	assert_eq(l.tier_up_batch(P, M, "i1", -8, "kn")["error"], "INVALID_STEPS")
+	assert_eq(l.tier_up_batch(P, M, "i1", 1001, "kbig")["error"], "INVALID_STEPS")
+	assert_eq(l.tier_up_batch(P, M, "i1", 1 << 62, "khuge")["error"], "INVALID_STEPS")
+	l.register_item("top", P, M, "weapon", "thorn", l.prices.t_max() - 1)
+	writes = l.persistent.write_count
+	assert_eq(l.tier_up_batch(P, M, "top", 2, "over")["error"], "TIER_MAX")
+	assert_eq(l.persistent.items["i1"]["tier"], 0)
+	assert_eq(l.persistent.items["top"]["tier"], l.prices.t_max() - 1)
+	assert_eq(l.balance(P, M, HostLedger.GLINT), 100000)
+	assert_eq(l.persistent.write_count, writes)
+	# A refused k is not recorded, so the same id can succeed later.
+	assert_true(l.tier_up_batch(P, M, "i1", 2, "k0")["ok"])
+	assert_eq(l.persistent.items["i1"]["tier"], 2)
+	# Fault before commit rolls the whole batch back.
+	l.register_item("i2", P, M, "weapon", "thorn", 0)
+	var dust: int = l.balance(P, M, HostLedger.DUST)
+	var glint: int = l.balance(P, M, HostLedger.GLINT)
+	var st: LedgerStore = l.persistent
+	st.fault_hook = func(_stage: String) -> bool: return true
+	writes = st.write_count
+	var faulted: Dictionary = l.tier_up_batch(P, M, "i2", 10, "fault10")
+	assert_eq(faulted["error"], "FAULT")
+	assert_eq(st.items["i2"]["tier"], 0)
+	assert_eq(l.balance(P, M, HostLedger.DUST), dust)
+	assert_eq(l.balance(P, M, HostLedger.GLINT), glint)
+	assert_eq(st.write_count, writes)
+	assert_true(st.replay_of("TIER_UP:%s:%s:fault10" % [P, M]).is_empty())
+	st.fault_hook = Callable()
+	assert_true(l.tier_up_batch(P, M, "i2", 10, "fault10")["ok"])
+	assert_eq(st.items["i2"]["tier"], 10)
+
+
+func test_hearth_only_actions_are_refused_outside_the_hearth() -> void:
+	var l := _ledger()
+	_fund(l, 1000, 1000)
+	l.register_item("i1", P, M, "weapon", "thorn", 0)
+	l.register_item("i2", P, M, "armor", "ward", 1)
+	l.register_item("i3", P, M, "charm", "ember_charm", 1)
+	var writes: int = l.persistent.write_count
+	assert_eq(l.tier_up(P, M, "i1", "h1", false, false)["error"], "COMMAND_NOT_ALLOWED")
+	assert_eq(l.tier_up_batch(P, M, "i1", 3, "h2", false, false)["error"], "COMMAND_NOT_ALLOWED")
+	assert_eq(l.salvage(P, M, "i2", "h3", false, false)["error"], "COMMAND_NOT_ALLOWED")
+	assert_eq(l.sell(P, M, "i3", "h4", false, false)["error"], "COMMAND_NOT_ALLOWED")
+	assert_eq(l.vendor_buy(P, M, "v9", "weapon", "thorn", 0, 1, "h5", false, false)["error"], "COMMAND_NOT_ALLOWED")
+	assert_eq(l.persistent.items["i1"]["tier"], 0)
+	assert_eq(l.persistent.items["i2"]["state"], "LIVE")
+	assert_eq(l.persistent.items["i3"]["state"], "LIVE")
+	assert_false(l.persistent.items.has("v9"))
+	assert_eq(l.balance(P, M, HostLedger.DUST), 1000)
+	assert_eq(l.balance(P, M, HostLedger.GLINT), 1000)
+	assert_eq(l.persistent.write_count, writes)
+	# Same request ids succeed once the player is in the Hearth.
+	assert_true(l.tier_up(P, M, "i1", "h1")["ok"])
+	assert_true(l.salvage(P, M, "i2", "h3")["ok"])
+	assert_true(l.sell(P, M, "i3", "h4")["ok"])
+	assert_true(l.vendor_buy(P, M, "v9", "weapon", "thorn", 0, 1, "h5")["ok"])
+
+
+func test_equipped_item_cannot_be_sold_or_salvaged_but_can_tier_up() -> void:
+	var l := _ledger()
+	_fund(l, 1000, 1000)
+	l.register_item("eq1", P, M, "weapon", "thorn", 0)
+	l.set_item_equipped("eq1", true)
+	var writes: int = l.persistent.write_count
+	assert_eq(l.salvage(P, M, "eq1", "e1")["error"], "ITEM_EQUIPPED")
+	assert_eq(l.sell(P, M, "eq1", "e2")["error"], "ITEM_EQUIPPED")
+	assert_eq(l.persistent.items["eq1"]["state"], "LIVE")
+	assert_eq(l.persistent.items["eq1"]["tier"], 0)
+	assert_eq(l.balance(P, M, HostLedger.DUST), 1000)
+	assert_eq(l.balance(P, M, HostLedger.GLINT), 1000)
+	assert_eq(l.persistent.write_count, writes)
+	# Tier-up of an equipped item is allowed and leaves it equipped.
+	var up: Dictionary = l.tier_up(P, M, "eq1", "e3")
+	assert_true(up["ok"])
+	assert_eq(l.persistent.items["eq1"]["tier"], 1)
+	assert_true(l.persistent.items["eq1"]["equipped"])
+	var batch: Dictionary = l.tier_up_batch(P, M, "eq1", 2, "e4")
+	assert_true(batch["ok"])
+	assert_eq(l.persistent.items["eq1"]["tier"], 3)
+	assert_true(l.persistent.items["eq1"]["equipped"])
+	# After unequipping, the earlier salvage id is free to succeed.
+	l.set_item_equipped("eq1", false)
+	assert_true(l.salvage(P, M, "eq1", "e1")["ok"])
+	assert_eq(l.persistent.items["eq1"]["state"], "DESTROYED")
+	assert_false(l.persistent.items["eq1"]["equipped"] or false)

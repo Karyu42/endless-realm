@@ -35,6 +35,8 @@ static func load_from(data_dir: String) -> DataCatalog:
 	cat.loot = LootTables.from_json(DataCatalog._read_json(data_dir.path_join("loot.json")))
 	cat.feel = FeelSettings.from_json(DataCatalog._read_json(data_dir.path_join("feel.json")))
 	cat.gear_tiers = GearTiers.from_json(DataCatalog._read_json(data_dir.path_join("gear_tiers.json")))
+	if cat.loot != null:
+		cat.loot.attach_gear_tiers(cat.gear_tiers)
 	cat._check_g100_parity()
 	cat.report_unknown_ids()
 	cat._warn_loop_interval_conflicts()
@@ -248,6 +250,11 @@ func unknown_reference_ids() -> PackedStringArray:
 				seen[mid] = true
 	if scaling != null:
 		for mid in scaling.missing_pack_ids():
+			if not seen.has(mid):
+				ids.append(mid)
+				seen[mid] = true
+	if loot != null:
+		for mid in loot.invalid_tier_row_ids():
 			if not seen.has(mid):
 				ids.append(mid)
 				seen[mid] = true

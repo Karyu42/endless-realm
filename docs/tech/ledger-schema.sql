@@ -2,6 +2,8 @@
 -- amount, tier and balance is a 64-bit INTEGER. No REAL, FLOAT or NUMERIC
 -- columns, and amounts are never stored as JSON numbers.
 -- One ledger transaction = one BEGIN IMMEDIATE ... COMMIT.
+-- The host will drive this file through the godot-sqlite GDExtension
+-- (not added yet): LedgerStore.apply() becomes one SQL transaction.
 
 CREATE TABLE wallets (
   profile_id TEXT NOT NULL,
@@ -51,5 +53,6 @@ CREATE TABLE items (
   base_id  TEXT NOT NULL,
   tier     INTEGER NOT NULL CHECK (tier BETWEEN 0 AND 250000),
   frozen   INTEGER NOT NULL DEFAULT 0 CHECK (frozen IN (0, 1)),
+  equipped INTEGER NOT NULL DEFAULT 0 CHECK (equipped IN (0, 1)),
   state    TEXT NOT NULL DEFAULT 'LIVE' CHECK (state IN ('LIVE', 'DESTROYED'))
 ) STRICT;

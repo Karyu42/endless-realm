@@ -10,6 +10,12 @@
       { "offset": 0, "w": 50 },
       { "offset": 1, "w": 40 },
       { "offset": 2, "w": 10 }
+    ],
+    "boss_deep": [
+      { "offset": 0, "w": 40 },
+      { "offset": 1, "w": 35 },
+      { "offset": 2, "w": 20 },
+      { "offset": 3, "w": 5 }
     ]
   },
   "slot_weights": { "weapon": 40, "armor": 35, "charm": 25 },
