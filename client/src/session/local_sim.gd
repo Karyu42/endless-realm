@@ -137,6 +137,7 @@ var _boss_damage_by: Dictionary = {} # player_id -> damage dealt during the figh
 var _boss_near_ticks: Dictionary = {} # player_id -> ticks within 12 tiles
 var _boss_ally_heals: Dictionary = {} # player_id -> ally-affecting casts during the fight
 var _hazards: Array[HazardState] = []
+var _beams: Array[BeamState] = []
 var _pattern_jobs: Array[PatternJob] = []
 var _lobby_settings: LobbySettings = null
 ## Off-by-default Warden playtest log (playtest-warden.md §2).
@@ -630,6 +631,7 @@ func step() -> void:
 	_refresh_encounter_scaling()
 	_tick_pattern_jobs(sim_tick)
 	_tick_hazards(sim_tick)
+	_tick_beams(sim_tick)
 	_warden_tick_pools(sim_tick)
 	_apply_combat(sim_tick)
 	_sample_boss_fight_tick(sim_tick)
@@ -648,6 +650,7 @@ func step() -> void:
 	_cull_projectiles(sim_tick)
 	_cull_pattern_bullets(sim_tick)
 	_cull_hazards(sim_tick)
+	_cull_beams(sim_tick)
 	_cull_pattern_jobs()
 	_cull_enemies()
 	_maybe_lift_empty_arena(sim_tick)
@@ -719,6 +722,7 @@ func world_view(player_id: int) -> WorldSnapshot:
 	snap.enemies = enemy_snaps
 	snap.portals = _portals.duplicate()
 	snap.hazards = _hazards.duplicate()
+	snap.beams = _beams.duplicate()
 	snap.zone_id = _zone_id
 	snap.is_town = is_town()
 	snap.zone_known = true
@@ -1831,6 +1835,7 @@ func configure_dungeon(
 	_projectiles.clear()
 	_pattern_bullets.clear()
 	_hazards.clear()
+	_beams.clear()
 	_pattern_jobs.clear()
 	_ground_drops.clear()
 	_granted_drop_ids.clear()
@@ -3188,9 +3193,12 @@ func _reset_abandoned_boss_fight(sim_tick: int) -> void:
 	_boss_untouched_until = sim_tick + BOSS_RESET_UNTOUCHED_TICKS
 	_pattern_bullets.clear()
 	_hazards.clear()
+	_beams.clear()
 	for e in _enemies:
 		if e.is_boss():
 			_cancel_jobs_from(e.id)
+
+			_cancel_beams_from(e.id)
 			e.seal_tick = -1
 			e.damaged_by.clear()
 			e.rewards_granted = false
@@ -3208,6 +3216,7 @@ func _reset_abandoned_boss_fight(sim_tick: int) -> void:
 			e.flash_ticks = 0
 			_cancel_jobs_from(e.id)
 
+			_cancel_beams_from(e.id)
 
 func _tick_boss_untouched(sim_tick: int) -> void:
 	if _boss_untouched_until < 0:
@@ -3427,7 +3436,10 @@ func _on_boss_defeated(e: EnemyState, sim_tick: int) -> void:
 	_boss_untouched_until = -1
 	_pattern_bullets.clear()
 	_hazards.clear()
+	_beams.clear()
 	_cancel_jobs_from(e.id)
+
+	_cancel_beams_from(e.id)
 	# Living Waxen Acolytes die on the same tick, with no loot or XP, and
 	# play the normal death flash (content-v0.1, Design).
 	for other in _enemies:
@@ -3456,6 +3468,8 @@ func _maybe_boss_transition(e: EnemyState) -> void:
 
 func _enter_boss_phase(e: EnemyState, index: int) -> void:
 	_cancel_jobs_from(e.id)
+
+	_cancel_beams_from(e.id)
 	e.phase_index = index
 	e.phase_age = 0
 	e.loop_once_fired.clear()
@@ -3736,6 +3750,9 @@ func _fire_pattern(e: EnemyState, def: PatternDef, sim_tick: int, aim: float, vo
 	if def.type == "hazard":
 		_spawn_hazards(e, def, sim_tick)
 		return
+	if def.type == "beam":
+		_spawn_beam(e, def, sim_tick, aim)
+		return
 	if def.type == "burst":
 		_start_burst_job(e, def, sim_tick, aim)
 		return
@@ -3922,6 +3939,77 @@ func _cull_hazards(sim_tick: int) -> void:
 			_hazards[write] = h
 			write += 1
 	_hazards.resize(write)
+
+
+func _spawn_beam(e: EnemyState, def: PatternDef, sim_tick: int, aim: float) -> void:
+	if e == null or def == null:
+		return
+	var beam := BeamState.new()
+	beam.id = _alloc_id()
+	beam.source_id = e.id
+	beam.def = def
+	beam.spawn_tick = sim_tick
+	if def.aim == "fixed":
+		beam.theta0 = deg_to_rad(def.start_angle_deg)
+	else:
+		beam.theta0 = aim
+	beam.live = true
+	_beams.append(beam)
+
+
+func _tick_beams(sim_tick: int) -> void:
+	for beam in _beams:
+		if not beam.live:
+			continue
+		var src: EnemyState = _enemy_by_id(beam.source_id)
+		if src == null or not src.alive:
+			beam.live = false
+			continue
+		if not beam.is_active(sim_tick):
+			continue
+		var k: int = beam.active_k(sim_tick)
+		var amount: int = 0
+		var attacker_level: int = 1
+		if src.def != null:
+			amount = src.def.damage_for(beam.def.damage_key)
+			attacker_level = src.content_level
+		var n: int = beam.def.beam_count if beam.def.beam_count > 0 else 1
+		var ticks: int = beam.def.sweep_ticks
+		for i in range(n):
+			var ang: float = BeamState.angle_rad(
+				beam.theta0, i, n, beam.def.sweep_deg, ticks, k, beam.def.alternate_dir
+			)
+			for id in _sorted_ids:
+				var p: SimPlayerState = _players[id]
+				if p.hp <= 0:
+					continue
+				if not BeamState.hits_target(
+					src.x, src.y, ang, beam.def.length_tiles, beam.def.beam_width, p.x, p.y
+				):
+					continue
+				if not beam.can_hit(i, id, sim_tick):
+					continue
+				beam.mark_hit(i, id, sim_tick)
+				_hurt_player(p, amount, DamageSource.ENEMY, src.id, attacker_level)
+
+
+func _cancel_beams_from(source_id: int) -> void:
+	for beam in _beams:
+		if beam.source_id == source_id:
+			beam.live = false
+
+
+func _cull_beams(sim_tick: int) -> void:
+	var write: int = 0
+	for beam in _beams:
+		if beam.live and not beam.expired(sim_tick):
+			_beams[write] = beam
+			write += 1
+	_beams.resize(write)
+
+
+func live_beams() -> Array[BeamState]:
+	return _beams
 
 
 func _warden_tick_pools(sim_tick: int) -> void:

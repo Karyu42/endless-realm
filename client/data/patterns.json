@@ -236,6 +236,62 @@
       "size": "S",
       "damage_key": "burst",
       "trigger": "on_death"
-    }
+    },
+    {
+      "id": "sentry_beam",
+      "type": "beam",
+      "beams": 1,
+      "aim": "aimed",
+      "sweep_deg": 0,
+      "sweep_ticks": 10,
+      "telegraph_ticks": 20,
+      "length": 10.0,
+      "width": 0.5,
+      "tick_interval_ticks": 10,
+      "damage_key": "beam",
+      "trigger": "timer"
+    },
+    {
+      "id": "seer_sweep",
+      "type": "beam",
+      "beams": 1,
+      "aim": "aimed",
+      "sweep_deg": 120,
+      "sweep_ticks": 60,
+      "telegraph_ticks": 30,
+      "length": 12.0,
+      "width": 0.7,
+      "tick_interval_ticks": 10,
+      "damage_key": "sweep",
+      "trigger": "ai_step"
+    },
+    {
+      "id": "regent_sweep",
+      "type": "beam",
+      "beams": 2,
+      "aim": "aimed",
+      "alternate_dir": true,
+      "sweep_deg": 90,
+      "sweep_ticks": 50,
+      "telegraph_ticks": 30,
+      "length": 16.0,
+      "width": 0.8,
+      "tick_interval_ticks": 10,
+      "damage_key": "p1_beam",
+      "trigger": "timer"
+    },
+    {
+      "id": "regent_eclipse",
+      "type": "beam",
+      "beams": 3,
+      "aim": "aimed",
+      "sweep_deg": 60,
+      "sweep_ticks": 40,
+      "telegraph_ticks": 40,
+      "length": 16.0,
+      "width": 0.8,
+      "tick_interval_ticks": 10,
+      "damage_key": "p3_beam",
+      "trigger": "timer"    }
   ]
 }
