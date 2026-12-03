@@ -303,7 +303,7 @@ Slot weights, weapon-class weights, the charm table and the tier roll are as in 
 | 1.25 | 25 | T5 | 3 | T4–T7 | T5–T7 | 1,100.0 |
 | 1.50 | 30 | T6 | 4 | T5–T8 | T6–T8 | 1,225.0 |
 
-The Warden at M 1.00 and `B = 10` gives `T2–T4`, so the Orrery's boss row at M 1.00 (`T4–T6`) is one tier above the Warden's at M 1.50 (`T3–T5`). Boss XP is `killXP(E) × 50`.
+The Warden at M 1.00 and `B = 10` gives `T2–T4`, so the Orrery's boss row at M 1.00 (`T4–T6`) is one tier above the Warden's at M 1.50 (`T3–T5`). Boss XP is `killXP(E) × 50`. The Regent uses the vision §4.2 `boss` row. If PR #106 (`gear-tiers.md`) merges, its proposed `boss_deep` row (`T*+0` 40, `T*+1` 35, `T*+2` 20, `T*+3` 5) is adopted for the Regent, and the boss ranges above become `T*` to `T*+3`.
 
 **Glint:** `ceil(m(E))` per non-boss kill, `× 30` for the boss. At E 20 that is 2 and 60.
 

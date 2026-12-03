@@ -38,6 +38,12 @@ func is_interactable() -> bool:
 	return kind == KIND_ENTER or kind == KIND_EXIT
 
 
+## The Hearth/Wilds walk-through gate: a persistent exit with no dungeon.
+## Host routing distinguishes it by portal id and source instance.
+func is_zone_gate() -> bool:
+	return kind == KIND_EXIT and persistent and dungeon_id == ""
+
+
 ## Persistent doors are limited by capacity and never appear in
 ## admitted_portal_ids.
 func appears_full() -> bool:
