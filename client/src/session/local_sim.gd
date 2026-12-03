@@ -1952,6 +1952,7 @@ func _maybe_drop_found_portal(e: EnemyState, src: Dictionary, sim_tick: int) -> 
 	portal.content_level = _scaling.portal_content_level(portal.base_level, portal.m100)
 	portal.persistent = false
 	portal.grants_persistent = def.grants_persistent
+	portal.found = true
 	_portals.append(portal)
 
 
@@ -2902,8 +2903,12 @@ func _try_portal_enter(p: SimPlayerState, target_id: int, sim_tick: int) -> void
 		xfer.m100 = portal.m100
 		xfer.base_level = portal.base_level
 		xfer.content_level = portal.content_level
-		xfer.opener_id = p.id
-		xfer.opener_lp = p.level
+		if portal.found:
+			xfer.opener_id = 0
+			xfer.opener_lp = 0
+		else:
+			xfer.opener_id = p.id
+			xfer.opener_lp = p.level
 		xfer.arrival_x = arrival.x
 		xfer.arrival_y = arrival.y
 		xfer.grants_persistent = portal.grants_persistent

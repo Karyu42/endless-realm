@@ -32,6 +32,8 @@ var closed: bool = false
 var expire_tick: int = 0
 ## Per-viewer: this player may re-enter even when `closed`.
 var admitted_for_me: bool = false
+## A Wilds drop, not opened at the board.
+var found: bool = false
 
 
 func is_interactable() -> bool:

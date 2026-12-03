@@ -180,6 +180,8 @@ class PortalRecord:
 	var persistent: bool = false
 	var grants_persistent: bool = false
 	var reset_when_empty: bool = false
+	## A Wilds drop, not opened at the board. Never has an opener.
+	var found: bool = false
 
 
 class HostPlayer:
@@ -326,6 +328,8 @@ const GATE_RADIUS := 1.0
 const HEARTH_SIZE := 16.0
 const HEARTH_GATE := Vector2(8.0, 2.0)
 const HEARTH_ARRIVAL := Vector2(8.0, 4.0)
+## v0.1 board spot: clear of the gate, inside the Hearth, within interact range.
+const HEARTH_BOARD := Vector2(12.0, 10.0)
 ## Asked-for HP on a Standard respawn; the sim caps it at the body's max.
 const FULL_HP := 1 << 30
 ## vision §6.1 rule 8: an instance lasts at most 30 min, then collapses and
@@ -2040,6 +2044,9 @@ func _record_for(source: HostInstance, portal_id: int) -> PortalRecord:
 		record.grants_persistent = bool(policy.get("grants_persistent", false))
 		# Reset is permitted only with host-enforced progression isolation.
 		record.reset_when_empty = record.persistent and not record.grants_persistent and bool(policy.get("reset_when_empty", false))
+		var portal := source.sim.portal_by_id(portal_id)
+		if portal != null:
+			record.found = portal.found
 		_portal_records[key] = record
 	return _portal_records[key]
 
@@ -2133,10 +2140,15 @@ func _route_transfer(source: HostInstance, xfer: PortalTransfer) -> void:
 			_reject_portal(p, PB.ErrorCode.INSTANCE_NOT_FOUND, "portal instance is closed")
 			return
 		# The opener as they are in the source world (the sim that queued
-		# this transfer), never an id from the new instance.
-		xfer.opener_id = p.sim_id
-		record.opener_source_id = p.sim_id
-		record.opener_lobby_id = p.id
+		# this transfer), never an id from the new instance. A found portal
+		# has no opener; B and M are already locked on the entrance.
+		if not record.found:
+			xfer.opener_id = p.sim_id
+			record.opener_source_id = p.sim_id
+			record.opener_lobby_id = p.id
+		else:
+			xfer.opener_id = 0
+			xfer.opener_lp = 0
 		dest = _create_dungeon_instance(xfer, record.grants_persistent)
 		if dest == null:
 			_reject_portal(p, PB.ErrorCode.INSTANCE_NOT_FOUND, "dungeon unavailable or instance id space exhausted")
@@ -2795,6 +2807,24 @@ func _encode_instance_list(viewer: HostPlayer) -> PackedByteArray:
 		info.set_admitted_count(_admitted_count(record) if record != null else _occupants(inst, -1))
 		if inst.is_hearth():
 			info.set_display_name("The Hearth")
+		if record != null and record.found:
+			info.set_found(true)
+	# Found entrances that nobody has entered yet still belong in the open-portal list.
+	for value in _portal_records.values():
+		var rec: PortalRecord = value
+		if not rec.found or rec.instance != null:
+			continue
+		var portal: PortalSnapshot = rec.source.sim.portal_by_id(rec.portal_id) if rec.source != null and rec.source.sim != null else null
+		if portal == null:
+			continue
+		var found_info = listing.add_instances()
+		found_info.set_m100(portal.m100)
+		found_info.set_base_level(portal.base_level)
+		found_info.set_closed(_entrance_closed(rec))
+		found_info.set_dungeon_id(portal.dungeon_id)
+		found_info.set_capacity(rec.capacity)
+		found_info.set_admitted_count(_admitted_count(rec))
+		found_info.set_found(true)
 	return msg.to_bytes()
 
 
@@ -2838,6 +2868,7 @@ func _encode_portal(out, portal: PortalSnapshot, inst: HostInstance) -> void:
 		if record == null:
 			# An entrance must have host admission policy before advertising it.
 			out.set_closed(true)
+			out.set_found(portal.found)
 			return
 		out.set_capacity(record.capacity)
 		out.set_admitted_count(_admitted_count(record))
@@ -2846,6 +2877,7 @@ func _encode_portal(out, portal: PortalSnapshot, inst: HostInstance) -> void:
 		out.set_grants_persistent(record.grants_persistent)
 		if not record.persistent:
 			out.set_expire_tick(record.created_tick + _entrance_lifetime_ticks(record))
+		out.set_found(record.found or portal.found)
 
 
 ## Live bags in every instance, grouped by owner's lobby id:

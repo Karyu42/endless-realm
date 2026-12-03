@@ -2,6 +2,7 @@ extends GutTest
 ## Wilds Glasswater Seer: one elite, three lairs, a found-portal roll, and a
 ## Hearth announcement on respawn (dungeon-2.md SE-4, acceptance test 11).
 
+const PB := preload("res://src/net/proto/protocol_v1_pb.gd")
 const ORRERY := "sunken_orrery"
 const SEER := "glasswater_seer"
 
@@ -180,3 +181,131 @@ func test_missing_dungeon_id_drops_nothing() -> void:
 	_host.sim.kill_enemy_for_test(e.id)
 	for p in _host.sim.portals():
 		assert_ne(p.dungeon_id, ORRERY)
+
+
+
+func _drop_found_portal(max_seed: int = 80) -> PortalSnapshot:
+	var dropped: PortalSnapshot = null
+	for seed in range(1, max_seed + 1):
+		if _host != null:
+			_host.stop()
+		_host = LobbyHost.new(SimConfig.new())
+		_host.port = 0
+		_host.instance_seed = seed
+		_host.sim.set_world_seed(seed)
+		assert_eq(_host.apply_settings(LobbySettings.new()), OK)
+		var e := _seer()
+		_host.sim.kill_enemy_for_test(e.id)
+		for p in _host.sim.portals():
+			if p.kind == PortalSnapshot.KIND_ENTER and p.dungeon_id == ORRERY and p.found:
+				dropped = p
+				break
+		if dropped != null:
+			break
+	assert_not_null(dropped, "a found portal dropped in the seed search")
+	_host._sync_portal_records()
+	return dropped
+
+
+func test_found_portal_follows_entrance_lifetime_and_is_marked() -> void:
+	var dropped := _drop_found_portal()
+	assert_true(dropped.found)
+	var rec: LobbyHost.PortalRecord = _host._record_for(_host.instances[0], dropped.id)
+	assert_true(rec.found)
+	assert_eq(rec.opener_lobby_id, 0)
+	assert_false(_host._entrance_closed(rec))
+	var expire: int = rec.created_tick + LobbyHost.ENTRANCE_LIFETIME_TICKS
+	# Snapshot carries the found mark and the same lifetime as an opened entrance.
+	var a := _host.add_local_player()
+	_host.run_tick()
+	var msg = PB.ServerMessage.new()
+	assert_eq(msg.from_bytes(_host._encode_snapshot_for([], _host.instances[0], a)), PB.PB_ERR.NO_ERRORS)
+	var found_state = null
+	for st in msg.get_snapshot().get_portals():
+		if int(st.get_id()) == dropped.id:
+			found_state = st
+			break
+	assert_not_null(found_state)
+	assert_true(found_state.get_found())
+	assert_eq(found_state.get_expire_tick(), expire)
+	# Listed in the open-portal rows with the found mark, before anyone enters.
+	var list_msg = PB.ServerMessage.new()
+	assert_eq(list_msg.from_bytes(_host._encode_instance_list(_host._find_player(a))), PB.PB_ERR.NO_ERRORS)
+	var listed := 0
+	for info in list_msg.get_instance_list().get_instances():
+		if info.get_found() and info.get_dungeon_id() == ORRERY:
+			listed += 1
+			assert_eq(info.get_m100(), 100)
+			assert_false(info.get_closed())
+	assert_eq(listed, 1, "the unentered found entrance is in the open-portal list")
+	assert_eq(_host.last_wilds_announcement, "", "a found portal is not announced")
+	rec.created_tick = _host.tick - LobbyHost.ENTRANCE_LIFETIME_TICKS
+	assert_true(_host._entrance_closed(rec), "the entrance closes after the packed lifetime")
+
+
+func test_entering_a_found_portal_does_not_assign_an_opener() -> void:
+	var dropped := _drop_found_portal()
+	_host.join_in_wilds = true
+	var a := _host.add_local_player()
+	_host.run_tick()
+	var p := _host._find_player(a)
+	assert_true(p.instance.is_overworld())
+	_host.sim.place_player(p.sim_id, dropped.x, dropped.y)
+	_host.sim.get_player(p.sim_id).level = 20
+	_host.submit_local_input(a, InputIntent.from_raw(1, 0.0, 0.0, 0.0, false, true, 0, dropped.id))
+	_host.run_tick()
+	p = _host._find_player(a)
+	assert_true(p.instance.is_dungeon(), "the found entrance admits the player")
+	assert_eq(p.instance.dungeon_id, ORRERY)
+	var rec: LobbyHost.PortalRecord = _host._record_for(_host.instances[0], dropped.id)
+	assert_eq(rec.opener_lobby_id, 0, "a found portal still has no opener after entry")
+	assert_true(rec.found)
+	var list_msg = PB.ServerMessage.new()
+	assert_eq(list_msg.from_bytes(_host._encode_instance_list(p)), PB.PB_ERR.NO_ERRORS)
+	var listed := 0
+	for info in list_msg.get_instance_list().get_instances():
+		if info.get_found() and info.get_dungeon_id() == ORRERY:
+			listed += 1
+			assert_eq(info.get_instance(), p.instance.index)
+	assert_eq(listed, 1)
+
+
+func test_hearth_board_is_clear_and_reachable() -> void:
+	_host = _new_host()
+	var board: Vector2 = LobbyHost.HEARTH_BOARD
+	assert_eq(board, Vector2(12.0, 10.0))
+	assert_gt(board.x, 0.0)
+	assert_lt(board.x, LobbyHost.HEARTH_SIZE)
+	assert_gt(board.y, 0.0)
+	assert_lt(board.y, LobbyHost.HEARTH_SIZE)
+	var gate_gap: float = board.distance_to(LobbyHost.HEARTH_GATE)
+	assert_gt(gate_gap, LobbyHost.GATE_RADIUS + _host.hearth.sim.scaling().interact_accept_range_tiles)
+	var arrival_gap: float = board.distance_to(LobbyHost.HEARTH_ARRIVAL)
+	assert_gt(arrival_gap, 0.0)
+	# The v0.1 Hearth has no vendor or stash fixtures yet; only the gate is placed.
+	var other := 0
+	for portal in _host.hearth.sim.portals():
+		if portal.id != _host._hearth_gate_id:
+			other += 1
+		assert_gt(board.distance_to(Vector2(portal.x, portal.y)), portal.radius)
+	assert_eq(other, 0)
+	# The floor is open, so a player can walk from arrival to a tile inside
+	# the accept range of the board without leaving the Hearth.
+	var accept: float = _host.hearth.sim.scaling().interact_accept_range_tiles
+	assert_gt(accept, 0.0)
+	var stand := Vector2(board.x - 1.0, board.y)
+	assert_gte(stand.x, 0.0)
+	assert_lte(stand.x, LobbyHost.HEARTH_SIZE)
+	assert_true(_host.hearth.sim.scaling().in_accept_range(stand.distance_to(board)))
+	var a := _host.add_local_player()
+	_host.run_tick()
+	var p := _host._find_player(a)
+	assert_true(p.instance.is_hearth())
+	assert_not_null(_host.hearth.sim.get_player(p.sim_id))
+	_host.hearth.sim.place_player(p.sim_id, stand.x, stand.y)
+	var body := _host.hearth.sim.get_player(p.sim_id)
+	assert_almost_eq(body.x, stand.x, 0.0001)
+	assert_almost_eq(body.y, stand.y, 0.0001)
+	assert_true(_host.hearth.sim.scaling().in_accept_range(
+		SimConstants.interact_distance(body.x, body.y, board.x, board.y)
+	), "a player can stand in interact range of the board")

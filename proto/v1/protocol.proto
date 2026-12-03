@@ -120,6 +120,8 @@ message PortalState {
   bool grants_persistent = 15;
   // Host tick deadline for new admissions; 0 for persistent doors / markers.
   uint32 expire_tick = 16;
+  // A Wilds drop, not opened at the board. Same lifetime rules as an opened entrance.
+  bool found = 17;
 }
 
 // A personal loot bag on the ground (tile units). Item details stay
@@ -192,6 +194,8 @@ message InstanceInfo {
   // Packed dungeon id of a dungeon instance (for example "hollowmere_vault");
   // unset for the overworld. Public to every viewer who can see the row.
   string dungeon_id = 11;
+  // True when this row is a found (Wilds) entrance, including before anyone enters.
+  bool found = 12;
 }
 
 message OpenPortalOk {
