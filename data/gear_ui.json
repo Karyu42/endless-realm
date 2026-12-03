@@ -22,7 +22,7 @@
     "tier_up_one": "Tier-up to %s: %s Dust, %s Glint",
     "tier_up_batch": "Tier-up %d steps to %s: %s Dust, %s Glint",
     "tier_up_max": "Cannot raise this past %s",
-    "tier_up_invalid_steps": "Step count must be 1\u2013%d",
+    "tier_up_invalid_steps": "Step count must be 1–%d",
     "salvage": "Salvage: %s Dust",
     "sell": "Sell: %s Glint",
     "vendor_price": "Vendor: %s Glint",
@@ -40,5 +40,23 @@
     "bag_brown": "On-level or below",
     "bag_teal": "One tier above T*",
     "bag_gold": "Two or more tiers above T*"
+  },
+  "ledger_results": {
+    "UNSPECIFIED": "The request could not be completed.",
+    "OK": "Done.",
+    "NOT_OWNER": "You do not own that item.",
+    "FROZEN": "That item or wallet is frozen.",
+    "INSUFFICIENT_FUNDS": "Not enough Dust or Glint.",
+    "TIER_MAX": "This cannot be raised any further.",
+    "INVALID_STEPS": "Step count must be 1–1000.",
+    "ITEM_EQUIPPED": "Unequip this item first.",
+    "COMMAND_NOT_ALLOWED": "Only in the Hearth",
+    "INVALID_REQUEST": "That request was not valid.",
+    "INVALID_ITEM": "That item or offer was not found.",
+    "VENDOR_TIER": "The vendor does not offer that tier.",
+    "IDEMPOTENCY_CONFLICT": "That request does not match a previous one.",
+    "WALLET_FULL": "Your wallet cannot hold that much.",
+    "FAULT": "The request could not be completed.",
+    "DUPLICATE_ITEM": "That item is already in your inventory."
   }
 }
