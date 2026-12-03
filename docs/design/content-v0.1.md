@@ -4,6 +4,8 @@ Status: draft for review · Owner: Game Design · Audience: Gameplay Engineer, Q
 
 This spec turns `vision.md` into numbers the engineer can put straight into `data/`. `vision.md` stays the source of truth for every formula. This doc only adds base values, patterns and the few rules `vision.md` leaves open. Where the two overlap, it cites a vision section instead of restating the rule. If they ever disagree, `vision.md` wins and this doc gets a fix. Engine, netcode and persistence follow [`docs/tech/stack.md`](../tech/stack.md): Godot 4.7.2 client, the Godot game as the lobby host (listen server or `--headless`, vision §11 and the PR #14 amendment), host-local saves, 20 Hz ticks.
 
+Companion: gear tiers from T0 to T250,000 (stat formulas, tier-up costs, drop tables, worked tables, goldens) are in [`gear-tiers.md`](gear-tiers.md).
+
 All names and content are original. All numbers are starting values that Design can tune after playtests (vision §10, tuning ownership).
 
 Companion: [`dungeon-2.md`](dungeon-2.md) adds the second dungeon (the Sunken Orrery), its boss, its Wilds portal source and its Sigil.
