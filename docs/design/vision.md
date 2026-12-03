@@ -223,7 +223,7 @@ The minimum tier is 0. Item drop chance per kill is 4% for normal enemies and 10
 - **Rules:** a Sigil is not tradeable in v0.1 and has no level binding, so it can be used at any later level. It is consumed at the Hearth portal board to open that Sigil's dungeon (§6).
 - **Binding and revert:** a Sigil is bound to its buyer. Sigils tombstoned when a hardcore buyer falls are restored by a §7.3 incident revert, like any other tombstoned item (same `item_uid` and location). A deletion is never reverted; see `content-v0.1.md` §0.3 (Vault Sigil binding, Incident revert).
 
-Level-dependent sources and sinks (kill Glint, selling, the vendor, tier-ups, the Sigil, the respawn fee) all scale with `g` or `m` at the same slope, so inflation stays flat at any level. Stash pages and the Riftstone sinks are deliberately flat one-off or utility costs. Vendor gear is always 2 tiers behind on-level, so drops and tier-ups stay the main way to progress.
+Level-dependent sources and sinks (kill Glint, selling, the vendor, tier-ups, the Sigil, the respawn fee) all scale with `g` or `m` at the same slope, so inflation stays flat at any level. Stash pages and the Riftstone sinks are deliberately flat one-off or utility costs. Vendor gear is sold up to `max(0, T*(Lp) − 2)`, so T0 is always for sale and drops and tier-ups stay the main way to progress.
 
 Glint, Echo Dust and Riftstone can be traded between players (§8). Hardcore characters have separate wallets (§7). The cosmetic-only currency **Prism** is **[Later]**: it ships with the cosmetic store, and the first playable has no paid cosmetics (`stack.md` decision 6). It is never tradeable (D8).
 
