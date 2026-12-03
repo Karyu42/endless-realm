@@ -1879,13 +1879,19 @@ func grant_xp_tenths(amount: int) -> int:
 
 func _grant_xp_tenths_to(p: SimPlayerState, amount: int) -> int:
 	## Apply a raw tenths grant and resolve any number of level-ups. Returns levels gained.
+	## Level-ups stop at E_MAX (gear-tiers.md P3).
 	if amount <= 0:
 		return 0
+	if p.level >= SimScaling.E_MAX:
+		return 0
 	var old_max: int = _current_max_hp(p)
-	p.xp_tenths += amount
+	p.xp_tenths = Int64Math.add_sat(p.xp_tenths, amount)
 	var gained: int = 0
 	var guard: int = 0
 	while guard < 100000:
+		if p.level >= SimScaling.E_MAX:
+			p.xp_tenths = 0
+			break
 		var need: int = _scaling.xp_to_next_tenths(p.level)
 		if p.xp_tenths < need:
 			break
@@ -2010,9 +2016,13 @@ func _grant_kill_rewards(e: EnemyState, sim_tick: int) -> void:
 		var le: int = _player_le(p)
 		var xp: int = _scaling.credited_kill_tenths(e.content_level, le, rank)
 		_grant_xp_tenths_to(p, xp)
-		p.pending_glint += _loot.glint_for_kill(e.content_level, rank, _scaling)
+		p.pending_glint = Int64Math.add_sat(
+			p.pending_glint, _loot.glint_for_kill(e.content_level, rank, _scaling)
+		)
 		if rank == "boss":
-			p.pending_riftstone += _scaling.riftstone_yield(_instance_m100)
+			p.pending_riftstone = Int64Math.add_sat(
+				p.pending_riftstone, _scaling.riftstone_yield(_instance_m100)
+			)
 		var rolls: int = _loot.roll_count(rank, _instance_m100)
 		var looter_class: String = p.class_id if p.class_id != "" else "thornguard"
 		for i in range(rolls):
