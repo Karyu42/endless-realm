@@ -1990,10 +1990,10 @@ func _gear_hp(p: SimPlayerState) -> int:
 	var hp: int = 0
 	var armor: ItemState = p.inventory.equipped_armor
 	if armor != null:
-		hp += SimScaling.round_half_up(_loot.armor_hp_coef * _scaling.g(armor.tier))
+		hp += _scaling.scaled_stat(int(_loot.armor_hp_coef), armor.tier)
 	var charm: ItemState = p.inventory.equipped_charm
 	if charm != null and charm.charm_line == "hp":
-		hp += SimScaling.round_half_up(_loot.charm_hp_coef() * _scaling.g(charm.tier))
+		hp += _scaling.scaled_stat(int(_loot.charm_hp_coef()), charm.tier)
 	return hp
 
 
