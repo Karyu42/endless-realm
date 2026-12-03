@@ -69,7 +69,12 @@
         "portal_full",
         "instance_base_level",
         "instance_admitted",
-        "instance_closed"
+        "instance_closed",
+        "zone_hearth_safe",
+        "zone_wilds",
+        "gate_to_hearth",
+        "gate_to_wilds",
+        "class_change_hint"
       ],
       "properties": {
         "imports_ok": { "type": "string", "minLength": 1 },
@@ -107,7 +112,12 @@
         "portal_full": { "type": "string", "minLength": 1 },
         "instance_base_level": { "type": "string", "minLength": 1 },
         "instance_admitted": { "type": "string", "minLength": 1 },
-        "instance_closed": { "type": "string", "minLength": 1 }
+        "instance_closed": { "type": "string", "minLength": 1 },
+        "zone_hearth_safe": { "type": "string", "minLength": 1 },
+        "zone_wilds": { "type": "string", "minLength": 1 },
+        "gate_to_hearth": { "type": "string", "minLength": 1 },
+        "gate_to_wilds": { "type": "string", "minLength": 1 },
+        "class_change_hint": { "type": "string", "minLength": 1 }
       }
     },
     "import_messages": {

@@ -43,6 +43,8 @@ var _hint: Label
 var _seal_cue: Label
 var _seal_cue_left: float = 0.0
 var _saw_sealed: bool = false
+var _zone: Label
+var _class_hint: Label
 var _hp: Label
 var _level: Label
 var _xp: Label
@@ -126,6 +128,16 @@ func _ready() -> void:
 	_hint.name = "Hint"
 	_hint.add_theme_font_size_override("font_size", 16)
 	_hint.add_theme_color_override("font_color", Color(0.82, 0.9, 0.88))
+	_zone = Label.new()
+	_zone.name = "Zone"
+	_zone.add_theme_font_size_override("font_size", 16)
+	_zone.add_theme_color_override("font_color", Color(0.82, 0.9, 0.88))
+	_zone.visible = false
+	_class_hint = Label.new()
+	_class_hint.name = "ClassHint"
+	_class_hint.add_theme_font_size_override("font_size", 14)
+	_class_hint.add_theme_color_override("font_color", Color(0.82, 0.9, 0.88))
+	_class_hint.visible = false
 	_hp = Label.new()
 	_hp.name = "HP"
 	_hp.add_theme_font_size_override("font_size", 16)
@@ -187,6 +199,8 @@ func _ready() -> void:
 	margin.add_theme_constant_override("margin_top", 12)
 	var vbox := VBoxContainer.new()
 	vbox.add_child(_hint)
+	vbox.add_child(_zone)
+	vbox.add_child(_class_hint)
 	vbox.add_child(_hp)
 	vbox.add_child(_level)
 	vbox.add_child(_xp)
@@ -367,7 +381,7 @@ func _update_player_view() -> void:
 	_player.rotation = GameSession.interpolated_aim()
 	var snap := GameSession.curr_snapshot
 	var feel: FeelSettings = GameSession.feel()
-	if snap.player_flash_ticks > 0 and feel != null:
+	if snap.player_flash_ticks > 0 and feel != null and ZoneHudFormat.shows_player_taken_feedback(snap):
 		_player.color = feel.player_flash_color
 	else:
 		_player.color = PLAYER_COLOR
@@ -649,6 +663,12 @@ func _bag_in_range() -> bool:
 
 func _update_hud() -> void:
 	var snap := GameSession.curr_snapshot
+	var zone_text: String = ZoneHudFormat.zone_label(snap, _lobby_ui)
+	_zone.text = zone_text
+	_zone.visible = zone_text != ""
+	var class_text: String = ZoneHudFormat.class_change_hint(snap, _lobby_ui)
+	_class_hint.text = class_text
+	_class_hint.visible = class_text != ""
 	_hp.text = "HP %d / %d" % [snap.player_hp, snap.player_max_hp]
 	_level.text = "Lv %d" % snap.player_level
 	var need: int = snap.xp_to_next_tenths
@@ -699,8 +719,13 @@ func _update_hud() -> void:
 				_prompt.text = "E to enter %s  ·  E%d  %s" % [portal.dungeon_name, portal.content_level, m_label]
 			_loot_btn.text = "Enter"
 		else:
-			_prompt.text = "E to leave %s" % portal.dungeon_name
-			_loot_btn.text = "Leave"
+			var gate_text: String = ZoneHudFormat.gate_prompt(snap, portal, _lobby_ui)
+			if gate_text != "":
+				_prompt.text = gate_text
+				_loot_btn.text = "Enter"
+			else:
+				_prompt.text = "E to leave %s" % portal.dungeon_name
+				_loot_btn.text = "Leave"
 		if err_text != "":
 			_prompt.text = err_text + "  ·  " + _prompt.text
 		_prompt.visible = true
@@ -879,14 +904,20 @@ func _update_combat_floaters() -> void:
 		return
 	_float_tick = tick
 	var stack: float = feel.floater_stack_offset_px if feel != null else 0.0
+	var show_taken: bool = ZoneHudFormat.shows_player_taken_feedback(curr)
 	if GameSession.last_hits.size() > 0:
+		var feel_events: Array = []
 		for ev in GameSession.last_hits:
+			if ev.kind == HitEvent.KIND_PLAYER_TAKEN and not show_taken:
+				continue
 			var pos := Vector2(ev.x * SimConstants.TILE_PX, ev.y * SimConstants.TILE_PX)
 			if ev.kind == HitEvent.KIND_PLAYER_TAKEN:
 				pos = GameSession.interpolated_player_pixels()
 			var kind: int = DamageNumberPool.KIND_PLAYER_TAKEN if ev.kind == HitEvent.KIND_PLAYER_TAKEN else DamageNumberPool.KIND_DEALT
 			_float_pool.spawn(ev.amount, kind, pos.x, pos.y, stack)
-		_begin_hit_feel(GameSession.last_hits)
+			feel_events.append(ev)
+		if not feel_events.is_empty():
+			_begin_hit_feel(feel_events)
 	else:
 		_spawn_from_hp_diff(stack)
 	if _last_player_hp_for_heal >= 0 and curr.player_hp > _last_player_hp_for_heal:
@@ -903,7 +934,7 @@ func _update_combat_floaters() -> void:
 func _spawn_from_hp_diff(stack: float) -> void:
 	var curr := GameSession.curr_snapshot
 	var prev := GameSession.prev_snapshot
-	if _last_player_hp >= 0 and curr.player_hp < _last_player_hp:
+	if _last_player_hp >= 0 and curr.player_hp < _last_player_hp and ZoneHudFormat.shows_player_taken_feedback(curr):
 		var taken: int = _last_player_hp - curr.player_hp
 		var p := GameSession.interpolated_player_pixels()
 		_float_pool.spawn(taken, DamageNumberPool.KIND_PLAYER_TAKEN, p.x, p.y, stack)

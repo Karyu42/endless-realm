@@ -35,6 +35,12 @@ var ward_ticks: int = 0
 var invuln_ticks: int = 0
 var portals: Array[PortalSnapshot] = []
 var hazards: Array[HazardState] = []
+## Host-set zone id from LocalSim.configure_zone(); empty is the Wilds default.
+var zone_id: String = ""
+## True only for the Hearth (configure_zone(ZONE_HEARTH) and not a dungeon).
+var is_town: bool = false
+var dungeon_id: String = ""
+var dungeon_name: String = ""
 ## vision §6.1 rule 6a: the boss arena is sealed from first damage until it lifts.
 var arena_sealed: bool = false
 var seal_tick: int = -1
@@ -87,6 +93,10 @@ func duplicate_snapshot() -> WorldSnapshot:
 	copy.invuln_ticks = invuln_ticks
 	copy.portals = portals.duplicate()
 	copy.hazards = hazards.duplicate()
+	copy.zone_id = zone_id
+	copy.is_town = is_town
+	copy.dungeon_id = dungeon_id
+	copy.dungeon_name = dungeon_name
 	copy.arena_sealed = arena_sealed
 	copy.seal_tick = seal_tick
 	copy.seal_segments = seal_segments.duplicate()
