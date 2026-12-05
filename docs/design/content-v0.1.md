@@ -12,6 +12,10 @@ Companion: [`dungeon-2.md`](dungeon-2.md) adds the second dungeon (the Sunken Or
 
 Companion: [`playtest-warden.md`](playtest-warden.md), the first-playtest tuning checklist for the Tallow Warden.
 
+Companion: [`classes-2.md`](classes-2.md) adds two more classes (the Spindlewright and the Kilnsworn), each with its own weapon type and ability.
+
+Companion: [`overworld.md`](overworld.md) adds endless Reaches of the Wilds, their rosters, the elites that drop dungeon portals, and the Hearth gate and Reach Board.
+
 ---
 
 ## 0. Conventions and rules this spec relies on
@@ -60,7 +64,7 @@ These fill gaps in `vision.md` and don't change any of its formulas:
 
 ## 1. Classes
 
-Stats, Focus (100, 5/s regen), costs, cooldowns and the ability rules are in vision §2. Stride and Tempo are fixed, with at most +10% from gear (D6). This section adds weapon patterns and the numbers vision leaves open. HP and Ward scale with `m(Le)` (vision §3.2a).
+Stats, Focus (100, 5/s regen), costs, cooldowns and the ability rules are in vision §2. Stride and Tempo are fixed, with at most +10% from gear (D6). This section adds weapon patterns and the numbers vision leaves open for the three v0.1 classes. The Spindlewright and the Kilnsworn, their weapons and abilities, are in `classes-2.md`. HP and Ward scale with `m(Le)` (vision §3.2a).
 
 **Focus timing:** Focus regen is applied at the **end of the tick**, after any spend on that tick. Same-tick regen therefore can't pay for a cast. A cast on tick t needs `Focus ≥ cost` from the Focus left at the end of tick t−1.
 
@@ -218,7 +222,7 @@ With vision §3.5 scaling, an 8-player boss has ×6.25 HP against about ×8 DPS,
 
 - **Respawn:** 20 s after a death, at a random walkable point in the same ring at least 12 tiles from every player. An enemy's level is fixed when it spawns, from its spawn point.
 - **Leash:** if an enemy is pulled more than 16 tiles from its spawn point, or into another ring, it walks back and heals to full.
-- **Mirebell Matron:** two are alive in ring 4 at a time, at 2 of 4 fixed lairs. Each respawns 4 min after she dies, and the server announces it in the Hearth: "The Matron's bells ring in the Hollow Heart." With the vision §6 found-portal chance of 10%, that is about one free portal every 20 min per world.
+- **Mirebell Matron:** two are alive in ring 4 at a time, at 2 of 4 fixed lairs at `(r, angle)` = (5, 200°), (10, 290°), (21, 80°) and (28, 350°), levels `e` = 20, 19, 17 and 16 (`overworld.md` §4). Each respawns 4 min after the 5 s loot window ends (overworld §4.2), and the server announces it in the Hearth: "The Matron's bells ring in the Hollow Heart." With the vision §6 found-portal chance of 10%, that is about one free portal every 20 min per world.
 
 ### 2.2 Stat table
 `baseHP`, `baseWard` and the damage values are what goes into the formulas (vision §3.2): `HP = baseHP × m(E)`, `Damage = baseDmg × m(E)`, `Ward = baseWard × m(E)`. The "HP at band" column shows the result at the lowest and highest level of each band.
@@ -261,12 +265,12 @@ For **timer-triggered patterns** (`trigger: timer`), "every X s" is measured fro
 
 **Cinderwisp** (floating ember, pairs)
 - AI: on aggro it orbits the target at radius 4 tiles, at 90°/s around the target's live position. Each wisp picks a direction at spawn (50/50).
-- `wisp_spiral`: 1 bullet every 0.2 s for 2.0 s (10 bullets). The first bullet is aimed, and each next one is rotated +25°. Speed 5, range 7.5, size S. Then a 2.0 s pause before repeating.
+- `wisp_spiral`: 1 bullet every 0.2 s for 2.0 s (10 bullets). The first bullet is aimed, that aim is locked, later emits do not re-aim, and each next one is rotated +25°. Speed 5, range 7.5, size S. Then a 2.0 s pause before repeating.
 
 **Gloomlantern Sentinel** (slow lantern-headed golem)
 - AI: walks toward the target at 1.2 tiles/s and stops at 5 tiles. Aggro radius 10.
 - It alternates two attacks with a 1.25 s gap between them. The alternation and the gap are **`enemies.json` AI steps**, not pattern fields: `wait 25` → `fire lantern_ring` → `wait 25` → `fire lantern_fan` → repeat, with `approach` (stop at 5 tiles) running in parallel. The first `fire` is 25 ticks after aggro.
-  - `lantern_ring`: 12 bullets in a ring (30° apart), speed 5, range 10, size M, 18 damage. Each new ring is rotated +15° from the last one.
+  - `lantern_ring`: 12 bullets in a ring (30° apart), speed 5, range 10, size M, 18 damage. Each new lantern_ring is rotated +15° from the last lantern_ring (this pattern's own volley count, not the shared ring-and-fan count).
   - `lantern_fan`: 5 bullets in a fan with 60° total spread, aimed, speed 8, range 8, size M, 20 damage.
 
 **Thornwing Harrier** (thorn-feathered raptor)
@@ -278,7 +282,7 @@ For **timer-triggered patterns** (`trigger: timer`), "every X s" is measured fro
 **Mirebell Matron** (elite: a swamp hag who carries a ring of bells)
 - AI: slow chase at 1.5 tiles/s, stays 4–6 tiles away. Aggro radius 12, `deaggro_radius` 20. She doesn't leash while any eligible player is within 20 tiles.
 - She runs a fixed sequence on repeat:
-  1. `matron_tolling` (3.0 s): a 3-arm spiral. Arms are 120° apart and emit 1 bullet each every 0.15 s, rotating +12° per emit. Speed 4.5, range 9, size M, 16 damage.
+  1. `matron_tolling` (3.0 s): a 3-arm spiral. Arms are 120° apart and emit 1 bullet each every 0.15 s, rotating +12° per emit. Aim locks at emit 0; later emits do not re-aim. Speed 4.5, range 9, size M, 16 damage.
   2. `matron_peal` (1.0 s): two volleys 0.5 s apart. Each volley is 7 bullets in a fan with 70° total spread, aimed, speed 7, range 10.5, size M, 22 damage.
   3. `matron_brood`: below 50% HP only, once every second cycle. She summons 3 Burrmites at her level next to her. They give no loot, XP or Glint, and a cap of 6 summons can be alive at once.
   4. A 1.5 s pause.
@@ -387,7 +391,7 @@ A towering warden made of stacked, melting candles. It carries a lantern-staff, 
 The thresholds are fractions of the scaled max HP. A transition happens on the first tick HP is at or below the threshold. During a transition the boss takes no damage, and bullets already in flight continue.
 
 **Phase 1, "Steady Flame" (100% to 66%)**: the boss walks slowly toward the arena center and drifts around it.
-- `warden_wickring`: 16 bullets in a ring (22.5° apart), speed 5, range 12, size M, 22 damage, every 1.6 s. Each ring is rotated +11.25° from the last.
+- `warden_wickring`: 16 bullets in a ring (22.5° apart), speed 5, range 12, size M, 22 damage, every 1.6 s. Each wickring is rotated +11.25° from the last wickring (this pattern's own volley count).
 - `warden_drip`: a fan of 3 bullets with 20° total spread, aimed, speed 8, range 12, size L, 28 damage. It fires every 1.0 s, offset 0.5 s from the ring.
 
 **Transition at 66%, "Melt"** (2.0 s): the boss can't be damaged and its crown flame turns orange. It spawns 4 Waxen Acolytes, one in each corner. Their HP uses the normal-enemy scaling with the boss fight's `n`, and they drop no loot.
@@ -395,7 +399,7 @@ The thresholds are fractions of the scaled max HP. A transition happens on the f
 - **Scaling:** the adds and the boss use the boss encounter's `n_peak` (vision §3.5, §6.1 rule 6a). Players count by being in range, not by dealing damage or giving input.
 
 **Phase 2, "Guttering" (66% to 33%)**: a 6.0 s loop.
-- `warden_spiral` (0–4 s): a 4-arm spiral. Arms are 90° apart and emit 1 bullet each every 0.1 s, rotating +9° per emit. Speed 4, range 12, size S, 20 damage.
+- `warden_spiral` (0–4 s): a 4-arm spiral. Arms are 90° apart and emit 1 bullet each every 0.1 s, rotating +9° per emit. Aim locks at emit 0; later emits do not re-aim. Speed 4, range 12, size S, 20 damage.
 - `warden_pools`: at the start of each loop, one telegraphed wax pool under each of up to 3 random living players in the arena. Each pool has radius 1.5 tiles and a 1.0 s telegraph, then stays active for 4.0 s (5.0 s in total; the 4.0 s does not include the telegraph). A player standing in it takes 15 damage every 0.5 s and moves at −30% Stride. This is a debuff, not a stat change, so the D6 cap doesn't apply.
 - `warden_lunge_fan` (4–6 s): 2 fans 1.0 s apart. Each fan is 5 bullets with 50° total spread, aimed, speed 9, range 13.5, size L, 30 damage.
 
@@ -412,8 +416,8 @@ The thresholds are fractions of the scaled max HP. A transition happens on the f
 There are two ways in.
 
 **A. Found portal (Wilds, free, M = 1.00).**
-- Portal chance is set per elite (vision §6). The Mirebell Matron has a 10% chance to leave a Hollowmere Vault portal when it dies. With 2 Matrons alive and a 4 min respawn plus about 25 s solo kill time, that works out to about one free Vault portal every 20 min per world. The Glasswater Seer has a 15% chance to leave a Sunken Orrery portal (`dungeon-2.md`).
-- A found Vault portal is M = 1.00 with no deposit and no opener. B is the higher of 10 and the Matron's level, so E is 16–20.
+- Portal chance is set per elite (vision §6). The Mirebell Matron has a 10% chance to leave a Hollowmere Vault portal when it dies. With 2 Matrons alive and a 4 min respawn plus about 25 s solo kill time, that works out to about one free Vault portal every 20 min per world. The Briarhorn Stag is a second Vault source, at 10%, in ring 2 (`overworld.md`). The Glasswater Seer has a 15% chance to leave a Sunken Orrery portal (`dungeon-2.md`). The Gravelamp Sexton is a second Orrery source, at 6%, in ring 3 (`overworld.md`).
+- A found Vault portal is M = 1.00 with no deposit and no opener. B is the higher of 10 and the elite's level, so a Matron portal is E 16–20 (`Lp ≥ 8`) and a Stag portal is E 10 (`Lp ≥ 5`).
 - Lifetimes, the join floor and the player cap are as in vision §6.1.
 
 **B. Opened portal (Hearth portal board, chosen M).**
@@ -454,12 +458,16 @@ Each item has one base type, a tier T, and a server-minted `item_uid` (vision §
 | Wilds normal enemy | 4% | 1 | Normal | — |
 | Vault normal enemy | 4% | 1 | Normal | — |
 | Mirebell Matron (elite) | 4% | 1 | Normal | Found portal 10% (vision §6) |
+| Briarhorn Stag (elite) | 4% | 1 | Normal | Found portal 10%, `hollowmere_vault` (`overworld.md`) |
+| Gravelamp Sexton (elite) | 4% | 1 | Normal | Found portal 6%, `sunken_orrery` (`overworld.md`) |
+| Glasswater Seer (elite) | 4% | 1 | Normal | Found portal 15%, `sunken_orrery` (`dungeon-2.md`) |
 | Tallow Warden (boss) | 100% | 2 + extra rolls (vision §6) | Boss | Riftstone (§4.4) |
 | Boss phase adds / Matron summons | 0% | — | — | — |
 
-- **`found_portal_dungeon`:** required on every loot table row that drops a portal (`found_portal_chance` > 0), with no default. The Matron row is `"hollowmere_vault"`. `validate-data` rejects a portal-dropping row that leaves the field out, or that names a dungeon file that does not exist.
+- **`found_portal_dungeon`:** required on every loot table row that drops a portal (`found_portal_chance` > 0), with no default. The Matron and Stag rows are `"hollowmere_vault"`; the Seer and Sexton rows are `"sunken_orrery"`. `validate-data` rejects a portal-dropping row that leaves the field out, or that names a dungeon file that does not exist.
 - **Slot weights** for every item roll: weapon 40, armor 35, charm 25.
-- **Weapon class:** 70% the looter's class, and 15% for each of the other two (that 30% feeds trading).
+- **Weapon class (current):** 70% the looter's class, and 15% for each of the other two (that 30% feeds trading). `loot.json` and `validate-data.py` stay at `{ "own": 70, "other_each": 15 }` with the check `own + 2 × other_each = 100` until SE claim C2-S1 lands.
+- **P2 target** (`classes-2.md`, C2-S1): `{ "own": 68, "other_each": 8 }`. 68% of weapon drops are the looter's class and 8% each for the other four (32% feeds trading). The check becomes `own + (N − 1) × other_each = 100`, where `N` is `len(class_order)` (68 + 4 × 8 = 100 with five classes).
 
 ### 4.3 Tier roll against content level and M
 1. Take the content level `E`:
@@ -534,7 +542,7 @@ data/
 |---|---|---|
 | `fan` | N bullets spread evenly across a total arc. N = 1 is a single shot. | `count`, `spread_deg` |
 | `ring` | N bullets 360°/N apart | `count`, `skip` (optional: `{consecutive, start: int or "rng"}`) |
-| `spiral` | K arms that each emit one bullet every interval, rotating as they go. Emits happen at ticks 0, e, 2e … **strictly less than** `duration_ticks` (exclusive), so `wisp_spiral` (e 4, duration 40) gives 10 emits. **Defaults:** `aim: "aimed"` (arm 0 points at the target on emit 0; the other arms are offset by 360°/K) and `start_angle_deg: 0`. `matron_tolling` and `warden_spiral` use these defaults | `arms`, `emit_interval_ticks`, `rotate_per_emit_deg`, `duration_ticks` (0 = until the phase ends) |
+| `spiral` | K arms that each emit one bullet every interval, rotating as they go. Emits happen at ticks 0, e, 2e … **strictly less than** `duration_ticks` (exclusive), so `wisp_spiral` (e 4, duration 40) gives 10 emits. **Defaults:** `aim: "aimed"` (arm 0 points at the target on emit 0 and that aim is locked; later emits do not re-aim; the other arms are offset by 360°/K) and `start_angle_deg: 0`. `matron_tolling` and `warden_spiral` use these defaults | `arms`, `emit_interval_ticks`, `rotate_per_emit_deg`, `duration_ticks` (0 = until the phase ends) |
 | `burst` | Repeats a child pattern N times | `repeats`, `interval_ticks`, `reaim` (bool), `angle_offset_per_repeat_deg`, `child` (inline pattern) |
 | `line_drop` | While the source moves, emits bullets at angles relative to its heading | `emit_interval_ticks`, `emits`, `angles_rel_heading_deg[]` |
 | `hazard` | A ground area that hurts and/or slows players inside it. Each pool is **placed at the target's position on the spawn tick**, when the telegraph starts, and doesn't move. The telegraph runs `telegraph_ticks` with no effect, then the pool is active for `duration_ticks`. Damage applies on active ticks 0, t, 2t … < duration. `warden_pools`: 20-tick (1.0 s) telegraph, then 80 ticks (4.0 s) active, 5.0 s in total, so a player who stays in it takes at most 8 hits | `shape` (`circle` or `cell`), `radius`, `placement` (`under_targets`), `max_targets`, `telegraph_ticks`, `duration_ticks`, `tick_interval_ticks`, `damage_key`, `slow_pct` |
@@ -547,7 +555,7 @@ data/
 - `speed`, `range`, `size`, `damage_key`
 - `aim`: `aimed` (at the target), `fixed` (absolute), or `heading` (the source's facing)
 - `start_angle_deg`
-- **Per-volley angle:** `rotate_per_fire_deg` adds k × value on volley k. `angle_offset_cycle_deg[]` adds `list[k mod len]` on volley k. Use one or the other.
+- **Per-volley angle:** `rotate_per_fire_deg` adds k × value on volley k, where k is that pattern's own fire count, not the enemy's shared volley count. So `lantern_ring` and `warden_wickring` step once per their own volley, even when the enemy also fires other patterns. `angle_offset_cycle_deg[]` adds `list[k mod len]` on volley k of that pattern. Use one or the other.
 - `trigger`:
   - `timer`: from an AI loop or a phase loop
   - `ai_step`: fired by an AI `fire` step
@@ -686,7 +694,7 @@ The charges, dives, pounces and the Matron's summon are AI actions with contact 
 | Every `*_ticks` value is a non-negative integer; enums (`aim`, `trigger`, `size`, `rank`) are valid | JSON Schema |
 | Every `pattern` reference (in AI steps, phase loops and `child`) resolves to an id in `patterns.json` | `make data-validate` script |
 | Every pattern's `damage_key` resolves to a key in the `base.damage` map of **every** enemy that uses that pattern (hazards included). An unused `damage_key` on an enemy is a warning | `make data-validate` script |
-| Each tier row's weights, `slot_weights` and `weapon_class_weights` (own + 2 × other_each) sum to 100 | `make data-validate` script |
+| Each tier row's weights, `slot_weights` and `weapon_class_weights` (own + 2 × other_each) sum to 100. Until C2-S1, this is the current check. The P2 target is `own + (N − 1) × other_each = 100` with `own` 68 / `other_each` 8 (`classes-2.md`) | `make data-validate` script |
 | Every loot table row with `found_portal_chance` > 0 has `found_portal_dungeon` set to an existing dungeon id. There is no default. A missing, empty or unknown value is rejected | `make data-validate` script |
 | A golden fixture for each pattern (seed plus tick to positions) passes on both Go and GDScript | CI `fixtures-parity` job |
 

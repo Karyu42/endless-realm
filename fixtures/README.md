@@ -43,6 +43,11 @@ named streams. Draws happen only when a field asks for rng, in this order:
 No other field in v1 of this pack consumes a draw. Add new draws at the end of
 this list so existing fixtures stay stable.
 
+`hazard` shape `cell` (dungeon-2.md §3.4) draws with `pcg32_init(seed, 1)` then
+`bounded(len(list))`, implemented as `uint32() % n`, once per accepted cell and
+once per rejected edge redraw. Goldens are `fixtures/hazards/tide_cells.json`.
+This stream is separate from v1 ring-skip draws.
+
 `fixtures/pcg32/known.json` lists official first outputs for fixed
 `(initstate, initseq)` pairs. Both sides must match these bits exactly.
 
@@ -96,3 +101,53 @@ is the emit index (0, 1, 2…): arm *i* fires at
 `acolyte_cross` is `type: burst`; `volley_index` is the repeat index, and
 `angle_offset_per_repeat_deg` is applied to the child volley. Hazard patterns
 emit no bullets.
+
+## Tether
+
+`type: tether` (dungeon-2.md §3.5) draws with `pcg32_init(seed, 1)` then
+`uint32() % n` once for the first player in the living-in-arena list sorted
+by entity id, and once for the second player over the remaining eligible
+ids. With 3 or more living players the previous unordered pair is excluded
+from the second roll when that still leaves a candidate. Goldens are
+`fixtures/tethers/pairs.json`. This stream is separate from v1 ring-skip draws.
+
+## Gear
+
+JSON in `fixtures/gear/`. This directory is **not** read by the PCG32 or
+pattern loaders (`fixtures/pcg32/known.json`, `fixtures/patterns/*.json`).
+A Go runner should open these paths directly:
+
+- `fixtures/gear/golden.json` — the gear-tiers.md §9 map, `id → number or "dust/glint" string`. `cum.max` is the cumulative Glint to `T_MAX` as a JSON number (`781278125000`).
+- `fixtures/gear/cases.json` — the file to recompute. Object with `version` (currently `1`), `limits`, and a `cases` array. Each case is:
+
+```
+{
+  "id": "g100.0",
+  "fn": "g100",
+  "in": { ... },
+  "expect": { ... },
+  "notes": "optional"
+}
+```
+
+`fn` is one of: `g100`, `scaled_stat`, `weapon_damage_hundredths`,
+`weapon_damage_x2`, `t_star`, `t_eff`, `div_half_up`, `salvage`, `sell`,
+`vendor`, `tierup_step`, `tierup_sum`, `tierup_batch`, `ttk_row`.
+
+Integer fields in `in` and `expect` are JSON numbers when they fit in the
+exact float64 integer range (`|n| ≤ 2^53 − 1`). Larger magnitudes are
+decimal strings. Parse both as `int64` (Go: `json.Number` / `strconv.ParseInt`;
+do not decode these files into `float64`).
+
+`tierup_step` is the cost to step into `into_tier`. `tierup_sum` is the
+arithmetic sum of `steps` from `from_tier` (used for `cum.*`, including
+`cum.max`, which is larger than `tier_up_batch_max`). `tierup_batch` is the
+transaction: `steps` must be in `1..=tier_up_batch_max`, and a step that
+would pass `T_MAX` sets `expect.refused` to `TIER_MAX` with dust and glint
+0; out-of-range `steps` sets `INVALID_STEPS`. `ttk_row` is the §6.3
+Gleamwright / Gloomlantern row at matching `E = max(1, 5 T)` (`player_hit`,
+`enemy_hit`, `content_level`).
+
+Recompute from the packed `SimScaling` / `GearTiers` functions (and the
+packed loot weapon and armor coefficients). Do not edit `loot.json` to
+satisfy a fixture.

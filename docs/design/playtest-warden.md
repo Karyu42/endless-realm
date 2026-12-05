@@ -71,7 +71,7 @@ The bands for `n ≥ 2` are this doc's reading of the spec (the solo band's −6
 - **Measure:** `WARDEN_FIGHT_START`, `WARDEN_PHASE`, `WARDEN_FIGHT_END`. Phase length is the gap between consecutive `WARDEN_PHASE` ticks. Use only clears. For wipes, record the phase reached.
 - **Target:** damage time per the table above (spec 89–106 s solo). Each of `p1`, `p2`, `p3` is **28–38% of damage time**. The thresholds are 66% and 33% of scaled max HP, so a roughly even split is expected, but a phase with lower DPS uptime (for example `p3`, where the boss is anchored and bullets are dense) will run long.
 - **Knob (order 1):** `enemies.json` → `tallow_warden.base.hp` (spec 5500). This moves all three phases together.
-- **Range:** 4400–6600 (±20%). Retune `base.hp` only against the median of all three classes. A single class that is off by more than 10% of the median goes to Design (class DPS, content §1.4), not to `base.hp`.
+- **Range:** 4400–6600 (±20%). Retune `base.hp` only when every class's damage time stays within 10% of that class's own Warden solo target in `classes-2.md` §7.2 (Thornguard 88.6 s, Gleamwright 104.9 s, Driftrunner 90.4 s, Spindlewright 101.7 s, Kilnsworn 101.3 s). A class that is off by more than 10% of its own target goes to Design (class DPS, content §1.4 and `classes-2.md`), not to `base.hp`.
 - **Phase-split knob (order 2):** `phases[p1].hp_above` (0.66) and `phases[p2].hp_above` (0.33). Only touch them if the split is outside 28–38% after `base.hp` is right. Range ±0.05. Keep `p1.hp_above > p2.hp_above`.
 
 ### 3.2 Damage taken per phase
@@ -182,7 +182,7 @@ The bands for `n ≥ 2` are this doc's reading of the spec (the solo band's −6
 - **Measure:** `WARDEN_FIGHT_END.outcome`, per slot class.
 - **Target (proposed):**
   - At least **50%** of attempts 2 and up clear, for each class, among testers who are comfortable with the game.
-  - Damage time per class is in the solo band (89–106 s) and within 10% of the median of the three classes.
+  - Damage time per class is within 10% of that class's own Warden solo target in `classes-2.md` §7.2 (Thornguard 88.6 s, Gleamwright 104.9 s, Driftrunner 90.4 s, Spindlewright 101.7 s, Kilnsworn 101.3 s).
   - No class needs the enrage window (3.7) to win.
   - Thornguard has to stand inside 2–3 tiles of a boss with a 1.2-tile radius, and contact damage is 40. If Thornguard's clear rate is more than 25 points below the others, report it to Design as a class balance item, not as a Warden knob.
 - **Knobs:** none of its own. Use the knobs in 3.1–3.3 in the order in section 4, and re-check this row last.

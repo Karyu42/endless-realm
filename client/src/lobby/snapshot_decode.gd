@@ -174,17 +174,30 @@ static func _marker_name(def: DungeonDef, marker_id: String) -> String:
 static func instance_from_info(info) -> Dictionary:
 	if info == null:
 		return {}
-	return {
+	var row := {
 		"instance": int(info.get_instance()),
 		"m100": int(info.get_m100()),
 		"seed": int(info.get_seed()),
 		"player_count": int(info.get_player_count()),
 		"is_default": bool(info.get_is_default()),
 		"base_level": int(info.get_base_level()),
-		"capacity": int(info.get_capacity()),
-		"admitted_count": int(info.get_admitted_count()),
 		"closed": bool(info.get_closed()),
+		"display_name": "",
 	}
+	# Proto3 uint32: an unset field and 0 look the same, and has_capacity()
+	# is true for the default 0. A published capacity is always > 0 (#100),
+	# so only copy the pair when capacity is set; do not invent 0/0.
+	if info.has_method("get_capacity"):
+		var capacity: int = int(info.get_capacity())
+		if capacity > 0:
+			row["capacity"] = capacity
+			var admitted: int = 0
+			if info.has_method("get_admitted_count"):
+				admitted = int(info.get_admitted_count())
+			row["admitted_count"] = admitted
+	if info.has_method("get_display_name"):
+		row["display_name"] = String(info.get_display_name())
+	return row
 
 
 static func instances_from_list(listing) -> Array:

@@ -1150,6 +1150,21 @@ class Snapshot:
 		service.field = __admitted_portal_ids
 		data[__admitted_portal_ids.tag] = service
 		
+		__zone_id = PBField.new("zone_id", PB_DATA_TYPE.STRING, PB_RULE.OPTIONAL, 6, true, DEFAULT_VALUES_3[PB_DATA_TYPE.STRING])
+		service = PBServiceField.new()
+		service.field = __zone_id
+		data[__zone_id.tag] = service
+		
+		__is_town = PBField.new("is_town", PB_DATA_TYPE.BOOL, PB_RULE.OPTIONAL, 7, true, DEFAULT_VALUES_3[PB_DATA_TYPE.BOOL])
+		service = PBServiceField.new()
+		service.field = __is_town
+		data[__is_town.tag] = service
+		
+		__gate_ready_tick = PBField.new("gate_ready_tick", PB_DATA_TYPE.UINT32, PB_RULE.OPTIONAL, 8, true, DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32])
+		service = PBServiceField.new()
+		service.field = __gate_ready_tick
+		data[__gate_ready_tick.tag] = service
+		
 	var data = {}
 	
 	var __tick: PBField
@@ -1206,6 +1221,45 @@ class Snapshot:
 		__admitted_portal_ids.value.clear()
 	func add_admitted_portal_ids(value : int) -> void:
 		__admitted_portal_ids.value.append(value)
+	
+	var __zone_id: PBField
+	func has_zone_id() -> bool:
+		if __zone_id.value != null:
+			return true
+		return false
+	func get_zone_id() -> String:
+		return __zone_id.value
+	func clear_zone_id() -> void:
+		data[6].state = PB_SERVICE_STATE.UNFILLED
+		__zone_id.value = DEFAULT_VALUES_3[PB_DATA_TYPE.STRING]
+	func set_zone_id(value : String) -> void:
+		__zone_id.value = value
+	
+	var __is_town: PBField
+	func has_is_town() -> bool:
+		if __is_town.value != null:
+			return true
+		return false
+	func get_is_town() -> bool:
+		return __is_town.value
+	func clear_is_town() -> void:
+		data[7].state = PB_SERVICE_STATE.UNFILLED
+		__is_town.value = DEFAULT_VALUES_3[PB_DATA_TYPE.BOOL]
+	func set_is_town(value : bool) -> void:
+		__is_town.value = value
+	
+	var __gate_ready_tick: PBField
+	func has_gate_ready_tick() -> bool:
+		if __gate_ready_tick.value != null:
+			return true
+		return false
+	func get_gate_ready_tick() -> int:
+		return __gate_ready_tick.value
+	func clear_gate_ready_tick() -> void:
+		data[8].state = PB_SERVICE_STATE.UNFILLED
+		__gate_ready_tick.value = DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32]
+	func set_gate_ready_tick(value : int) -> void:
+		__gate_ready_tick.value = value
 	
 	func _to_string() -> String:
 		return PBPacker.message_to_string(data)
@@ -1865,6 +1919,403 @@ class LeaveInstance:
 			return PB_ERR.PARSE_INCOMPLETE
 		return result
 	
+class ChangeClass:
+	func _init():
+		var service
+		
+		__class_id = PBField.new("class_id", PB_DATA_TYPE.STRING, PB_RULE.OPTIONAL, 1, true, DEFAULT_VALUES_3[PB_DATA_TYPE.STRING])
+		service = PBServiceField.new()
+		service.field = __class_id
+		data[__class_id.tag] = service
+		
+	var data = {}
+	
+	var __class_id: PBField
+	func has_class_id() -> bool:
+		if __class_id.value != null:
+			return true
+		return false
+	func get_class_id() -> String:
+		return __class_id.value
+	func clear_class_id() -> void:
+		data[1].state = PB_SERVICE_STATE.UNFILLED
+		__class_id.value = DEFAULT_VALUES_3[PB_DATA_TYPE.STRING]
+	func set_class_id(value : String) -> void:
+		__class_id.value = value
+	
+	func _to_string() -> String:
+		return PBPacker.message_to_string(data)
+		
+	func to_bytes() -> PackedByteArray:
+		return PBPacker.pack_message(data)
+		
+	func from_bytes(bytes : PackedByteArray, offset : int = 0, limit : int = -1) -> int:
+		var cur_limit = bytes.size()
+		if limit != -1:
+			cur_limit = limit
+		var result = PBPacker.unpack_message(data, bytes, offset, cur_limit)
+		if result == cur_limit:
+			if PBPacker.check_required(data):
+				if limit == -1:
+					return PB_ERR.NO_ERRORS
+			else:
+				return PB_ERR.REQUIRED_FIELDS
+		elif limit == -1 && result > 0:
+			return PB_ERR.PARSE_INCOMPLETE
+		return result
+	
+class TierUp:
+	func _init():
+		var service
+		
+		__item_uid = PBField.new("item_uid", PB_DATA_TYPE.STRING, PB_RULE.OPTIONAL, 1, true, DEFAULT_VALUES_3[PB_DATA_TYPE.STRING])
+		service = PBServiceField.new()
+		service.field = __item_uid
+		data[__item_uid.tag] = service
+		
+		__steps = PBField.new("steps", PB_DATA_TYPE.UINT32, PB_RULE.OPTIONAL, 2, true, DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32])
+		service = PBServiceField.new()
+		service.field = __steps
+		data[__steps.tag] = service
+		
+		__request_id = PBField.new("request_id", PB_DATA_TYPE.UINT64, PB_RULE.OPTIONAL, 3, true, DEFAULT_VALUES_3[PB_DATA_TYPE.UINT64])
+		service = PBServiceField.new()
+		service.field = __request_id
+		data[__request_id.tag] = service
+		
+	var data = {}
+	
+	var __item_uid: PBField
+	func has_item_uid() -> bool:
+		if __item_uid.value != null:
+			return true
+		return false
+	func get_item_uid() -> String:
+		return __item_uid.value
+	func clear_item_uid() -> void:
+		data[1].state = PB_SERVICE_STATE.UNFILLED
+		__item_uid.value = DEFAULT_VALUES_3[PB_DATA_TYPE.STRING]
+	func set_item_uid(value : String) -> void:
+		__item_uid.value = value
+	
+	var __steps: PBField
+	func has_steps() -> bool:
+		if __steps.value != null:
+			return true
+		return false
+	func get_steps() -> int:
+		return __steps.value
+	func clear_steps() -> void:
+		data[2].state = PB_SERVICE_STATE.UNFILLED
+		__steps.value = DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32]
+	func set_steps(value : int) -> void:
+		__steps.value = value
+	
+	var __request_id: PBField
+	func has_request_id() -> bool:
+		if __request_id.value != null:
+			return true
+		return false
+	func get_request_id() -> int:
+		return __request_id.value
+	func clear_request_id() -> void:
+		data[3].state = PB_SERVICE_STATE.UNFILLED
+		__request_id.value = DEFAULT_VALUES_3[PB_DATA_TYPE.UINT64]
+	func set_request_id(value : int) -> void:
+		__request_id.value = value
+	
+	func _to_string() -> String:
+		return PBPacker.message_to_string(data)
+		
+	func to_bytes() -> PackedByteArray:
+		return PBPacker.pack_message(data)
+		
+	func from_bytes(bytes : PackedByteArray, offset : int = 0, limit : int = -1) -> int:
+		var cur_limit = bytes.size()
+		if limit != -1:
+			cur_limit = limit
+		var result = PBPacker.unpack_message(data, bytes, offset, cur_limit)
+		if result == cur_limit:
+			if PBPacker.check_required(data):
+				if limit == -1:
+					return PB_ERR.NO_ERRORS
+			else:
+				return PB_ERR.REQUIRED_FIELDS
+		elif limit == -1 && result > 0:
+			return PB_ERR.PARSE_INCOMPLETE
+		return result
+	
+class Salvage:
+	func _init():
+		var service
+		
+		__item_uid = PBField.new("item_uid", PB_DATA_TYPE.STRING, PB_RULE.OPTIONAL, 1, true, DEFAULT_VALUES_3[PB_DATA_TYPE.STRING])
+		service = PBServiceField.new()
+		service.field = __item_uid
+		data[__item_uid.tag] = service
+		
+		__request_id = PBField.new("request_id", PB_DATA_TYPE.UINT64, PB_RULE.OPTIONAL, 2, true, DEFAULT_VALUES_3[PB_DATA_TYPE.UINT64])
+		service = PBServiceField.new()
+		service.field = __request_id
+		data[__request_id.tag] = service
+		
+	var data = {}
+	
+	var __item_uid: PBField
+	func has_item_uid() -> bool:
+		if __item_uid.value != null:
+			return true
+		return false
+	func get_item_uid() -> String:
+		return __item_uid.value
+	func clear_item_uid() -> void:
+		data[1].state = PB_SERVICE_STATE.UNFILLED
+		__item_uid.value = DEFAULT_VALUES_3[PB_DATA_TYPE.STRING]
+	func set_item_uid(value : String) -> void:
+		__item_uid.value = value
+	
+	var __request_id: PBField
+	func has_request_id() -> bool:
+		if __request_id.value != null:
+			return true
+		return false
+	func get_request_id() -> int:
+		return __request_id.value
+	func clear_request_id() -> void:
+		data[2].state = PB_SERVICE_STATE.UNFILLED
+		__request_id.value = DEFAULT_VALUES_3[PB_DATA_TYPE.UINT64]
+	func set_request_id(value : int) -> void:
+		__request_id.value = value
+	
+	func _to_string() -> String:
+		return PBPacker.message_to_string(data)
+		
+	func to_bytes() -> PackedByteArray:
+		return PBPacker.pack_message(data)
+		
+	func from_bytes(bytes : PackedByteArray, offset : int = 0, limit : int = -1) -> int:
+		var cur_limit = bytes.size()
+		if limit != -1:
+			cur_limit = limit
+		var result = PBPacker.unpack_message(data, bytes, offset, cur_limit)
+		if result == cur_limit:
+			if PBPacker.check_required(data):
+				if limit == -1:
+					return PB_ERR.NO_ERRORS
+			else:
+				return PB_ERR.REQUIRED_FIELDS
+		elif limit == -1 && result > 0:
+			return PB_ERR.PARSE_INCOMPLETE
+		return result
+	
+class Sell:
+	func _init():
+		var service
+		
+		__item_uid = PBField.new("item_uid", PB_DATA_TYPE.STRING, PB_RULE.OPTIONAL, 1, true, DEFAULT_VALUES_3[PB_DATA_TYPE.STRING])
+		service = PBServiceField.new()
+		service.field = __item_uid
+		data[__item_uid.tag] = service
+		
+		__request_id = PBField.new("request_id", PB_DATA_TYPE.UINT64, PB_RULE.OPTIONAL, 2, true, DEFAULT_VALUES_3[PB_DATA_TYPE.UINT64])
+		service = PBServiceField.new()
+		service.field = __request_id
+		data[__request_id.tag] = service
+		
+	var data = {}
+	
+	var __item_uid: PBField
+	func has_item_uid() -> bool:
+		if __item_uid.value != null:
+			return true
+		return false
+	func get_item_uid() -> String:
+		return __item_uid.value
+	func clear_item_uid() -> void:
+		data[1].state = PB_SERVICE_STATE.UNFILLED
+		__item_uid.value = DEFAULT_VALUES_3[PB_DATA_TYPE.STRING]
+	func set_item_uid(value : String) -> void:
+		__item_uid.value = value
+	
+	var __request_id: PBField
+	func has_request_id() -> bool:
+		if __request_id.value != null:
+			return true
+		return false
+	func get_request_id() -> int:
+		return __request_id.value
+	func clear_request_id() -> void:
+		data[2].state = PB_SERVICE_STATE.UNFILLED
+		__request_id.value = DEFAULT_VALUES_3[PB_DATA_TYPE.UINT64]
+	func set_request_id(value : int) -> void:
+		__request_id.value = value
+	
+	func _to_string() -> String:
+		return PBPacker.message_to_string(data)
+		
+	func to_bytes() -> PackedByteArray:
+		return PBPacker.pack_message(data)
+		
+	func from_bytes(bytes : PackedByteArray, offset : int = 0, limit : int = -1) -> int:
+		var cur_limit = bytes.size()
+		if limit != -1:
+			cur_limit = limit
+		var result = PBPacker.unpack_message(data, bytes, offset, cur_limit)
+		if result == cur_limit:
+			if PBPacker.check_required(data):
+				if limit == -1:
+					return PB_ERR.NO_ERRORS
+			else:
+				return PB_ERR.REQUIRED_FIELDS
+		elif limit == -1 && result > 0:
+			return PB_ERR.PARSE_INCOMPLETE
+		return result
+	
+class VendorBuy:
+	func _init():
+		var service
+		
+		__offer_id = PBField.new("offer_id", PB_DATA_TYPE.STRING, PB_RULE.OPTIONAL, 1, true, DEFAULT_VALUES_3[PB_DATA_TYPE.STRING])
+		service = PBServiceField.new()
+		service.field = __offer_id
+		data[__offer_id.tag] = service
+		
+		__request_id = PBField.new("request_id", PB_DATA_TYPE.UINT64, PB_RULE.OPTIONAL, 2, true, DEFAULT_VALUES_3[PB_DATA_TYPE.UINT64])
+		service = PBServiceField.new()
+		service.field = __request_id
+		data[__request_id.tag] = service
+		
+	var data = {}
+	
+	var __offer_id: PBField
+	func has_offer_id() -> bool:
+		if __offer_id.value != null:
+			return true
+		return false
+	func get_offer_id() -> String:
+		return __offer_id.value
+	func clear_offer_id() -> void:
+		data[1].state = PB_SERVICE_STATE.UNFILLED
+		__offer_id.value = DEFAULT_VALUES_3[PB_DATA_TYPE.STRING]
+	func set_offer_id(value : String) -> void:
+		__offer_id.value = value
+	
+	var __request_id: PBField
+	func has_request_id() -> bool:
+		if __request_id.value != null:
+			return true
+		return false
+	func get_request_id() -> int:
+		return __request_id.value
+	func clear_request_id() -> void:
+		data[2].state = PB_SERVICE_STATE.UNFILLED
+		__request_id.value = DEFAULT_VALUES_3[PB_DATA_TYPE.UINT64]
+	func set_request_id(value : int) -> void:
+		__request_id.value = value
+	
+	func _to_string() -> String:
+		return PBPacker.message_to_string(data)
+		
+	func to_bytes() -> PackedByteArray:
+		return PBPacker.pack_message(data)
+		
+	func from_bytes(bytes : PackedByteArray, offset : int = 0, limit : int = -1) -> int:
+		var cur_limit = bytes.size()
+		if limit != -1:
+			cur_limit = limit
+		var result = PBPacker.unpack_message(data, bytes, offset, cur_limit)
+		if result == cur_limit:
+			if PBPacker.check_required(data):
+				if limit == -1:
+					return PB_ERR.NO_ERRORS
+			else:
+				return PB_ERR.REQUIRED_FIELDS
+		elif limit == -1 && result > 0:
+			return PB_ERR.PARSE_INCOMPLETE
+		return result
+	
+enum LedgerCode {
+	LEDGER_CODE_UNSPECIFIED = 0,
+	LEDGER_OK = 1,
+	LEDGER_NOT_OWNER = 2,
+	LEDGER_FROZEN = 3,
+	LEDGER_INSUFFICIENT_FUNDS = 4,
+	LEDGER_TIER_MAX = 5,
+	LEDGER_INVALID_STEPS = 6,
+	LEDGER_ITEM_EQUIPPED = 7,
+	LEDGER_COMMAND_NOT_ALLOWED = 8,
+	LEDGER_INVALID_REQUEST = 9,
+	LEDGER_INVALID_ITEM = 10,
+	LEDGER_VENDOR_TIER = 11,
+	LEDGER_IDEMPOTENCY_CONFLICT = 12,
+	LEDGER_WALLET_FULL = 13,
+	LEDGER_FAULT = 14,
+	LEDGER_DUPLICATE_ITEM = 15
+}
+
+class LedgerResult:
+	func _init():
+		var service
+		
+		__request_id = PBField.new("request_id", PB_DATA_TYPE.UINT64, PB_RULE.OPTIONAL, 1, true, DEFAULT_VALUES_3[PB_DATA_TYPE.UINT64])
+		service = PBServiceField.new()
+		service.field = __request_id
+		data[__request_id.tag] = service
+		
+		__code = PBField.new("code", PB_DATA_TYPE.ENUM, PB_RULE.OPTIONAL, 2, true, DEFAULT_VALUES_3[PB_DATA_TYPE.ENUM])
+		service = PBServiceField.new()
+		service.field = __code
+		data[__code.tag] = service
+		
+	var data = {}
+	
+	var __request_id: PBField
+	func has_request_id() -> bool:
+		if __request_id.value != null:
+			return true
+		return false
+	func get_request_id() -> int:
+		return __request_id.value
+	func clear_request_id() -> void:
+		data[1].state = PB_SERVICE_STATE.UNFILLED
+		__request_id.value = DEFAULT_VALUES_3[PB_DATA_TYPE.UINT64]
+	func set_request_id(value : int) -> void:
+		__request_id.value = value
+	
+	var __code: PBField
+	func has_code() -> bool:
+		if __code.value != null:
+			return true
+		return false
+	func get_code():
+		return __code.value
+	func clear_code() -> void:
+		data[2].state = PB_SERVICE_STATE.UNFILLED
+		__code.value = DEFAULT_VALUES_3[PB_DATA_TYPE.ENUM]
+	func set_code(value) -> void:
+		__code.value = value
+	
+	func _to_string() -> String:
+		return PBPacker.message_to_string(data)
+		
+	func to_bytes() -> PackedByteArray:
+		return PBPacker.pack_message(data)
+		
+	func from_bytes(bytes : PackedByteArray, offset : int = 0, limit : int = -1) -> int:
+		var cur_limit = bytes.size()
+		if limit != -1:
+			cur_limit = limit
+		var result = PBPacker.unpack_message(data, bytes, offset, cur_limit)
+		if result == cur_limit:
+			if PBPacker.check_required(data):
+				if limit == -1:
+					return PB_ERR.NO_ERRORS
+			else:
+				return PB_ERR.REQUIRED_FIELDS
+		elif limit == -1 && result > 0:
+			return PB_ERR.PARSE_INCOMPLETE
+		return result
+	
 class ListInstances:
 	func _init():
 		var service
@@ -1940,6 +2391,16 @@ class InstanceInfo:
 		service = PBServiceField.new()
 		service.field = __closed
 		data[__closed.tag] = service
+		
+		__display_name = PBField.new("display_name", PB_DATA_TYPE.STRING, PB_RULE.OPTIONAL, 10, true, DEFAULT_VALUES_3[PB_DATA_TYPE.STRING])
+		service = PBServiceField.new()
+		service.field = __display_name
+		data[__display_name.tag] = service
+		
+		__dungeon_id = PBField.new("dungeon_id", PB_DATA_TYPE.STRING, PB_RULE.OPTIONAL, 11, true, DEFAULT_VALUES_3[PB_DATA_TYPE.STRING])
+		service = PBServiceField.new()
+		service.field = __dungeon_id
+		data[__dungeon_id.tag] = service
 		
 	var data = {}
 	
@@ -2059,6 +2520,32 @@ class InstanceInfo:
 		__closed.value = DEFAULT_VALUES_3[PB_DATA_TYPE.BOOL]
 	func set_closed(value : bool) -> void:
 		__closed.value = value
+	
+	var __display_name: PBField
+	func has_display_name() -> bool:
+		if __display_name.value != null:
+			return true
+		return false
+	func get_display_name() -> String:
+		return __display_name.value
+	func clear_display_name() -> void:
+		data[10].state = PB_SERVICE_STATE.UNFILLED
+		__display_name.value = DEFAULT_VALUES_3[PB_DATA_TYPE.STRING]
+	func set_display_name(value : String) -> void:
+		__display_name.value = value
+	
+	var __dungeon_id: PBField
+	func has_dungeon_id() -> bool:
+		if __dungeon_id.value != null:
+			return true
+		return false
+	func get_dungeon_id() -> String:
+		return __dungeon_id.value
+	func clear_dungeon_id() -> void:
+		data[11].state = PB_SERVICE_STATE.UNFILLED
+		__dungeon_id.value = DEFAULT_VALUES_3[PB_DATA_TYPE.STRING]
+	func set_dungeon_id(value : String) -> void:
+		__dungeon_id.value = value
 	
 	func _to_string() -> String:
 		return PBPacker.message_to_string(data)
@@ -2403,6 +2890,36 @@ class ClientMessage:
 		service.func_ref = Callable(self, "new_leave_instance")
 		data[__leave_instance.tag] = service
 		
+		__change_class = PBField.new("change_class", PB_DATA_TYPE.MESSAGE, PB_RULE.OPTIONAL, 7, true, DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE])
+		service = PBServiceField.new()
+		service.field = __change_class
+		service.func_ref = Callable(self, "new_change_class")
+		data[__change_class.tag] = service
+		
+		__tier_up = PBField.new("tier_up", PB_DATA_TYPE.MESSAGE, PB_RULE.OPTIONAL, 8, true, DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE])
+		service = PBServiceField.new()
+		service.field = __tier_up
+		service.func_ref = Callable(self, "new_tier_up")
+		data[__tier_up.tag] = service
+		
+		__salvage = PBField.new("salvage", PB_DATA_TYPE.MESSAGE, PB_RULE.OPTIONAL, 9, true, DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE])
+		service = PBServiceField.new()
+		service.field = __salvage
+		service.func_ref = Callable(self, "new_salvage")
+		data[__salvage.tag] = service
+		
+		__sell = PBField.new("sell", PB_DATA_TYPE.MESSAGE, PB_RULE.OPTIONAL, 10, true, DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE])
+		service = PBServiceField.new()
+		service.field = __sell
+		service.func_ref = Callable(self, "new_sell")
+		data[__sell.tag] = service
+		
+		__vendor_buy = PBField.new("vendor_buy", PB_DATA_TYPE.MESSAGE, PB_RULE.OPTIONAL, 11, true, DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE])
+		service = PBServiceField.new()
+		service.field = __vendor_buy
+		service.func_ref = Callable(self, "new_vendor_buy")
+		data[__vendor_buy.tag] = service
+		
 	var data = {}
 	
 	enum PayloadCase {
@@ -2413,6 +2930,11 @@ class ClientMessage:
 		JOIN_INSTANCE = 4,
 		LIST_INSTANCES = 5,
 		LEAVE_INSTANCE = 6,
+		CHANGE_CLASS = 7,
+		TIER_UP = 8,
+		SALVAGE = 9,
+		SELL = 10,
+		VENDOR_BUY = 11,
 	}
 	var _payload_case: int = 0
 
@@ -2437,6 +2959,16 @@ class ClientMessage:
 		data[5].state = PB_SERVICE_STATE.UNFILLED
 		__leave_instance.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
 		data[6].state = PB_SERVICE_STATE.UNFILLED
+		__change_class.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[7].state = PB_SERVICE_STATE.UNFILLED
+		__tier_up.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[8].state = PB_SERVICE_STATE.UNFILLED
+		__salvage.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[9].state = PB_SERVICE_STATE.UNFILLED
+		__sell.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[10].state = PB_SERVICE_STATE.UNFILLED
+		__vendor_buy.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[11].state = PB_SERVICE_STATE.UNFILLED
 		__hello.value = Hello.new()
 		return __hello.value
 	
@@ -2461,6 +2993,16 @@ class ClientMessage:
 		data[5].state = PB_SERVICE_STATE.UNFILLED
 		__leave_instance.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
 		data[6].state = PB_SERVICE_STATE.UNFILLED
+		__change_class.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[7].state = PB_SERVICE_STATE.UNFILLED
+		__tier_up.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[8].state = PB_SERVICE_STATE.UNFILLED
+		__salvage.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[9].state = PB_SERVICE_STATE.UNFILLED
+		__sell.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[10].state = PB_SERVICE_STATE.UNFILLED
+		__vendor_buy.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[11].state = PB_SERVICE_STATE.UNFILLED
 		__input.value = InputFrame.new()
 		return __input.value
 	
@@ -2485,6 +3027,16 @@ class ClientMessage:
 		data[5].state = PB_SERVICE_STATE.UNFILLED
 		__leave_instance.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
 		data[6].state = PB_SERVICE_STATE.UNFILLED
+		__change_class.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[7].state = PB_SERVICE_STATE.UNFILLED
+		__tier_up.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[8].state = PB_SERVICE_STATE.UNFILLED
+		__salvage.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[9].state = PB_SERVICE_STATE.UNFILLED
+		__sell.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[10].state = PB_SERVICE_STATE.UNFILLED
+		__vendor_buy.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[11].state = PB_SERVICE_STATE.UNFILLED
 		__open_portal.value = OpenPortal.new()
 		return __open_portal.value
 	
@@ -2509,6 +3061,16 @@ class ClientMessage:
 		data[5].state = PB_SERVICE_STATE.UNFILLED
 		__leave_instance.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
 		data[6].state = PB_SERVICE_STATE.UNFILLED
+		__change_class.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[7].state = PB_SERVICE_STATE.UNFILLED
+		__tier_up.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[8].state = PB_SERVICE_STATE.UNFILLED
+		__salvage.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[9].state = PB_SERVICE_STATE.UNFILLED
+		__sell.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[10].state = PB_SERVICE_STATE.UNFILLED
+		__vendor_buy.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[11].state = PB_SERVICE_STATE.UNFILLED
 		__join_instance.value = JoinInstance.new()
 		return __join_instance.value
 	
@@ -2533,6 +3095,16 @@ class ClientMessage:
 		_payload_case = 5
 		__leave_instance.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
 		data[6].state = PB_SERVICE_STATE.UNFILLED
+		__change_class.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[7].state = PB_SERVICE_STATE.UNFILLED
+		__tier_up.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[8].state = PB_SERVICE_STATE.UNFILLED
+		__salvage.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[9].state = PB_SERVICE_STATE.UNFILLED
+		__sell.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[10].state = PB_SERVICE_STATE.UNFILLED
+		__vendor_buy.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[11].state = PB_SERVICE_STATE.UNFILLED
 		__list_instances.value = ListInstances.new()
 		return __list_instances.value
 	
@@ -2557,8 +3129,188 @@ class ClientMessage:
 		data[5].state = PB_SERVICE_STATE.UNFILLED
 		data[6].state = PB_SERVICE_STATE.FILLED
 		_payload_case = 6
+		__change_class.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[7].state = PB_SERVICE_STATE.UNFILLED
+		__tier_up.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[8].state = PB_SERVICE_STATE.UNFILLED
+		__salvage.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[9].state = PB_SERVICE_STATE.UNFILLED
+		__sell.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[10].state = PB_SERVICE_STATE.UNFILLED
+		__vendor_buy.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[11].state = PB_SERVICE_STATE.UNFILLED
 		__leave_instance.value = LeaveInstance.new()
 		return __leave_instance.value
+	
+	var __change_class: PBField
+	func has_change_class() -> bool:
+		return data[7].state == PB_SERVICE_STATE.FILLED
+	func get_change_class() -> ChangeClass:
+		return __change_class.value
+	func clear_change_class() -> void:
+		data[7].state = PB_SERVICE_STATE.UNFILLED
+		__change_class.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+	func new_change_class() -> ChangeClass:
+		__hello.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[1].state = PB_SERVICE_STATE.UNFILLED
+		__input.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[2].state = PB_SERVICE_STATE.UNFILLED
+		__open_portal.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[3].state = PB_SERVICE_STATE.UNFILLED
+		__join_instance.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[4].state = PB_SERVICE_STATE.UNFILLED
+		__list_instances.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[5].state = PB_SERVICE_STATE.UNFILLED
+		__leave_instance.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[6].state = PB_SERVICE_STATE.UNFILLED
+		data[7].state = PB_SERVICE_STATE.FILLED
+		_payload_case = 7
+		__tier_up.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[8].state = PB_SERVICE_STATE.UNFILLED
+		__salvage.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[9].state = PB_SERVICE_STATE.UNFILLED
+		__sell.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[10].state = PB_SERVICE_STATE.UNFILLED
+		__vendor_buy.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[11].state = PB_SERVICE_STATE.UNFILLED
+		__change_class.value = ChangeClass.new()
+		return __change_class.value
+	
+	var __tier_up: PBField
+	func has_tier_up() -> bool:
+		return data[8].state == PB_SERVICE_STATE.FILLED
+	func get_tier_up() -> TierUp:
+		return __tier_up.value
+	func clear_tier_up() -> void:
+		data[8].state = PB_SERVICE_STATE.UNFILLED
+		__tier_up.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+	func new_tier_up() -> TierUp:
+		__hello.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[1].state = PB_SERVICE_STATE.UNFILLED
+		__input.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[2].state = PB_SERVICE_STATE.UNFILLED
+		__open_portal.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[3].state = PB_SERVICE_STATE.UNFILLED
+		__join_instance.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[4].state = PB_SERVICE_STATE.UNFILLED
+		__list_instances.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[5].state = PB_SERVICE_STATE.UNFILLED
+		__leave_instance.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[6].state = PB_SERVICE_STATE.UNFILLED
+		__change_class.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[7].state = PB_SERVICE_STATE.UNFILLED
+		data[8].state = PB_SERVICE_STATE.FILLED
+		_payload_case = 8
+		__salvage.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[9].state = PB_SERVICE_STATE.UNFILLED
+		__sell.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[10].state = PB_SERVICE_STATE.UNFILLED
+		__vendor_buy.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[11].state = PB_SERVICE_STATE.UNFILLED
+		__tier_up.value = TierUp.new()
+		return __tier_up.value
+	
+	var __salvage: PBField
+	func has_salvage() -> bool:
+		return data[9].state == PB_SERVICE_STATE.FILLED
+	func get_salvage() -> Salvage:
+		return __salvage.value
+	func clear_salvage() -> void:
+		data[9].state = PB_SERVICE_STATE.UNFILLED
+		__salvage.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+	func new_salvage() -> Salvage:
+		__hello.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[1].state = PB_SERVICE_STATE.UNFILLED
+		__input.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[2].state = PB_SERVICE_STATE.UNFILLED
+		__open_portal.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[3].state = PB_SERVICE_STATE.UNFILLED
+		__join_instance.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[4].state = PB_SERVICE_STATE.UNFILLED
+		__list_instances.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[5].state = PB_SERVICE_STATE.UNFILLED
+		__leave_instance.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[6].state = PB_SERVICE_STATE.UNFILLED
+		__change_class.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[7].state = PB_SERVICE_STATE.UNFILLED
+		__tier_up.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[8].state = PB_SERVICE_STATE.UNFILLED
+		data[9].state = PB_SERVICE_STATE.FILLED
+		_payload_case = 9
+		__sell.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[10].state = PB_SERVICE_STATE.UNFILLED
+		__vendor_buy.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[11].state = PB_SERVICE_STATE.UNFILLED
+		__salvage.value = Salvage.new()
+		return __salvage.value
+	
+	var __sell: PBField
+	func has_sell() -> bool:
+		return data[10].state == PB_SERVICE_STATE.FILLED
+	func get_sell() -> Sell:
+		return __sell.value
+	func clear_sell() -> void:
+		data[10].state = PB_SERVICE_STATE.UNFILLED
+		__sell.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+	func new_sell() -> Sell:
+		__hello.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[1].state = PB_SERVICE_STATE.UNFILLED
+		__input.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[2].state = PB_SERVICE_STATE.UNFILLED
+		__open_portal.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[3].state = PB_SERVICE_STATE.UNFILLED
+		__join_instance.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[4].state = PB_SERVICE_STATE.UNFILLED
+		__list_instances.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[5].state = PB_SERVICE_STATE.UNFILLED
+		__leave_instance.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[6].state = PB_SERVICE_STATE.UNFILLED
+		__change_class.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[7].state = PB_SERVICE_STATE.UNFILLED
+		__tier_up.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[8].state = PB_SERVICE_STATE.UNFILLED
+		__salvage.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[9].state = PB_SERVICE_STATE.UNFILLED
+		data[10].state = PB_SERVICE_STATE.FILLED
+		_payload_case = 10
+		__vendor_buy.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[11].state = PB_SERVICE_STATE.UNFILLED
+		__sell.value = Sell.new()
+		return __sell.value
+	
+	var __vendor_buy: PBField
+	func has_vendor_buy() -> bool:
+		return data[11].state == PB_SERVICE_STATE.FILLED
+	func get_vendor_buy() -> VendorBuy:
+		return __vendor_buy.value
+	func clear_vendor_buy() -> void:
+		data[11].state = PB_SERVICE_STATE.UNFILLED
+		__vendor_buy.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+	func new_vendor_buy() -> VendorBuy:
+		__hello.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[1].state = PB_SERVICE_STATE.UNFILLED
+		__input.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[2].state = PB_SERVICE_STATE.UNFILLED
+		__open_portal.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[3].state = PB_SERVICE_STATE.UNFILLED
+		__join_instance.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[4].state = PB_SERVICE_STATE.UNFILLED
+		__list_instances.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[5].state = PB_SERVICE_STATE.UNFILLED
+		__leave_instance.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[6].state = PB_SERVICE_STATE.UNFILLED
+		__change_class.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[7].state = PB_SERVICE_STATE.UNFILLED
+		__tier_up.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[8].state = PB_SERVICE_STATE.UNFILLED
+		__salvage.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[9].state = PB_SERVICE_STATE.UNFILLED
+		__sell.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[10].state = PB_SERVICE_STATE.UNFILLED
+		data[11].state = PB_SERVICE_STATE.FILLED
+		_payload_case = 11
+		__vendor_buy.value = VendorBuy.new()
+		return __vendor_buy.value
 	
 	func get_payload_case() -> int:
 		return _payload_case
@@ -2629,6 +3381,12 @@ class ServerMessage:
 		service.func_ref = Callable(self, "new_error")
 		data[__error.tag] = service
 		
+		__ledger_result = PBField.new("ledger_result", PB_DATA_TYPE.MESSAGE, PB_RULE.OPTIONAL, 8, true, DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE])
+		service = PBServiceField.new()
+		service.field = __ledger_result
+		service.func_ref = Callable(self, "new_ledger_result")
+		data[__ledger_result.tag] = service
+		
 	var data = {}
 	
 	enum PayloadCase {
@@ -2640,6 +3398,7 @@ class ServerMessage:
 		JOIN_INSTANCE_OK = 5,
 		INSTANCE_LIST = 6,
 		ERROR = 7,
+		LEDGER_RESULT = 8,
 	}
 	var _payload_case: int = 0
 
@@ -2666,6 +3425,8 @@ class ServerMessage:
 		data[6].state = PB_SERVICE_STATE.UNFILLED
 		__error.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
 		data[7].state = PB_SERVICE_STATE.UNFILLED
+		__ledger_result.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[8].state = PB_SERVICE_STATE.UNFILLED
 		__welcome.value = Welcome.new()
 		return __welcome.value
 	
@@ -2692,6 +3453,8 @@ class ServerMessage:
 		data[6].state = PB_SERVICE_STATE.UNFILLED
 		__error.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
 		data[7].state = PB_SERVICE_STATE.UNFILLED
+		__ledger_result.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[8].state = PB_SERVICE_STATE.UNFILLED
 		__reject.value = Reject.new()
 		return __reject.value
 	
@@ -2718,6 +3481,8 @@ class ServerMessage:
 		data[6].state = PB_SERVICE_STATE.UNFILLED
 		__error.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
 		data[7].state = PB_SERVICE_STATE.UNFILLED
+		__ledger_result.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[8].state = PB_SERVICE_STATE.UNFILLED
 		__snapshot.value = Snapshot.new()
 		return __snapshot.value
 	
@@ -2744,6 +3509,8 @@ class ServerMessage:
 		data[6].state = PB_SERVICE_STATE.UNFILLED
 		__error.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
 		data[7].state = PB_SERVICE_STATE.UNFILLED
+		__ledger_result.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[8].state = PB_SERVICE_STATE.UNFILLED
 		__open_portal_ok.value = OpenPortalOk.new()
 		return __open_portal_ok.value
 	
@@ -2770,6 +3537,8 @@ class ServerMessage:
 		data[6].state = PB_SERVICE_STATE.UNFILLED
 		__error.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
 		data[7].state = PB_SERVICE_STATE.UNFILLED
+		__ledger_result.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[8].state = PB_SERVICE_STATE.UNFILLED
 		__join_instance_ok.value = JoinInstanceOk.new()
 		return __join_instance_ok.value
 	
@@ -2796,6 +3565,8 @@ class ServerMessage:
 		_payload_case = 6
 		__error.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
 		data[7].state = PB_SERVICE_STATE.UNFILLED
+		__ledger_result.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[8].state = PB_SERVICE_STATE.UNFILLED
 		__instance_list.value = InstanceList.new()
 		return __instance_list.value
 	
@@ -2822,8 +3593,38 @@ class ServerMessage:
 		data[6].state = PB_SERVICE_STATE.UNFILLED
 		data[7].state = PB_SERVICE_STATE.FILLED
 		_payload_case = 7
+		__ledger_result.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[8].state = PB_SERVICE_STATE.UNFILLED
 		__error.value = ErrorReply.new()
 		return __error.value
+	
+	var __ledger_result: PBField
+	func has_ledger_result() -> bool:
+		return data[8].state == PB_SERVICE_STATE.FILLED
+	func get_ledger_result() -> LedgerResult:
+		return __ledger_result.value
+	func clear_ledger_result() -> void:
+		data[8].state = PB_SERVICE_STATE.UNFILLED
+		__ledger_result.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+	func new_ledger_result() -> LedgerResult:
+		__welcome.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[1].state = PB_SERVICE_STATE.UNFILLED
+		__reject.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[2].state = PB_SERVICE_STATE.UNFILLED
+		__snapshot.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[3].state = PB_SERVICE_STATE.UNFILLED
+		__open_portal_ok.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[4].state = PB_SERVICE_STATE.UNFILLED
+		__join_instance_ok.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[5].state = PB_SERVICE_STATE.UNFILLED
+		__instance_list.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[6].state = PB_SERVICE_STATE.UNFILLED
+		__error.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[7].state = PB_SERVICE_STATE.UNFILLED
+		data[8].state = PB_SERVICE_STATE.FILLED
+		_payload_case = 8
+		__ledger_result.value = LedgerResult.new()
+		return __ledger_result.value
 	
 	func get_payload_case() -> int:
 		return _payload_case

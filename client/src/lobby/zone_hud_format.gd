@@ -21,14 +21,29 @@ static func zone_label(snap: WorldSnapshot, ui: LobbyUiSettings) -> String:
 	return ""
 
 
+## Ticks until the viewer's gate is ready. 0 means ready (deadline 0, or
+## Snapshot.tick has reached gate_ready_tick).
+static func gate_remaining_ticks(snap: WorldSnapshot) -> int:
+	if snap == null or snap.gate_ready_tick <= 0:
+		return 0
+	return maxi(0, snap.gate_ready_tick - snap.tick)
+
+
 ## Prompt for a Hearth/Wilds gate. Empty when the portal is not a zone gate
 ## or the pack is invalid (no code fallback). An unknown zone uses the
-## packed neutral line, not a destination.
+## packed neutral line, not a destination. A live cooldown uses the packed
+## remaining-time line.
 static func gate_prompt(snap: WorldSnapshot, portal: PortalSnapshot, ui: LobbyUiSettings) -> String:
 	if snap == null or portal == null or not portal.is_zone_gate():
 		return ""
 	if ui == null or not ui.is_valid():
 		return ""
+	var remain: int = gate_remaining_ticks(snap)
+	if remain > 0:
+		var line: String = ui.text("gate_cooldown")
+		if line == "":
+			return ""
+		return line % (float(remain) * SimConstants.TICK_DT)
 	if not snap.zone_known:
 		return ui.text("gate_neutral")
 	if snap.is_town or snap.zone_id == LocalSim.ZONE_HEARTH:

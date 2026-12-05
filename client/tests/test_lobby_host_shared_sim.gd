@@ -644,12 +644,16 @@ func test_dead_local_rejoin_respawns_in_the_hearth_at_full_hp() -> void:
 	assert_eq(_host.death_events, 1, "one death event, at the death")
 	var token := _host.remove_local_player(b)
 	assert_eq(_host.add_local_player(null, token), b, "same id")
-	assert_same(_host._find_player(b).instance, _host.hearth, "respawns in the Hearth")
+	assert_same(_host._find_player(b).instance, _host.hearth, "the rejoin waits in the Hearth")
 	assert_eq(_host.sim.get_player(b).hp, 0, "the Wilds body is never refilled")
 	_host.run_tick()
 	assert_null(_host.sim.get_player(b), "never back in the Wilds")
 	var sp := _hearth_body(b)
 	assert_not_null(sp)
+	assert_eq(sp.hp, 0, "a mid-window reconnect does not skip the wait")
+	for i in LobbyHost.RESPAWN_DELAY_TICKS - 1:
+		_host.run_tick()
+	sp = _hearth_body(b)
 	assert_eq(sp.hp, _host.hearth.sim._current_max_hp(sp), "Standard respawn: full HP")
 	assert_eq(_host.death_events, 1, "no second death event or fee on the rejoin")
 	assert_eq(_host.hearth_entries, 1, "one Hearth entry")
@@ -667,8 +671,16 @@ func test_dead_local_rejoin_with_another_class_respawns_in_it() -> void:
 	_host.run_tick()
 	var sp := _hearth_body(b)
 	assert_eq(sp.class_id, "gleamwright")
+	assert_eq(sp.hp, 0, "a mid-window reconnect does not skip the wait")
+	for i in LobbyHost.RESPAWN_DELAY_TICKS - 1:
+		_host.run_tick()
+	sp = _hearth_body(b)
+	assert_eq(sp.class_id, "gleamwright")
 	assert_eq(sp.hp, _host.hearth.sim._current_max_hp(sp), "full HP in the new class")
-	assert_eq(_host.hearth.sim.focus(_host._find_player(b).sim_id), 0.0, "conservative start in the new class")
+	var sid := _host._find_player(b).sim_id
+	assert_eq(_host.hearth.sim.focus(sid), float(_host.hearth.sim.focus_max(sid)),
+			"a respawn has full Focus, also in the new class")
+	assert_eq(_host.hearth.sim.ability_cooldown_ticks(sid), 0, "and its ability ready")
 	assert_eq(_host._find_player(b).class_id, "gleamwright", "host class record follows the sim")
 
 
@@ -762,10 +774,14 @@ func test_class_change_held_through_a_death_respawns_in_the_new_class() -> void:
 	_kill(b)
 	assert_eq(_host.death_events, 1, "the death event while lingering")
 	var sp := _hearth_body(b)
-	assert_not_null(sp, "the death resolves the linger: Hearth respawn")
+	assert_not_null(sp, "the death resolves the linger: waits in the Hearth")
+	assert_eq(sp.class_id, "gleamwright")
+	assert_eq(sp.hp, 0, "still in the wait")
+	for i in LobbyHost.RESPAWN_DELAY_TICKS:
+		_host.run_tick()
+	sp = _hearth_body(b)
 	assert_eq(sp.class_id, "gleamwright")
 	assert_eq(sp.hp, _host.hearth.sim._current_max_hp(sp), "full HP")
-	_host.run_tick()
 	assert_eq(_host.death_events, 1, "no second fee")
 
 

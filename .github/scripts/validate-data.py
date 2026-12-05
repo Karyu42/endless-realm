@@ -82,7 +82,7 @@ if enemies_path.exists() and patterns_path.exists():
             fire = obj.get("fire")
             if isinstance(fire, str) and fire:
                 acc.append((f"{path}.fire" if path else "fire", fire))
-            for key in ("pattern", "pattern_id", "alt_pattern"):
+            for key in ("pattern", "pattern_id", "alt_pattern", "on_death_pattern"):
                 val = obj.get(key)
                 if isinstance(val, str) and val:
                     acc.append((f"{path}.{key}" if path else key, val))
@@ -90,7 +90,7 @@ if enemies_path.exists() and patterns_path.exists():
             if isinstance(child, str) and child:
                 acc.append((f"{path}.child" if path else "child", child))
             for k, v in obj.items():
-                if k in ("pattern", "pattern_id", "alt_pattern", "fire", "child") and isinstance(v, str):
+                if k in ("pattern", "pattern_id", "alt_pattern", "on_death_pattern", "fire", "child") and isinstance(v, str):
                     continue
                 pattern_refs(v, acc, f"{path}.{k}" if path else k)
         elif isinstance(obj, list):
@@ -150,10 +150,27 @@ if loot_path.exists():
         sum_ok("loot.json slot_weights", [sw.get("weapon", 0), sw.get("armor", 0), sw.get("charm", 0)])
     ww = loot.get("weapon_class_weights") or {}
     if ww:
-        # own + 2 × other_each (three classes)
-        total = int(ww.get("own", 0)) + 2 * int(ww.get("other_each", 0))
-        if total != 100:
-            err(f"loot.json weapon_class_weights own + 2×other_each = {total}, expected 100")
+        # own + (N − 1) × other_each = 100, with N from class_order, else classes.json.
+        order = loot.get("class_order") or []
+        n = len(order) if isinstance(order, list) else 0
+        if n == 0:
+            classes_for_n = root / "classes.json"
+            if classes_for_n.exists():
+                classes_doc = json.loads(classes_for_n.read_text(encoding="utf-8"))
+                n = sum(
+                    1
+                    for c in (classes_doc.get("classes") or [])
+                    if isinstance(c, dict) and c.get("id")
+                )
+        if n <= 0:
+            err("loot.json weapon_class_weights need a class count (class_order or classes.json)")
+        else:
+            total = int(ww.get("own", 0)) + (n - 1) * int(ww.get("other_each", 0))
+            if total != 100:
+                err(
+                    f"loot.json weapon_class_weights own + (N-1)×other_each = {total}, "
+                    f"expected 100 (N={n})"
+                )
     lines = loot.get("charm_lines") or []
     if lines:
         sum_ok("loot.json charm_lines", [e.get("w", 0) for e in lines if isinstance(e, dict)])
@@ -362,20 +379,6 @@ if enemies_path.exists():
         if isinstance(e, dict) and e.get("id")
     }
 dungeons_dir = root / "dungeons"
-if dungeons_dir.exists() and enemy_ids:
-    for path in sorted(dungeons_dir.glob("*.json")):
-        doc = json.loads(path.read_text(encoding="utf-8"))
-        for room in doc.get("rooms") or []:
-            if not isinstance(room, dict):
-                continue
-            for spawn in room.get("spawns") or []:
-                if not isinstance(spawn, dict):
-                    continue
-                eid = spawn.get("enemy_id")
-                if eid and eid not in enemy_ids:
-                    err(
-                        f"{path}: spawn enemy_id {eid!r} is not in enemies.json"
-                    )
 
 # --- dungeon-2 SE-6: pattern types, found-portal dungeon, dungeon file ids ---
 # The pattern type table: content-v0.1 §5 plus the additions in dungeon-2 §3.
@@ -386,8 +389,37 @@ PATTERN_TYPES = frozenset({
 })
 
 
+# Fields each pattern type may carry. Shared schema properties would otherwise let a ring carry
+# spiral fields, which the sim ignores. A type with no entry here (the dungeon-2 additions) is not
+# field-checked until its schema entries land with the gameplay claim.
+_PATTERN_BASE_FIELDS = frozenset({"id", "type", "trigger"})
+_PATTERN_SHOT_FIELDS = frozenset({"aim", "damage_key", "range", "size", "speed", "start_angle_deg"})
+PATTERN_TYPE_FIELDS = {
+    "fan": _PATTERN_BASE_FIELDS | _PATTERN_SHOT_FIELDS | {"count", "spread_deg"},
+    "ring": _PATTERN_BASE_FIELDS | _PATTERN_SHOT_FIELDS | {
+        "count", "interval_ticks", "rotate_per_fire_deg", "angle_offset_cycle_deg", "skip",
+    },
+    "spiral": _PATTERN_BASE_FIELDS | _PATTERN_SHOT_FIELDS | {
+        "arms", "duration_ticks", "emit_interval_ticks", "rotate_per_emit_deg",
+    },
+    "burst": _PATTERN_BASE_FIELDS | {
+        "child", "interval_ticks", "repeats", "reaim", "angle_offset_per_repeat_deg",
+    },
+    "hazard": _PATTERN_BASE_FIELDS | {
+        "damage_key", "duration_ticks", "max_targets", "placement", "radius", "shape",
+        "slow_pct", "telegraph_ticks", "tick_interval_ticks",
+        "grid", "cell_size", "cells_per_wave", "exclude_cells", "max_edge_cells",
+        "no_repeat_prev",
+    },
+    "tether": _PATTERN_BASE_FIELDS | {
+        "damage_key", "duration_ticks", "max_length", "min_living", "pairs",
+        "tick_interval_ticks",
+    },
+}
+
+
 def check_pattern_types(patterns, where="patterns.json"):
-    """Messages for every pattern (and nested child) whose type is not in the table."""
+    """Messages for every pattern (and nested child) with an unknown type or a field its type does not use."""
     msgs = []
 
     def walk(item, loc):
@@ -396,6 +428,10 @@ def check_pattern_types(patterns, where="patterns.json"):
         t = item.get("type")
         if t is not None and t not in PATTERN_TYPES:
             msgs.append(f"{loc}: pattern type {t!r} is not one of {sorted(PATTERN_TYPES)}")
+        allowed = PATTERN_TYPE_FIELDS.get(t) if isinstance(t, str) else None
+        if allowed is not None:
+            for field in sorted(set(item) - allowed):
+                msgs.append(f"{loc}: field {field!r} is not used by pattern type {t!r}")
         child = item.get("child")
         if isinstance(child, dict):
             walk(child, f"{loc}.child")
@@ -431,15 +467,226 @@ def check_dungeon_doc(doc, stem, enemy_ids):
     msgs = []
     if doc.get("id") != stem:
         msgs.append(f"dungeons/{stem}.json: id {doc.get('id')!r} must equal the file name {stem!r}")
+    for i, room in enumerate(doc.get("rooms") or []):
+        if not isinstance(room, dict):
+            continue
+        rid = room.get("id", f"[{i}]")
+        for j, spawn in enumerate(room.get("spawns") or []):
+            eid = spawn.get("enemy_id") if isinstance(spawn, dict) else None
+            if not isinstance(eid, str) or not eid:
+                msgs.append(f"dungeons/{stem}.json: room {rid!r} spawn [{j}] has no enemy_id")
+            elif eid not in enemy_ids:
+                msgs.append(
+                    f"dungeons/{stem}.json: room {rid!r} spawn enemy_id {eid!r} is not in enemies.json"
+                )
+    return msgs
+
+
+# --- overworld.md §6/§7 (G-OW2): wilds.json ---
+# overworld.md lists these enemies in wilds.json before their rows exist in enemies.json. Each is
+# waiting on the claim named here. An id in this set may be unresolved; any other roster or elite
+# id must resolve (§7 test 5). Remove an id once its row lands: it then resolves like the rest.
+WILDS_ENEMY_IDS_PENDING = frozenset({
+    # G-OW1 (client/ow-enemies, #158)
+    "brine_skitter", "undertow_hulk", "briarhorn_stag", "gravelamp_sexton",
+    # dungeon-2 GE-6 (client/orrery-trash, #155)
+    "lumen_eel", "mirror_cantor", "gearclaw_crab", "spyglass_sentry", "glasswater_seer",
+    # content §2.2 Verdant enemies and the Matron: no enemies.json rows yet (they need the charge,
+    # kite and dive AI of content §3)
+    "mossback_boar", "reedling_slinger", "thornwing_harrier", "mirebell_matron",
+})
+
+
+def wilds_ring_level(r):
+    """content §2.1: e(r) = clamp(20 - floor(r / 6), 1, 20)."""
+    return max(1, min(20, 20 - int(r // 6)))
+
+
+def check_wilds_doc(doc, enemy_ranks, pending=frozenset(), where="wilds.json"):
+    """Messages for wilds.json: ring geometry, roster weights, enemy ids, and elite lairs."""
+    msgs = []
+    reach = doc.get("reach") or {}
+    radius = float(reach.get("radius", 0.0))
+    gate = reach.get("gate") or {}
+    gx, gy = float(gate.get("x", 0.0)), float(gate.get("y", 0.0))
+    free = float(gate.get("spawn_free_radius", 0.0))
+    arrival = gate.get("arrival") or [0.0, 0.0]
+    if len(arrival) == 2 and (arrival[0] ** 2 + arrival[1] ** 2) ** 0.5 >= radius:
+        msgs.append(f"{where}: reach.gate.arrival {arrival} is not inside the Reach (radius {radius})")
+    scale = reach.get("population_scale") or []
+    for i, row in enumerate(scale):
+        want_first = i == 0
+        if want_first and row.get("from_players") != 0:
+            msgs.append(f"{where}: reach.population_scale[0].from_players must be 0")
+        if i > 0 and (
+            row.get("from_players", 0) <= scale[i - 1].get("from_players", 0)
+            or row.get("mult", 0) <= scale[i - 1].get("mult", 0)
+        ):
+            msgs.append(f"{where}: reach.population_scale[{i}] must rise in from_players and mult")
+
+    def resolves(eid):
+        return eid in enemy_ranks or eid in pending
+
+    biomes = doc.get("biomes") or []
+    parities = sorted(b.get("reach_parity") for b in biomes)
+    if parities != [0, 1]:
+        msgs.append(f"{where}: biomes must cover reach_parity 0 and 1 once each, got {parities}")
+    shapes = []
+    ring_by_number = {}
+    for b in biomes:
+        bid = b.get("id", "?")
+        rings = b.get("rings") or []
+        if [r.get("ring") for r in rings] != [1, 2, 3, 4]:
+            msgs.append(f"{where}: biome {bid!r} rings must be numbered 1, 2, 3, 4 in order")
+        shapes.append([(r.get("r_min"), r.get("r_max"), r.get("population")) for r in rings])
+        prev_min = radius
+        for r in rings:
+            n = r.get("ring")
+            ring_by_number.setdefault(n, r)
+            if r.get("r_max") != prev_min:
+                msgs.append(
+                    f"{where}: biome {bid!r} ring {n} r_max {r.get('r_max')} must meet the ring "
+                    f"outside it at {prev_min}"
+                )
+            prev_min = r.get("r_min", 0.0)
+            roster = r.get("roster") or []
+            total = sum(int(m.get("w", 0)) for m in roster)
+            if total != 100:
+                msgs.append(f"{where}: biome {bid!r} ring {n} roster weights sum to {total}, expected 100")
+            ids = [m.get("enemy_id") for m in roster]
+            if len(set(ids)) != len(ids):
+                msgs.append(f"{where}: biome {bid!r} ring {n} roster lists an enemy twice")
+            for m in roster:
+                eid = m.get("enemy_id")
+                if not resolves(eid):
+                    msgs.append(f"{where}: biome {bid!r} ring {n} enemy_id {eid!r} is not in enemies.json")
+                elif eid in enemy_ranks and enemy_ranks[eid] != "normal":
+                    msgs.append(
+                        f"{where}: biome {bid!r} ring {n} enemy_id {eid!r} is {enemy_ranks[eid]}, "
+                        "rosters hold normal enemies (elites use lairs)"
+                    )
+        if rings and rings[-1].get("r_min") != 0.0:
+            msgs.append(f"{where}: biome {bid!r} innermost ring must start at r_min 0")
+    if len({json.dumps(x) for x in shapes}) > 1:
+        msgs.append(f"{where}: every biome must use the same ring radii and populations")
+
+    seen_elites = set()
+    for e in doc.get("elites") or []:
+        eid = e.get("enemy_id")
+        if eid in seen_elites:
+            msgs.append(f"{where}: elite {eid!r} is listed twice")
+        seen_elites.add(eid)
+        if not resolves(eid):
+            msgs.append(f"{where}: elite enemy_id {eid!r} is not in enemies.json")
+        elif eid in enemy_ranks and enemy_ranks[eid] != "elite":
+            msgs.append(f"{where}: elite enemy_id {eid!r} has rank {enemy_ranks[eid]!r}, expected 'elite'")
+        ring = ring_by_number.get(e.get("ring"))
+        if ring is None:
+            msgs.append(f"{where}: elite {eid!r} names ring {e.get('ring')}, which does not exist")
+            continue
+        lairs = e.get("lairs") or []
+        if int(e.get("alive", 0)) > len(lairs):
+            msgs.append(f"{where}: elite {eid!r} has alive {e.get('alive')} but only {len(lairs)} lairs")
+        import math
+        for i, lair in enumerate(lairs):
+            r = float(lair.get("r", 0.0))
+            a = math.radians(float(lair.get("angle_deg", 0.0)))
+            # Half-open rings; the outermost ring also owns r == radius (content §2.1).
+            top_ok = r <= ring["r_max"] if ring["r_max"] == radius else r < ring["r_max"]
+            if not (ring["r_min"] <= r and top_ok):
+                msgs.append(
+                    f"{where}: elite {eid!r} lair [{i}] r {r} is outside ring {e.get('ring')} "
+                    f"({ring['r_min']} to {ring['r_max']})"
+                )
+            x, y = r * math.cos(a), r * math.sin(a)  # angle 0 = +X, clockwise; +Y is down
+            if math.hypot(x - gx, y - gy) < free:
+                msgs.append(
+                    f"{where}: elite {eid!r} lair [{i}] is within {free} tiles of the gate"
+                )
+    return msgs
+
+
+def _rect_contains(rect, x, y):
+    """Half-open AABB test, matching DungeonDef.room_contains."""
+    if not isinstance(rect, dict):
+        return False
+    origin = rect.get("origin") or []
+    size = rect.get("size") or []
+    if not (isinstance(origin, list) and isinstance(size, list)):
+        return False
+    if len(origin) < 2 or len(size) < 2:
+        return False
+    try:
+        ox, oy = float(origin[0]), float(origin[1])
+        w, h = float(size[0]), float(size[1])
+    except (TypeError, ValueError):
+        return False
+    return ox <= x < ox + w and oy <= y < oy + h
+
+
+def dungeon_is_walkable(doc, x, y):
+    """True when (x, y) is in a room or corridor and not in a pillar."""
     for room in doc.get("rooms") or []:
         if not isinstance(room, dict):
             continue
-        for spawn in room.get("spawns") or []:
-            eid = spawn.get("enemy_id") if isinstance(spawn, dict) else None
-            if eid and eid not in enemy_ids:
-                msgs.append(
-                    f"dungeons/{stem}.json: room {room.get('id')!r} spawn enemy_id {eid!r} is not in enemies.json"
-                )
+        for pillar in room.get("pillars") or []:
+            if isinstance(pillar, dict) and _rect_contains(pillar, x, y):
+                return False
+    for area in list(doc.get("rooms") or []) + list(doc.get("corridors") or []):
+        if isinstance(area, dict) and _rect_contains(area, x, y):
+            return True
+    return False
+
+
+def dungeon_bounds_contains(doc, x, y):
+    xs = []
+    ys = []
+    for area in list(doc.get("rooms") or []) + list(doc.get("corridors") or []):
+        if not isinstance(area, dict):
+            continue
+        origin = area.get("origin") or []
+        size = area.get("size") or []
+        if not (isinstance(origin, list) and isinstance(size, list)):
+            continue
+        if len(origin) < 2 or len(size) < 2:
+            continue
+        try:
+            ox, oy = float(origin[0]), float(origin[1])
+            w, h = float(size[0]), float(size[1])
+        except (TypeError, ValueError):
+            continue
+        xs.extend([ox, ox + w])
+        ys.extend([oy, oy + h])
+    if not xs:
+        return False
+    return min(xs) <= x <= max(xs) and min(ys) <= y <= max(ys)
+
+
+def check_sealed_relocate(doc, stem):
+    """Messages when a sealed_relocate point is unwalkable, out of bounds, or inside the sealed room."""
+    msgs = []
+    for room in doc.get("rooms") or []:
+        if not isinstance(room, dict) or "sealed_relocate" not in room:
+            continue
+        raw = room.get("sealed_relocate")
+        rid = room.get("id", "?")
+        loc = f"dungeons/{stem}.json: room {rid!r} sealed_relocate"
+        if not (isinstance(raw, list) and len(raw) >= 2):
+            msgs.append(f"{loc} must be a pair of numbers")
+            continue
+        try:
+            x, y = float(raw[0]), float(raw[1])
+        except (TypeError, ValueError):
+            msgs.append(f"{loc} must be a pair of numbers")
+            continue
+        if not dungeon_bounds_contains(doc, x, y):
+            msgs.append(f"{loc} {x},{y} is outside the dungeon bounds")
+            continue
+        if _rect_contains(room, x, y):
+            msgs.append(f"{loc} {x},{y} must be outside the sealed room")
+            continue
+        if not dungeon_is_walkable(doc, x, y):
+            msgs.append(f"{loc} {x},{y} is not walkable")
     return msgs
 
 
@@ -460,6 +707,32 @@ if enemy_ids:
     for stem, doc in dungeon_docs.items():
         for m in check_dungeon_doc(doc, stem, enemy_ids):
             err(m)
+        for m in check_sealed_relocate(doc, stem):
+            err(m)
+
+# wilds.json (overworld.md §7 tests 5 and 6).
+wilds_path = root / "wilds.json"
+if wilds_path.exists() and enemy_ids:
+    _ranks = {
+        str(e.get("id")): str(e.get("rank", "normal"))
+        for e in enemies_doc.get("enemies") or []
+        if isinstance(e, dict) and e.get("id")
+    }
+    _wilds = json.loads(wilds_path.read_text(encoding="utf-8"))
+    for m in check_wilds_doc(_wilds, _ranks, WILDS_ENEMY_IDS_PENDING):
+        err(m)
+    _used = {
+        m.get("enemy_id")
+        for b in _wilds.get("biomes") or []
+        for r in b.get("rings") or []
+        for m in r.get("roster") or []
+    } | {e.get("enemy_id") for e in _wilds.get("elites") or []}
+    _waiting = sorted(i for i in _used if i not in _ranks)
+    if _waiting:
+        print(f"note: wilds.json enemy ids not in enemies.json yet (allowed, pending): {', '.join(_waiting)}")
+    _stale = sorted(i for i in WILDS_ENEMY_IDS_PENDING if i not in _used)
+    if _stale:
+        err(f"WILDS_ENEMY_IDS_PENDING lists ids wilds.json does not use: {', '.join(_stale)}")
 
 # The checks themselves must flag bad input.
 if check_pattern_types([{"id": "x", "type": "swirl"}]) == []:
@@ -468,6 +741,12 @@ if check_pattern_types([{"id": "x", "type": "echo", "child": {"type": "swirl"}}]
     err("check_pattern_types accepted an unknown child pattern type")
 if check_pattern_types([{"id": "x", "type": "echo", "child": {"type": "fan"}}]) != []:
     err("check_pattern_types rejected a known pattern type")
+if check_pattern_types([{"id": "x", "type": "ring", "arms": 3}]) == []:
+    err("check_pattern_types accepted a spiral field on a ring")
+if check_pattern_types([{"id": "x", "type": "burst", "child": {"type": "fan", "interval_ticks": 4}}]) == []:
+    err("check_pattern_types accepted a field its type does not use on a child pattern")
+if check_pattern_types([{"id": "x", "type": "beam", "anything": 1}]) != []:
+    err("check_pattern_types field-checked a type that has no field table")
 if check_found_portal_dungeons({"t": {"found_portal_dungeon": "nowhere"}}, {"a"}) == []:
     err("check_found_portal_dungeons accepted an unknown dungeon")
 if check_found_portal_dungeons({"t": {"found_portal_dungeon": "a"}}, {"a"}) != []:
@@ -478,10 +757,100 @@ if check_found_portal_dungeons({"t": {"found_portal_chance": 0.1, "found_portal_
     err("check_found_portal_dungeons rejected a portal row with a known dungeon")
 if check_found_portal_dungeons({"t": {"item_chance": 0.04}}, {"a"}) != []:
     err("check_found_portal_dungeons required found_portal_dungeon on a non-portal row")
-if check_dungeon_doc({"id": "a", "rooms": [{"spawns": [{"enemy_id": "zz"}]}]}, "a", {"e"}) == []:
-    err("check_dungeon_doc accepted an unknown enemy id")
+_unknown_spawn = check_dungeon_doc(
+    {"id": "a", "rooms": [{"id": "drip_hall", "spawns": [{"enemy_id": "zz"}]}]}, "a", {"e"}
+)
+if len(_unknown_spawn) != 1 or "drip_hall" not in _unknown_spawn[0] or "'zz'" not in _unknown_spawn[0]:
+    err("check_dungeon_doc did not report an unknown enemy id once, naming the room")
+_no_enemy = check_dungeon_doc(
+    {"id": "a", "rooms": [{"id": "drip_hall", "spawns": [{"enemy_id": ""}, {"x": 1}]}]}, "a", {"e"}
+)
+if len(_no_enemy) != 2 or any("drip_hall" not in m or "no enemy_id" not in m for m in _no_enemy):
+    err("check_dungeon_doc did not report an empty or missing enemy_id, naming the room")
+if check_dungeon_doc({"id": "a", "rooms": [{"id": "r", "spawns": [{"enemy_id": "e"}]}]}, "a", {"e"}) != []:
+    err("check_dungeon_doc rejected a known enemy id")
 if check_dungeon_doc({"id": "b", "rooms": []}, "a", {"e"}) == []:
     err("check_dungeon_doc accepted an id that differs from the file name")
+
+def _wilds_ok():
+    return json.loads(json.dumps(json.loads((root / "wilds.json").read_text(encoding="utf-8"))))
+
+
+if wilds_path.exists():
+    _r = {"x": "normal"}
+    _w = _wilds_ok()
+    _elite_ids = {e.get("enemy_id") for e in _wilds_ok()["elites"]}
+    _all = {
+        str(e.get("id")): str(e.get("rank", "normal"))
+        for e in (enemies_doc.get("enemies") if "enemies_doc" in globals() else None) or []
+        if isinstance(e, dict) and e.get("id")
+    }
+    _all.update({i: ("elite" if i in _elite_ids else "normal") for i in WILDS_ENEMY_IDS_PENDING})
+    if check_wilds_doc(_w, _all) != []:
+        err("check_wilds_doc rejected the shipped wilds.json with every id known")
+    _w = _wilds_ok()
+    _w["biomes"][0]["rings"][0]["roster"][0]["w"] = 59
+    if not any("sum to 99" in m for m in check_wilds_doc(_w, _all)):
+        err("check_wilds_doc accepted roster weights that do not sum to 100")
+    _w = _wilds_ok()
+    _w["biomes"][0]["rings"][0]["roster"][0]["enemy_id"] = "zz"
+    if not any("'zz'" in m for m in check_wilds_doc(_w, _all)):
+        err("check_wilds_doc accepted an unknown roster enemy id")
+    _w = _wilds_ok()
+    _w["elites"][0]["enemy_id"] = "zz"
+    if not any("'zz'" in m for m in check_wilds_doc(_w, _all)):
+        err("check_wilds_doc accepted an unknown elite enemy id")
+    _w = _wilds_ok()
+    _w["elites"][0]["lairs"][0]["r"] = 40.0
+    if not any("outside ring" in m for m in check_wilds_doc(_w, _all)):
+        err("check_wilds_doc accepted a lair outside its ring")
+    _w = _wilds_ok()
+    _w["elites"][0]["ring"] = 1
+    _w["elites"][0]["lairs"][0] = {"r": 118.0, "angle_deg": 90}
+    if not any("gate" in m for m in check_wilds_doc(_w, _all)):
+        err("check_wilds_doc accepted a lair next to the gate")
+    _w = _wilds_ok()
+    _w["biomes"][1]["rings"][1]["r_max"] = 91.0
+    if not any("must meet" in m for m in check_wilds_doc(_w, _all)):
+        err("check_wilds_doc accepted rings that do not meet")
+    _w = _wilds_ok()
+    if not any("rosters hold normal" in m for m in check_wilds_doc(_w, {**_all, "burrmite": "elite"})):
+        err("check_wilds_doc accepted an elite in a roster")
+    _w = _wilds_ok()
+    if not any("expected 'elite'" in m for m in check_wilds_doc(_w, {**_all, "briarhorn_stag": "normal"})):
+        err("check_wilds_doc accepted a non-elite as an elite")
+    if not any("not in enemies.json" in m for m in check_wilds_doc(_wilds_ok(), {"burrmite": "normal"})):
+        err("check_wilds_doc accepted ids that are neither known nor pending")
+
+
+_SEALED_DOC = {
+    "id": "a",
+    "rooms": [
+        {
+            "id": "arena",
+            "origin": [10.0, 0.0],
+            "size": [10.0, 10.0],
+            "sealed_relocate": [5.0, 5.0],
+        }
+    ],
+    "corridors": [
+        {"origin": [4.0, 4.0], "size": [6.0, 3.0]},
+    ],
+}
+if check_sealed_relocate(
+    {**_SEALED_DOC, "rooms": [{**_SEALED_DOC["rooms"][0], "sealed_relocate": [-999, -999]}]},
+    "a",
+) == []:
+    err("check_sealed_relocate accepted a point outside the dungeon bounds")
+if check_sealed_relocate(
+    {**_SEALED_DOC, "rooms": [{**_SEALED_DOC["rooms"][0], "sealed_relocate": [15.0, 5.0]}]},
+    "a",
+) == []:
+    err("check_sealed_relocate accepted a point inside the sealed room")
+if check_sealed_relocate(_SEALED_DOC, "a") != []:
+    err("check_sealed_relocate rejected a walkable point outside the sealed room")
+if check_sealed_relocate({"id": "a", "rooms": [{"id": "arena", "origin": [0, 0], "size": [10, 10]}]}, "a") != []:
+    err("check_sealed_relocate required a sealed_relocate field")
 
 # Negative checks: packed dungeon and practice portal fields are required.
 _DUNGEON_REQUIRED = ("id", "name", "base_level", "rooms", "corridors")

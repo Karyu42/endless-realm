@@ -117,6 +117,8 @@ class HostConn:
 	var error_window_start: int = 0
 	var errors_in_window: int = 0
 	var last_instance_list_tick: int = -1000
+	## Last tick a ChangeClass from this peer was considered.
+	var last_change_class_tick: int = -1000
 
 
 ## One world the host runs: the overworld (index 0) or a portal dungeon.
@@ -161,7 +163,7 @@ class PortalRecord:
 	var portal_id: int
 	var instance_id: int = 0
 	var instance: HostInstance
-	var admitted: Dictionary = {}  # lobby player id -> true; never shrinks
+	var admitted: Dictionary = {}  # lobby player id -> true. Standard doors keep every admission; persistent doors drop a player who has left the lobby.
 	var sim_ids: Dictionary = {}  # lobby player id -> id inside this instance
 	## Opener ids as they were in the source world, and in the lobby.
 	var opener_source_id: int = 0
@@ -201,6 +203,8 @@ class HostPlayer:
 	var pending_class_id: String = ""
 	## Tick of the death event already raised for the current body (-1 alive).
 	var death_event_tick: int = -1
+	## Absolute host-session tick; preserved across every disconnect path.
+	var respawn_tick: int = -1
 	var seq: int = 0
 	## Last seq handed to LocalSim.apply_input. rule 7 activity tracks
 	## received input frames: is_new_frame is true only when seq advanced
@@ -247,6 +251,13 @@ class HostPlayer:
 	## otherwise; {} once applied.
 	var restore_ability: Dictionary = {}
 	var imported_character := PackedByteArray()
+	## After a collapse during the Standard death wait: no sim body and no
+	## world position until the original respawn tick.
+	var unplaced: bool = false
+	var unplaced_carry: PlayerCarry = null
+	var unplaced_max_hp: int = 0
+	func is_unplaced() -> bool:
+		return unplaced
 
 
 # Config
@@ -300,15 +311,22 @@ var join_in_wilds: bool = false
 ## vault with a session-only Lp and on-level gear kit; no ledger, bank or
 ## trade writes.
 var playtest_vault: bool = false
-## Tests replace this to exercise the release-export gate. Empty means
-## OS.is_debug_build().
-var is_debug_build: Callable = Callable()
 ## Bank or ledger writes of the playtest kit. Stays 0: the kit is session-only.
 var playtest_bank_writes: int = 0
 var _playtest_instance: HostInstance = null
 const PLAYTEST_DUNGEON_ID := "hollowmere_vault"
 const PLAYTEST_M100 := 100
 const PLAYTEST_LP := 10
+## Dev-only host Warden fight log (CLI: --warden-log). Off by default and
+## refused in a release export. Uses the sim API (set_warden_log /
+## notify_warden_collapse). Stdout only; never sent to clients; no client
+## message can turn it on.
+var warden_log: bool = false
+## Tests replace this to capture log lines. Empty means print() to stdout.
+var warden_log_sink: Callable = Callable()
+## Tests replace this to exercise the release-export gate. Empty means
+## OS.is_debug_build(). Shared by --playtest-vault and --warden-log.
+var is_debug_build: Callable = Callable()
 var _loadtest_admitted: Dictionary = {}  # lobby player id -> true
 const LINGER_TICKS: int = 5 * SimConstants.TICK_HZ
 const EMPTY_INSTANCE_CLOSE_TICKS: int = 60 * SimConstants.TICK_HZ
@@ -324,21 +342,32 @@ const HEARTH_GATE := Vector2(8.0, 2.0)
 const HEARTH_ARRIVAL := Vector2(8.0, 4.0)
 ## Asked-for HP on a Standard respawn; the sim caps it at the body's max.
 const FULL_HP := 1 << 30
+## vision §7.2 step 4: a connected Standard character respawns automatically
+## after a 3 s death screen (no button), counted from its death event.
+const RESPAWN_DELAY_TICKS: int = 3 * SimConstants.TICK_HZ
 ## vision §6.1 rule 8: an instance lasts at most 30 min, then collapses and
 ## everyone inside is moved to the Hearth.
 const INSTANCE_MAX_LIFETIME_TICKS: int = 30 * 60 * SimConstants.TICK_HZ
 var death_events: int = 0
 var hearth_entries: int = 0
+var respawns: int = 0
 var collapses: int = 0
 ## After any crossing, either gate refuses that character for this long.
 const GATE_COOLDOWN_TICKS: int = 5 * SimConstants.TICK_HZ
 var _instance_by_portal: Dictionary = {}  # portal_key -> HostInstance
 var portal_rejections: int = 0
 var catalog: DataCatalog
+## Session ledger until #50 (no persistent writes for unverified remotes).
+var ledger: HostLedger
+## offer_id -> {slot, base_id, tier} for VendorBuy. Filled by the host, not the client.
+var vendor_offers: Dictionary = {}
 ## identity key -> {"id", "cooldown", "focus"} for players who left (bounded
 ## FIFO). Keys are host-verified identities, never raw player ids.
 var _ability_stash: Dictionary = {}
 var _ability_stash_order: Array[String] = []
+## Host-session Standard respawn deadlines, keyed by the same identity as
+## the rejoin store. A dropped rejoin snapshot does not drop these.
+var _pending_respawns: Dictionary = {}
 ## Overworld player ids this host issued that are still in use: a player in
 ## the lobby or a rejoin snapshot. Only these are ever re-added. Bounded by
 ## the lobby plus MAX_ABILITY_STASH; pruned on leave, eviction and stop().
@@ -401,6 +430,7 @@ var _inputs_this_tick: int = 0
 func _init(config: SimConfig = null) -> void:
 	_config = config if config != null else SimConfig.new()
 	catalog = DataCatalog.load_default()
+	ledger = HostLedger.new(catalog)
 	sim = LocalSim.new(_config, 0.0, 0.0, catalog)
 	# LocalSim starts with a solo player 1; the host owns the roster, so
 	# drop it at the first step unless a host player 1 joins first.
@@ -431,7 +461,8 @@ func _configure_sim() -> void:
 ## A permanent safe zone, separate from both the Wilds and dungeon slices.
 ## No combat content is configured here. Every arrival of vision §7.1 lands
 ## here: fresh joins and rejoins (_seat_in_hearth), class-change arrivals,
-## dungeon exit portals, collapse (rule 8), and practice deaths and resets.
+## dungeon exit portals, collapse (rule 8), practice deaths and resets, and
+## the Standard respawn of a connected character (_respawn_dead).
 func _create_hearth() -> void:
 	hearth = HostInstance.new()
 	hearth.kind = HostInstance.Kind.HEARTH
@@ -485,14 +516,26 @@ func place_in_hearth_for_test(player_id: int) -> bool:
 ## Standard respawn (vision §7.2 step 4: full HP); `class_id` applies the
 ## class-change arrival there. Raises the Hearth entry once on success.
 func _enter_hearth(p: HostPlayer, respawn: bool = false, class_id: String = "") -> bool:
+	if p.is_unplaced() or p.instance == null:
+		return _arrive_unplaced_in_hearth(p, class_id)
 	if p.instance == hearth:
-		return false
+		if not respawn:
+			return false
+		var body := hearth.sim.get_player(p.sim_id)
+		if body == null:
+			return false
+		body.hp = 1  # placement caps the requested full HP to the current max
+		_finish_arrival(p, {"hp": FULL_HP, "class_id": class_id, "hearth_entry": true})
+		p.respawn_tick = -1
+		return true
 	if not hearth.sim_ids.has(p.id):
 		hearth.sim_ids[p.id] = hearth.sim.alloc_player_id()
 	if not _move_player(p, hearth, int(hearth.sim_ids[p.id]), HEARTH_ARRIVAL.x, HEARTH_ARRIVAL.y,
 			false, respawn):
 		return false
 	_finish_arrival(p, {"hp": FULL_HP if respawn else -1, "class_id": class_id, "hearth_entry": true})
+	if respawn:
+		p.respawn_tick = -1
 	return true
 
 
@@ -505,6 +548,8 @@ func _finish_arrival(p: HostPlayer, steps: Dictionary) -> void:
 	if body == null:
 		return
 	var hp := int(steps.get("hp", -1))
+	if hp == 0:
+		body.hp = 0  # a rejoin is still in its original death wait
 	if hp > 0 and body.hp > 0:
 		hs.place_player(p.sim_id, body.x, body.y, hp)
 	var cls := String(steps.get("class_id", ""))
@@ -512,6 +557,10 @@ func _finish_arrival(p: HostPlayer, steps: Dictionary) -> void:
 		hs.apply_class_change_arrival(p.sim_id, cls)
 		if hp >= FULL_HP and body.hp > 0:
 			hs.place_player(p.sim_id, body.x, body.y, FULL_HP)  # respawn: the new class's max
+	if hp >= FULL_HP and body.hp > 0:
+		# A Standard respawn also arrives with full Focus and its ability ready.
+		hs.set_focus(p.sim_id, float(hs.focus_max(p.sim_id)))
+		hs.set_ability_cooldown_ticks(p.sim_id, 0)
 	p.class_id = body.class_id
 	_sync_position(p, hs, p.sim_id)
 	if steps.get("hearth_entry", false) and p.instance == hearth:
@@ -537,6 +586,8 @@ func _on_hearth_entry(p: HostPlayer) -> void:
 ## pending currency to the sink) belong in the same transaction. A rejoin or
 ## respawn after this never takes a second fee.
 func _on_death_event(p: HostPlayer) -> void:
+	if p.instance.grants_persistent:
+		p.respawn_tick = p.death_event_tick + RESPAWN_DELAY_TICKS
 	death_events += 1
 	death_event.emit(p.id, p.instance.index, p.instance.grants_persistent)
 
@@ -616,6 +667,10 @@ func start() -> Error:
 		var vault_err := _open_playtest_vault()
 		if vault_err != OK:
 			return vault_err
+	if warden_log:
+		if not _debug_build():
+			return ERR_UNAVAILABLE
+		_enable_warden_log()
 	var err := _tcp.listen(port, bind_address)
 	if err != OK:
 		return err
@@ -629,6 +684,24 @@ func _debug_build() -> bool:
 	if is_debug_build.is_valid():
 		return bool(is_debug_build.call())
 	return OS.is_debug_build()
+
+
+func _enable_warden_log() -> void:
+	for inst in _all_instances():
+		_bind_warden_log(inst.sim)
+
+
+func _bind_warden_log(psim: LocalSim) -> void:
+	if psim == null or not warden_log or not _debug_build() or not psim.has_method("set_warden_log"):
+		return
+	psim.set_warden_log(true, _warden_log_write)
+
+
+func _warden_log_write(line: String) -> void:
+	if warden_log_sink.is_valid():
+		warden_log_sink.call(line)
+	else:
+		print(line)
 
 
 ## Opens the official Hollowmere Vault at E=10, M100=100 with no portal or
@@ -786,6 +859,7 @@ func stop() -> void:
 	_ability_stash.clear()
 	_issued_player_ids.clear()
 	_ability_stash_order.clear()
+	_pending_respawns.clear()
 	_tcp.stop()
 
 
@@ -851,6 +925,7 @@ func add_local_player(character: Variant = null, rejoin_token: String = "") -> i
 	if p == null:
 		return -1
 	p.is_local = true
+	_ensure_ledger_wallet(p)
 	return p.id
 
 
@@ -883,6 +958,8 @@ func remove_local_player(player_id: int) -> String:
 ## unknown or not in the sim yet (joins apply at the next step).
 func world_view(player_id: int) -> WorldSnapshot:
 	var p := _find_player(player_id)
+	if p != null and p.is_unplaced():
+		return _unplaced_world_view(p)
 	if p == null or not p.in_sim or p.instance == null or p.instance.sim.get_player(p.sim_id) == null:
 		return null
 	var v := copy_snapshot(p.instance.sim.world_view(p.sim_id))
@@ -1043,6 +1120,8 @@ func run_tick() -> void:
 	_net_in()
 	var t1 := Time.get_ticks_usec()
 	tick += 1
+	if ledger != null:
+		ledger.tick = tick
 	var new_shots: Array[PackedFloat64Array] = _step_sim()
 	var t2 := Time.get_ticks_usec()
 	var shared := _encode_shared_snapshots()
@@ -1163,6 +1242,127 @@ func _send_error(c: HostConn, code: int, reason: String) -> bool:
 	return true
 
 
+func register_vendor_offer(offer_id: String, slot: String, base_id: String, tier: int) -> void:
+	if offer_id == "":
+		return
+	vendor_offers[offer_id] = {"slot": slot, "base_id": base_id, "tier": tier}
+
+
+func _ledger_profile(p: HostPlayer) -> String:
+	return "player-%d" % p.id
+
+
+func _ensure_ledger_wallet(p: HostPlayer) -> void:
+	if ledger == null or p == null:
+		return
+	ledger.open_wallet(_ledger_profile(p), HostLedger.MODE_STANDARD, true)
+	ledger.set_character_level(_ledger_profile(p), _player_lp(p))
+
+
+func _player_in_hearth(p: HostPlayer) -> bool:
+	return p != null and p.instance != null and p.instance.is_hearth()
+
+
+func _player_lp(p: HostPlayer) -> int:
+	if p == null or p.instance == null or p.instance.sim == null:
+		return 1
+	var body: Variant = p.instance.sim.get_player(p.sim_id)
+	if body == null:
+		return 1
+	return maxi(int(body.level), 1)
+
+
+func _request_key(request_id: int) -> String:
+	# GDScript ints are signed; proto request_id is uint64. The decimal
+	# form is the idempotency key, including a negative bit-pattern for
+	# values at or above 2^63.
+	return str(request_id)
+
+
+func _ledger_proto_code(result: Dictionary) -> int:
+	if bool(result.get("ok", false)):
+		return PB.LedgerCode.LEDGER_OK
+	match String(result.get("error", "")):
+		"NOT_OWNER", "UNKNOWN_ITEM", "ITEM_CHANGED":
+			return PB.LedgerCode.LEDGER_NOT_OWNER
+		"FROZEN":
+			return PB.LedgerCode.LEDGER_FROZEN
+		"INSUFFICIENT_FUNDS":
+			return PB.LedgerCode.LEDGER_INSUFFICIENT_FUNDS
+		"TIER_MAX":
+			return PB.LedgerCode.LEDGER_TIER_MAX
+		"INVALID_STEPS":
+			return PB.LedgerCode.LEDGER_INVALID_STEPS
+		"ITEM_EQUIPPED":
+			return PB.LedgerCode.LEDGER_ITEM_EQUIPPED
+		"COMMAND_NOT_ALLOWED":
+			return PB.LedgerCode.LEDGER_COMMAND_NOT_ALLOWED
+		"INVALID_REQUEST", "NO_WALLET", "UNBALANCED", "UNKNOWN":
+			return PB.LedgerCode.LEDGER_INVALID_REQUEST
+		"INVALID_ITEM":
+			return PB.LedgerCode.LEDGER_INVALID_ITEM
+		"VENDOR_TIER":
+			return PB.LedgerCode.LEDGER_VENDOR_TIER
+		"IDEMPOTENCY_CONFLICT":
+			return PB.LedgerCode.LEDGER_IDEMPOTENCY_CONFLICT
+		"WALLET_FULL":
+			return PB.LedgerCode.LEDGER_WALLET_FULL
+		"FAULT":
+			return PB.LedgerCode.LEDGER_FAULT
+		"DUPLICATE_ITEM":
+			return PB.LedgerCode.LEDGER_DUPLICATE_ITEM
+	return PB.LedgerCode.LEDGER_INVALID_REQUEST
+
+
+func _send_ledger_result(c: HostConn, request_id: int, code: int) -> void:
+	var out = PB.ServerMessage.new()
+	var r = out.new_ledger_result()
+	r.set_request_id(request_id)
+	r.set_code(code)
+	c.ws.put_packet(out.to_bytes())
+
+
+## in_hearth comes only from the player's current instance, never from the message.
+func _on_ledger_command(c: HostConn, msg) -> void:
+	var p: HostPlayer = c.player
+	if p == null or p.is_lingering() or ledger == null:
+		return
+	var request_id: int = 0
+	if msg.has_tier_up():
+		request_id = int(msg.get_tier_up().get_request_id())
+	elif msg.has_salvage():
+		request_id = int(msg.get_salvage().get_request_id())
+	elif msg.has_sell():
+		request_id = int(msg.get_sell().get_request_id())
+	elif msg.has_vendor_buy():
+		request_id = int(msg.get_vendor_buy().get_request_id())
+	if request_id == 0:
+		_send_ledger_result(c, request_id, PB.LedgerCode.LEDGER_INVALID_REQUEST)
+		return
+	_ensure_ledger_wallet(p)
+	var profile: String = _ledger_profile(p)
+	var in_hearth: bool = _player_in_hearth(p)
+	var key: String = _request_key(request_id)
+	var result: Dictionary = {}
+	if msg.has_tier_up():
+		var cmd = msg.get_tier_up()
+		result = ledger.tier_up_batch(profile, HostLedger.MODE_STANDARD, String(cmd.get_item_uid()), int(cmd.get_steps()), key, true, in_hearth)
+	elif msg.has_salvage():
+		result = ledger.salvage(profile, HostLedger.MODE_STANDARD, String(msg.get_salvage().get_item_uid()), key, true, in_hearth)
+	elif msg.has_sell():
+		result = ledger.sell(profile, HostLedger.MODE_STANDARD, String(msg.get_sell().get_item_uid()), key, true, in_hearth)
+	else:
+		var buy = msg.get_vendor_buy()
+		var offer_id: String = String(buy.get_offer_id())
+		if not vendor_offers.has(offer_id):
+			_send_ledger_result(c, request_id, PB.LedgerCode.LEDGER_INVALID_ITEM)
+			return
+		var offer: Dictionary = vendor_offers[offer_id]
+		var new_uid: String = "v-%s-%s" % [profile, key]
+		result = ledger.vendor_buy(profile, HostLedger.MODE_STANDARD, new_uid, String(offer["slot"]), String(offer["base_id"]), int(offer["tier"]), key, true, in_hearth)
+	_send_ledger_result(c, request_id, _ledger_proto_code(result))
+
+
 func _on_packet(c: HostConn, data: PackedByteArray) -> void:
 	var msg = PB.ClientMessage.new()
 	if msg.from_bytes(data) != PB.PB_ERR.NO_ERRORS:
@@ -1215,11 +1415,43 @@ func _on_packet(c: HostConn, data: PackedByteArray) -> void:
 		if tick - c.last_instance_list_tick >= SimConstants.TICK_HZ / 2:
 			c.last_instance_list_tick = tick
 			c.ws.put_packet(_encode_instance_list(c.player))
+	elif c.player != null and msg.has_change_class():
+		_on_change_class(c, String(msg.get_change_class().get_class_id()))
+	elif c.player != null and (msg.has_tier_up() or msg.has_salvage() \
+			or msg.has_sell() or msg.has_vendor_buy()):
+		_on_ledger_command(c, msg)
 	elif c.player != null and (msg.has_open_portal() or msg.has_join_instance() \
 			or msg.has_leave_instance()):
 		# vision §6.1 rule 11: entry only at an entrance portal, no command
 		# to leave an instance, portals are opened in the world.
 		_send_error(c, PB.ErrorCode.COMMAND_NOT_ALLOWED, "command is not allowed")
+
+
+## ChangeClass from a connected peer. At most one consideration per half-
+## second; later messages in that window are ignored (no reply). A class
+## the current zone does not allow is COMMAND_NOT_ALLOWED. A same-class
+## request is a no-op. A change uses the same arrival path as a Hearth
+## class-change arrival, then the host class record follows the sim.
+func _on_change_class(c: HostConn, class_id: String) -> void:
+	if tick - c.last_change_class_tick < SimConstants.TICK_HZ / 2:
+		return
+	c.last_change_class_tick = tick
+	var p: HostPlayer = c.player
+	if p == null or p.is_lingering() or not p.in_sim:
+		_send_error(c, PB.ErrorCode.COMMAND_NOT_ALLOWED, "command is not allowed")
+		return
+	var sim: LocalSim = p.instance.sim
+	if not sim.class_change_allowed(p.sim_id, class_id):
+		_send_error(c, PB.ErrorCode.COMMAND_NOT_ALLOWED, "command is not allowed")
+		return
+	if class_id == p.class_id:
+		return
+	if not sim.apply_class_change_arrival(p.sim_id, class_id):
+		_send_error(c, PB.ErrorCode.COMMAND_NOT_ALLOWED, "command is not allowed")
+		return
+	var body := sim.get_player(p.sim_id)
+	if body != null:
+		p.class_id = body.class_id
 
 
 ## Shared by remote InputFrames and submit_local_input: applied once per seq,
@@ -1319,12 +1551,18 @@ func _add_player(character: Variant = null, identity: String = "", ready_if_new:
 		# The gate cooldown belongs to the character: an absolute deadline
 		# tick, so time offline counts toward it.
 		p.gate_ready_tick = int(saved.get("gate_ready_tick", 0))
+		p.death_event_tick = int(saved.get("death_event_tick", -1))
+		p.respawn_tick = int(saved.get("respawn_tick", -1))
 	elif takes_builtin:
 		p.id = 1  # reuse LocalSim's built-in player 1 before the first step
 		_builtin_taken = true
 	else:
 		p.id = sim.alloc_player_id()
 	_issued_player_ids[p.id] = true
+	if not saved_usable:
+		var pending_seat := _seat_pending_respawn(p, character, class_id, identity, arrival_class)
+		if pending_seat != null:
+			return pending_seat
 	if to_hearth:
 		return _seat_in_hearth(p, character, class_id, saved, identity, arrival_class)
 	# vision §7.1: a join with no body in the Wilds to continue (a fresh
@@ -1421,7 +1659,11 @@ func _seat_in_hearth(p: HostPlayer, character: Variant, class_id: String, saved:
 		return null
 	if dead and class_id != String(saved.get("class_id", class_id)):
 		p.restore_ability = CONSERVATIVE  # the old class's cooldown does not carry
-	p.arrival = {"hp": FULL_HP if dead else p.restore_hp, "class_id": arrival_class, "hearth_entry": true}
+	var waiting := dead and p.respawn_tick > tick
+	p.arrival = {"hp": 0 if waiting else (FULL_HP if dead or saved.get("respawn_ready", false) else p.restore_hp),
+			"class_id": arrival_class, "hearth_entry": not waiting}
+	if not waiting:
+		p.respawn_tick = -1
 	p.restore_hp = -1
 	p.instance = hearth
 	p.sim_id = sid
@@ -1464,6 +1706,7 @@ func _try_remote_join(c: HostConn, character: Variant = null) -> HostPlayer:
 		_send_error(c, PB.ErrorCode.JOIN_REFUSED, "class is not valid")
 		c.close_pending = true
 		return null
+	_ensure_ledger_wallet(p)
 	return p
 
 
@@ -1526,9 +1769,17 @@ func _sim_has_builtin_player() -> bool:
 ## when the linger ends (_end_linger) unless the same identity rejoins first.
 func _leave(p: HostPlayer, identity: String = "") -> void:
 	interact_validator.forget_player(p.id)
+	if p.is_unplaced() or p.instance == null:
+		_leave_unplaced(p, identity)
+		return
 	var leaving := p.instance.sim.get_player(p.sim_id)
+	var leaving_hp := _effective_hp(p, leaving)
+	# A leave can arrive between the lethal sim change and death observation.
+	if leaving != null and leaving_hp <= 0 and p.death_event_tick < 0 and p.arrival.is_empty():
+		p.death_event_tick = tick
+		_on_death_event(p)
 	# vision §7.3: a logout inside the Hearth is instant (no linger).
-	var lingers: bool = leaving != null and leaving.hp > 0 and p.instance != hearth
+	var lingers: bool = leaving != null and leaving_hp > 0 and p.instance != hearth
 	if identity != "":
 		var isim: LocalSim = p.instance.sim
 		var sid: int = p.sim_id
@@ -1543,8 +1794,10 @@ func _leave(p: HostPlayer, identity: String = "") -> void:
 			# Progression is filled in when the body leaves the sim.
 			_stash_ability(identity, {"id": p.id, "cooldown": saved["cooldown"], "focus": saved["focus"],
 					"left_tick": saved["left_tick"], "progression": {}, "class_id": p.class_id,
-					"hp": maxi(0, leaving.hp) if leaving != null else -1,
-					"gate_ready_tick": p.gate_ready_tick})
+					"hp": maxi(0, leaving_hp) if leaving != null else -1,
+					"gate_ready_tick": p.gate_ready_tick, "death_event_tick": p.death_event_tick,
+					"respawn_tick": p.respawn_tick,
+					"respawn_ready": bool(p.arrival.get("hp", -1) == FULL_HP)})
 	if lingers:
 		p.linger_until_tick = tick + LINGER_TICKS
 		p.linger_identity = identity
@@ -1557,6 +1810,22 @@ func _leave(p: HostPlayer, identity: String = "") -> void:
 		return
 	p.linger_identity = identity
 	_end_linger(p)
+
+
+## HP a leave saves. A seat whose Hearth arrival has not been finished yet
+## is read as that arrival will leave it, never as the placeholder body.
+func _effective_hp(p: HostPlayer, body: SimPlayerState, hp: int = -2147483648) -> int:
+	if body == null:
+		return -1
+	var current := body.hp if hp == -2147483648 else hp
+	if p.arrival.is_empty() or not p.arrival.has("hp"):
+		return current
+	var asked := int(p.arrival["hp"])
+	if asked == 0:
+		return 0
+	if asked > 0 and asked < FULL_HP:
+		return mini(current, asked)
+	return current
 
 
 ## Takes the body out of its sim and the player out of the lobby: the end
@@ -1577,7 +1846,11 @@ func _end_linger(p: HostPlayer) -> void:
 			# HP after any damage taken while lingering, read after the
 			# practice entry state is restored (a practice death leaves with
 			# its entry HP, never as a respawn).
-			saved["hp"] = maxi(0, carry.hp)
+			saved["hp"] = maxi(0, _effective_hp(p, leaving, carry.hp))
+			saved["death_event_tick"] = p.death_event_tick
+			saved["respawn_tick"] = p.respawn_tick
+			if not p.instance.grants_persistent:
+				saved["respawn_tick"] = -1
 	# Persistent entrances admit by occupancy, so per-player entries of
 	# players who left the lobby are dropped to keep them bounded.
 	for record: PortalRecord in _portal_records.values():
@@ -1607,6 +1880,9 @@ func _class_change_arrival(p: HostPlayer) -> bool:
 	p.linger_identity = ""
 	# Only a death outside practice is a Standard respawn; a practice
 	# death leaves with its entry state (_move_player restores it).
+	var waiting := body.hp <= 0 and p.instance.grants_persistent and p.respawn_tick > tick
+	if waiting:
+		return _move_waiting_to_hearth(p, cls)
 	return _enter_hearth(p, body.hp <= 0 and p.instance.grants_persistent, cls)
 
 
@@ -1687,10 +1963,87 @@ func _stash_ability(key: String, saved: Dictionary) -> void:
 	_ability_stash_order.append(key)
 	if not replaced.is_empty():
 		_prune_issued_id(int(replaced.get("id", 0)))
+	_remember_pending_respawn(key, saved)
 	while _ability_stash_order.size() > MAX_ABILITY_STASH:
 		var evicted: Dictionary = _ability_stash.get(_ability_stash_order[0], {})
 		_ability_stash.erase(_ability_stash_order.pop_front())
 		_prune_issued_id(int(evicted.get("id", 0)))
+
+
+## Remembers a Standard respawn deadline under this identity. The rejoin
+## store may drop a snapshot; this record is kept for the host session.
+func _remember_pending_respawn(identity: String, saved: Dictionary) -> void:
+	if identity == "":
+		return
+	var deadline := int(saved.get("respawn_tick", -1))
+	var ready := bool(saved.get("respawn_ready", false))
+	if deadline < 0 and not ready:
+		return
+	_pending_respawns[identity] = {
+		"respawn_tick": deadline,
+		"death_event_tick": int(saved.get("death_event_tick", -1)),
+		"respawn_ready": ready,
+		"class_id": String(saved.get("class_id", "")),
+	}
+
+
+func _mark_pending_respawn_ready(identity: String) -> void:
+	if identity == "" or not _pending_respawns.has(identity):
+		return
+	var rec: Dictionary = _pending_respawns[identity]
+	rec["respawn_tick"] = -1
+	rec["respawn_ready"] = true
+
+
+## A rejoin whose snapshot was dropped but whose Standard respawn is still
+## pending (or already ready) waits out the original deadline in the Hearth.
+func _seat_pending_respawn(p: HostPlayer, character: Variant, class_id: String, identity: String,
+		arrival_class: String) -> HostPlayer:
+	if identity == "" or not _pending_respawns.has(identity):
+		return null
+	var pending: Dictionary = _pending_respawns[identity]
+	p.death_event_tick = int(pending.get("death_event_tick", -1))
+	p.respawn_tick = int(pending.get("respawn_tick", -1))
+	var ready := bool(pending.get("respawn_ready", false)) \
+			or (p.respawn_tick >= 0 and p.respawn_tick <= tick)
+	var pending_class := String(pending.get("class_id", ""))
+	if pending_class != "" and _catalog_has_class(pending_class) and (
+			_requested_class_id(character) == null or String(_requested_class_id(character)) == ""):
+		class_id = pending_class
+	var saved := {"hp": 0, "respawn_ready": ready, "class_id": class_id}
+	if ready:
+		p.respawn_tick = -1
+	var seated := _seat_in_hearth(p, character, class_id, saved, identity, arrival_class)
+	_pending_respawns.erase(identity)
+	return seated
+
+
+## Logout of a connected character with no sim body. No linger; the deadline
+## stays with the identity for a later rejoin.
+func _leave_unplaced(p: HostPlayer, identity: String) -> void:
+	if identity != "":
+		var cooldown := 0
+		var focus := 0.0
+		var progression := {}
+		if p.unplaced_carry != null:
+			if p.unplaced_carry.ability != null:
+				cooldown = p.unplaced_carry.ability.cooldown_ticks
+				focus = p.unplaced_carry.ability.focus
+			progression = _progression_fields(p.unplaced_carry)
+		_stash_ability(identity, {"id": p.id, "cooldown": cooldown, "focus": focus,
+				"left_tick": tick, "progression": progression, "class_id": p.class_id,
+				"hp": 0, "gate_ready_tick": p.gate_ready_tick,
+				"death_event_tick": p.death_event_tick, "respawn_tick": p.respawn_tick,
+				"respawn_ready": false})
+	for record: PortalRecord in _portal_records.values():
+		if record.persistent:
+			record.admitted.erase(p.id)
+			record.sim_ids.erase(p.id)
+	p.unplaced = false
+	p.unplaced_carry = null
+	hearth.sim_ids.erase(p.id)
+	players.erase(p)
+	_prune_issued_id(p.id)
 
 
 ## Forgets an issued id once no lobby player and no snapshot holds it.
@@ -1778,6 +2131,15 @@ func _drop_player(c: HostConn) -> void:
 func _step_sim() -> Array[PackedFloat64Array]:
 	_sync_portal_records()
 	for p in players:
+		if p.is_unplaced() or p.instance == null:
+			p.interacts = []
+			p.ability_pressed = false
+			p.interact_forward = 0
+			p.fire_held = false
+			p.move_x = 0.0
+			p.move_y = 0.0
+			p.fed_seq = p.seq
+			continue  # no body: inputs are accepted but not applied
 		var psim: LocalSim = p.instance.sim
 		var sp := psim.get_player(p.sim_id)
 		if sp == null:
@@ -1811,6 +2173,9 @@ func _step_sim() -> Array[PackedFloat64Array]:
 			if inst.is_overworld() and bullets.emitters_x.size() > 0:
 				_shot_vs_emitters(shot, done)
 	for p in players:
+		if p.is_unplaced() or p.instance == null:
+			p.in_sim = false
+			continue
 		var sp := p.instance.sim.get_player(p.sim_id)
 		if sp != null:
 			p.in_sim = true
@@ -1834,6 +2199,7 @@ func _step_sim() -> Array[PackedFloat64Array]:
 			else:
 				p.death_event_tick = -1
 	_step_lingering()
+	_respawn_dead()
 	for inst in stepped:
 		if not inst.grants_persistent:
 			_enforce_practice_items(inst)
@@ -1954,8 +2320,11 @@ func _portal_policy(portal: PortalSnapshot) -> Dictionary:
 	if portal == null or portal.kind != PortalSnapshot.KIND_ENTER or catalog == null:
 		return {}
 	var def: DungeonDef = catalog.dungeon(portal.dungeon_id)
-	if def == null or def.practice_yard_portal.is_empty():
+	if def == null:
 		return {}
+	if def.practice_yard_portal.is_empty():
+		# A dungeon without a practice door: every entrance is an official run.
+		return {"grants_persistent": def.grants_persistent}
 	var src: Dictionary = def.practice_yard_portal
 	if not is_equal_approx(portal.x, float(src["x"])) or not is_equal_approx(portal.y, float(src["y"])) \
 			or portal.m100 != int(src["m100"]) or portal.base_level != int(src["practice_base_level"]):
@@ -2299,6 +2668,7 @@ func _build_dungeon_sim(def: DungeonDef, xfer: PortalTransfer, id_floor: int, gr
 	# destination id allocated later. Preserve that creation provenance.
 	dsim.configure_dungeon(def, xfer.seed, xfer.m100, xfer.base_level, xfer.content_level,
 			xfer.opener_id, xfer.opener_lp, grants_persistent)
+	_bind_warden_log(dsim)
 	return dsim
 
 
@@ -2384,6 +2754,134 @@ func _sync_position(p: HostPlayer, psim: LocalSim, id: int) -> void:
 		p.y = sp.y
 
 
+## Host-session deadlines advance even with no client/body attached. Removed
+## characters are represented by their saved Hearth state, not a second sim body.
+## No new death event is raised when that saved state becomes ready.
+func _respawn_dead() -> void:
+	var counted: Dictionary = {}
+	for key in _ability_stash.keys():
+		var saved: Dictionary = _ability_stash[key]
+		var deadline := int(saved.get("respawn_tick", -1))
+		if deadline >= 0 and tick >= deadline and int(saved.get("hp", -1)) == 0:
+			saved["hp"] = FULL_HP
+			saved["respawn_tick"] = -1
+			saved["respawn_ready"] = true
+			respawns += 1
+			counted[key] = true
+			_mark_pending_respawn_ready(String(key))
+	for key in _pending_respawns.keys():
+		if counted.has(key):
+			continue
+		var rec: Dictionary = _pending_respawns[key]
+		var deadline := int(rec.get("respawn_tick", -1))
+		if deadline >= 0 and tick >= deadline and not bool(rec.get("respawn_ready", false)):
+			_mark_pending_respawn_ready(String(key))
+			respawns += 1
+	for p in players.duplicate():
+		if p.respawn_tick < 0 or tick < p.respawn_tick:
+			continue
+		if p.is_unplaced() or p.instance == null:
+			if _enter_hearth(p, true):
+				respawns += 1
+			continue
+		var body: SimPlayerState = p.instance.sim.get_player(p.sim_id)
+		if body == null or body.hp > 0:
+			continue
+		if _enter_hearth(p, true):
+			respawns += 1
+
+
+func _move_waiting_to_hearth(p: HostPlayer, class_id: String = "") -> bool:
+	if not hearth.sim_ids.has(p.id):
+		hearth.sim_ids[p.id] = hearth.sim.alloc_player_id()
+	if not _move_player(p, hearth, int(hearth.sim_ids[p.id]), HEARTH_ARRIVAL.x, HEARTH_ARRIVAL.y):
+		return false
+	_finish_arrival(p, {"hp": 0, "class_id": class_id})
+	return true
+
+
+## Drops the dead body from every sim at collapse. The character stays in
+## the lobby with its original deadline and death-screen state, but has no
+## world position and is omitted from every snapshot until respawn.
+func _unplace_waiting(p: HostPlayer) -> void:
+	if p.instance == null:
+		p.unplaced = true
+		p.in_sim = false
+		return
+	var src: LocalSim = p.instance.sim
+	var from := src.get_player(p.sim_id)
+	if from != null:
+		var view := src.world_view(p.sim_id)
+		p.unplaced_max_hp = view.player_max_hp if view != null else START_HP
+		var carry := PlayerCarry.from_sim(from, src.ability_state(p.sim_id))
+		_restore_entry_progression(p, carry)
+		if from.inventory != null:
+			from.inventory = PlayerInventory.new(from.inventory.slot_count)
+		p.unplaced_carry = carry
+		src.remove_player(p.sim_id)
+	hearth.sim_ids.erase(p.id)
+	p.instance = null
+	p.sim_id = 0
+	p.in_sim = false
+	p.unplaced = true
+	p.hp = 0
+	p.interacts = []
+	p.interact_forward = 0
+	p.ability_pressed = false
+	p.fire_held = false
+	p.move_x = 0.0
+	p.move_y = 0.0
+
+
+## Standard Hearth respawn of a character that had no sim body (collapse
+## during the wait). Carried state is restored, then the usual full-ready
+## arrival runs.
+func _arrive_unplaced_in_hearth(p: HostPlayer, class_id: String = "") -> bool:
+	if not hearth.sim_ids.has(p.id):
+		hearth.sim_ids[p.id] = hearth.sim.alloc_player_id()
+	var dest_id: int = int(hearth.sim_ids[p.id])
+	var carry: PlayerCarry = p.unplaced_carry
+	p.unplaced_carry = null
+	hearth.sim.place_player(dest_id, HEARTH_ARRIVAL.x, HEARTH_ARRIVAL.y)
+	if hearth.sim.get_player(dest_id) == null:
+		hearth.sim_ids.erase(p.id)
+		return false
+	if carry != null:
+		carry.player_id = dest_id
+		carry.hp = FULL_HP
+		hearth.sim.apply_carried_player(carry, HEARTH_ARRIVAL.x, HEARTH_ARRIVAL.y)
+	p.instance = hearth
+	p.sim_id = dest_id
+	p.x = HEARTH_ARRIVAL.x
+	p.y = HEARTH_ARRIVAL.y
+	p.unplaced = false
+	p.unplaced_max_hp = 0
+	p.in_sim = true
+	_finish_arrival(p, {"hp": FULL_HP, "class_id": class_id, "hearth_entry": true})
+	p.respawn_tick = -1
+	return true
+
+
+## Death-screen view for a connected character with no world position:
+## hp 0, the original deadline still on the host, no other players.
+func _unplaced_world_view(p: HostPlayer) -> WorldSnapshot:
+	var v := WorldSnapshot.new()
+	v.tick = tick
+	v.player_id = p.id
+	v.player_hp = 0
+	v.player_max_hp = p.unplaced_max_hp if p.unplaced_max_hp > 0 else START_HP
+	v.applied_seq = p.seq
+	v.player_x = p.x
+	v.player_y = p.y
+	return v
+
+
+func _encode_unplaced_snapshot() -> PackedByteArray:
+	var s = PB.Snapshot.new()
+	s.set_tick(tick)
+	return _wrap_snapshot(s.to_bytes())
+
+
 ## Test hook: ages a dungeon instance so its rule 8 lifetime ends next step.
 func expire_instance_for_test(index: int) -> bool:
 	for inst in instances:
@@ -2394,8 +2892,11 @@ func expire_instance_for_test(index: int) -> bool:
 
 
 ## vision §6.1 rule 8: a dungeon instance collapses at the end of its
-## lifetime. Everyone inside goes to the Hearth: a living character as a
-## living arrival (banked there, §7.1), a dead one as its Standard respawn.
+## lifetime. A living character inside arrives in the Hearth at once
+## (banked there, §7.1). A dead character still in the Standard wait leaves
+## the instance with no position in any sim until the original deadline,
+## then receives the Standard Hearth respawn. Inputs are ignored during
+## that wait; the client keeps its death-screen state.
 ## A lingering body's linger ends at once: it leaves the instance with its
 ## state saved (it can no longer be hit or die), and its rejoin arrives in
 ## the Hearth as a living arrival, banked once then (§7.1).
@@ -2416,7 +2917,11 @@ func _collapse_playtest_vault_if_expired() -> void:
 			_end_linger(p)
 			continue
 		var body: SimPlayerState = inst.sim.get_player(p.sim_id)
-		if body != null:
+		if body == null:
+			continue
+		if body.hp <= 0 and inst.grants_persistent and p.respawn_tick > tick:
+			_unplace_waiting(p)
+		else:
 			_enter_hearth(p, body.hp <= 0 and inst.grants_persistent)
 	if _occupants(inst, -1) > 0:
 		return
@@ -2431,6 +2936,8 @@ func _collapse_expired_instances() -> void:
 		if inst == null or record.persistent or not inst.is_dungeon() \
 				or tick - inst.created_tick < INSTANCE_MAX_LIFETIME_TICKS:
 			continue
+		if inst.sim.has_method("notify_warden_collapse"):
+			inst.sim.notify_warden_collapse()
 		if not record.closed:
 			collapses += 1
 		record.closed = true  # close admission before routing occupants
@@ -2441,7 +2948,11 @@ func _collapse_expired_instances() -> void:
 				_end_linger(p)
 				continue
 			var body: SimPlayerState = inst.sim.get_player(p.sim_id)
-			if body != null:
+			if body == null:
+				continue
+			if body.hp <= 0 and inst.grants_persistent and p.respawn_tick > tick:
+				_unplace_waiting(p)  # original death wait continues with no world position
+			else:
 				_enter_hearth(p, body.hp <= 0 and inst.grants_persistent)
 		if _occupants(inst, -1) > 0:
 			continue  # retry a failed move next tick
@@ -2619,6 +3130,11 @@ func _encode_snapshot_for(bags: Array, inst: HostInstance = null, owner_id: int 
 func _shared_snapshot_body(inst: HostInstance) -> PackedByteArray:
 	var s = PB.Snapshot.new()
 	s.set_tick(tick)
+	var zone := _snapshot_zone_id(inst)
+	if zone != "":
+		s.set_zone_id(zone)
+	if inst.sim.is_town():
+		s.set_is_town(true)
 	for p in players:
 		if p.instance != inst:
 			continue
@@ -2630,19 +3146,24 @@ func _shared_snapshot_body(inst: HostInstance) -> PackedByteArray:
 	return s.to_bytes()
 
 
-## One viewer's own Snapshot fields: their bags and the entrances they may
-## still re-enter. Empty when there are none. Protobuf merges fields that
-## follow the shared body (repeated fields append), so the two concatenate.
+## One viewer's own Snapshot fields: their bags, the entrances they may
+## still re-enter, and their Hearth-gate deadline. Empty when there are
+## none. Protobuf merges fields that follow the shared body (repeated
+## fields append), so the two concatenate.
 func _viewer_snapshot_body(inst: HostInstance, bags: Array, owner_id: int, entrances: Variant = null) -> PackedByteArray:
 	var reenter: Array[int] = []
+	var gate_ready: int = _viewer_gate_ready_tick(inst, owner_id)
 	if owner_id >= 0:
 		for e in (entrances if entrances != null else _entrance_records(inst)):
 			if _may_reenter(e[1], owner_id):
 				reenter.append(e[0])
-	if bags.is_empty() and reenter.is_empty():
+	if bags.is_empty() and reenter.is_empty() and gate_ready == 0:
 		return PackedByteArray()  # the common case: nothing of their own
 	var s = PB.Snapshot.new()
 	var any := false
+	if gate_ready > 0:
+		s.set_gate_ready_tick(gate_ready)
+		any = true
 	for bag in bags:
 		if not inst.sim.ground_drops().has(bag):
 			continue
@@ -2658,6 +3179,33 @@ func _viewer_snapshot_body(inst: HostInstance, bags: Array, owner_id: int, entra
 		s.add_admitted_portal_ids(id)
 		any = true
 	return s.to_bytes() if any else PackedByteArray()
+
+
+## Snapshot zone_id: LocalSim.zone_id() when set (the Hearth is "hearth");
+## otherwise "wilds" for the overworld and the packed dungeon id for a
+## dungeon instance.
+func _snapshot_zone_id(inst: HostInstance) -> String:
+	var zone := inst.sim.zone_id()
+	if zone != "":
+		return zone
+	if inst.is_overworld():
+		return "wilds"
+	if inst.is_dungeon() and inst.dungeon_id != "":
+		return inst.dungeon_id
+	return zone
+
+
+## This viewer's own gate deadline tick, or 0 when they may cross again
+## or are not a player in `inst`.
+func _viewer_gate_ready_tick(inst: HostInstance, owner_id: int) -> int:
+	if owner_id < 0:
+		return 0
+	var viewer := _find_player(owner_id)
+	if viewer == null or viewer.instance != inst:
+		return 0
+	if tick >= viewer.gate_ready_tick:
+		return 0
+	return viewer.gate_ready_tick
 
 
 ## [portal id, record] for each entrance in `inst` the host has a record for.
@@ -2701,18 +3249,21 @@ func _encode_instance_list(viewer: HostPlayer) -> PackedByteArray:
 		info.set_is_default(inst.is_overworld())
 		info.set_base_level(inst.created_from.base_level if inst.created_from != null else 0)
 		info.set_closed(_entrance_closed(record) if record != null else false)
+		if inst.is_dungeon():
+			info.set_dungeon_id(inst.dungeon_id)
 		var admitted: bool = inst.is_overworld() or inst.is_hearth() or inst == viewer.instance \
 				or (record != null and record.admitted.has(viewer.id))
 		if admitted:
 			info.set_player_count(_occupants(inst, -1))
 		info.set_capacity(record.capacity if record != null else _settings.max_players)
 		info.set_admitted_count(_admitted_count(record) if record != null else _occupants(inst, -1))
+		if inst.is_hearth():
+			info.set_display_name("The Hearth")
 	return msg.to_bytes()
 
 
+## Historical unique admissions, the same on every door type.
 func _admitted_count(record: PortalRecord) -> int:
-	if record.persistent:
-		return _occupants(record.instance, -1) if record.instance != null else 0
 	return record.admitted.size()
 
 
@@ -2784,6 +3335,8 @@ func _encode_full(new_shots: Array[PackedFloat64Array]) -> PackedByteArray:
 	var full = LT.FullSnapshot.new()
 	full.set_tick(tick)
 	for p in players:
+		if p.is_unplaced() or p.instance == null:
+			continue
 		var ps = full.add_players()
 		ps.set_id(p.id)
 		ps.set_applied_seq(p.seq)
@@ -2815,7 +3368,7 @@ func _encode_shared_snapshots() -> Dictionary:
 	var out := {}
 	var wanted: Array[HostInstance] = [instances[0]]
 	for c in _conns:
-		if c.player != null and not wanted.has(c.player.instance):
+		if c.player != null and c.player.instance != null and not wanted.has(c.player.instance):
 			wanted.append(c.player.instance)
 	for inst in wanted:
 		var body := _shared_snapshot_body(inst)
@@ -2824,7 +3377,8 @@ func _encode_shared_snapshots() -> Dictionary:
 
 
 ## Sends each viewer their instance's shared Snapshot; a viewer with own
-## fields (bags, re-enterable entrances) gets them appended to that body.
+## fields (bags, re-enterable entrances, their gate deadline) gets them
+## appended to that body.
 func _send(shared: Dictionary) -> int:
 	var sent: int = 0
 	_tick_viewer_bytes = 0
@@ -2832,6 +3386,14 @@ func _send(shared: Dictionary) -> int:
 	var bags := _bags_by_owner()
 	for c in _conns:
 		if c.player == null or c.ws.get_ready_state() != WebSocketPeer.STATE_OPEN:
+			continue
+		if c.player.is_unplaced() or c.player.instance == null:
+			var out := _encode_unplaced_snapshot()
+			if c.ws.put_packet(out) == OK:
+				sent += 1
+				_tick_viewer_bytes += out.size()
+				_tick_viewer_bytes_max = maxi(_tick_viewer_bytes_max, out.size())
+			c.ws.poll()
 			continue
 		var inst: HostInstance = c.player.instance
 		if not shared.has(inst):

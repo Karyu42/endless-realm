@@ -17,7 +17,7 @@ Legend: **[v0.1]** is in the first playable slice. **[Later]** is a later-phase 
 ## 1. Core loop
 
 1. **[v0.1]** Spawn in **the Hearth**, a safe hub with a vendor, a stash and a portal board. Safe means no enemies and no damage to players from any source (§7.1).
-2. Step into **the Wilds**, a shared open zone in rings. Enemy level rises from the edge (level 1) toward the center (top ring = base level 20 in v0.1; ring count, widths and levels are in `content-v0.1.md`).
+2. Step into **the Wilds**, a shared open zone in rings. Enemy level rises from the edge (level 1) toward the center (top ring of Reach 0 = base level 20; Reaches replace the old v0.1 cap, see `overworld.md`; ring count, widths and levels are in `content-v0.1.md`).
 3. Dodge bullet patterns, kill enemies, and earn XP, Glint and gear drops.
 4. Find a **portal**, or open one with that dungeon's **Sigil**, to a dungeon instance. v0.1 has two dungeons: **the Hollowmere Vault**, with its boss **the Tallow Warden**, and **the Sunken Orrery**, with its boss **the Orrery Regent**. The opener sets the level multiplier (§6).
 5. Clear the dungeon for boss loot and Riftstone, then go back to the Hearth.
@@ -34,15 +34,33 @@ Each class has one weapon type and one ability that uses **Focus**. Movement spe
 | **Thornguard** | Close-range tank | Bramble Scattergun: 5-shot spread, range 4 | *Thorn Ward*: 50% damage cut for 3 s (40) | 200 | 12 | 4.5 | 2.0 |
 | **Gleamwright** | Mid-range support | Lumen Rod: piercing bolt, range 7 | *Kindle Pulse*: heals allies within 4 tiles for 25% max HP (60) | 140 | 6 | 5.0 | 2.5 |
 | **Driftrunner** | Long-range skirmisher | Gale Sling: fast twin bolts, range 9 | *Slipstep*: blink 4 tiles with 0.3 s of no damage (30) | 120 | 4 | 6.0 | 3.5 |
+| **Spindlewright** | Mid-range controller | Spindle Quoit: returning disc, range 6 | *Hush Ring*: removes enemy bullets within 3.5 tiles (50) | 130 | 8 | 5.0 | 2.0 |
+| **Kilnsworn** | Close-range brawler | Cinder Scythe: 100° arc, range 2.6 | *Slagpool*: pool that slows enemies for 4 s (35) | 130 | 6 | 5.5 | 3.0 |
 
-All three have 100 Focus with 5/s regen. Stride and Tempo are fixed per class. All gear together can add at most +10% to each (D6).
+All five have 100 Focus with 5/s regen. Stride and Tempo are fixed per class. All gear together can add at most +10% to each (D6). Any new class holds to these bands (`classes-2.md` §1):
+
+| Rule | Value |
+|---|---|
+| Base HP | 120–200 (× `m(Le)`) |
+| Base Ward | 4–12 (× `m(Le)`) |
+| Stride | 4.5–6.0 tiles/s. Fixed. Gear adds at most +10% in total (D6) |
+| Tempo | 2.0–3.5 volleys/s. Fixed. Gear adds at most +10% in total (D6) |
+| Focus | 100 max, 5/s regen |
+| Fire cadence | Content §1 "fire on press": `next_ready` in float64 seconds, `cd = 1 / (Tempo × (1 + tempoBonus))`, one volley per ready tick. No catch-up |
+| Weapon damage | `classBase × g(T)`, `classBase` a whole number, no rounding until the final hit (§3.2) |
+| Ability | Costs Focus, has a cooldown in whole ticks, and **does not scale with gear.** Its numbers are fixed, a share of max HP, or follow `m` |
+| Balance check | For non-tank classes, the gear-tiers §6.3 test (TTK / TTD against the reference enemy) stays in **0.43–0.47** at T0–T10, 25, 50, 100 and 1000. Solo damage time is **89–106 s** for the Warden (content §1.4) and **103–122 s** for the Orrery Regent (`dungeon-2.md` §4.2). Tank classes sit lower by design (the Thornguard is 0.254–0.274) |
+
+The Spindlewright and the Kilnsworn are specified in `classes-2.md`.
 
 **Ability rules:** Focus and a per-ability cooldown both apply.
 - **Thorn Ward:** 8 s cooldown. The 50% cut multiplies the final damage (after Ward mitigation and the §3.3 `D` factor). Recasting refreshes the duration and doesn't stack.
 - **Kindle Pulse:** 6 s cooldown. Heals the caster too. The heal is rounded half-up to a whole HP.
-- **Slipstep:** 3 s cooldown. It passes through enemies and bullets but not walls: the blink stops at the last free tile before a blocking tile. **[Later]** More classes, class unlocks and gear restricted to one class.
+- **Slipstep:** 3 s cooldown. It passes through enemies and bullets but not walls: the blink stops at the last free tile before a blocking tile.
+- **Hush Ring:** 10 s cooldown (200 ticks). On the cast tick it removes enemy bullets within 3.5 tiles of the caster. It does not remove beams, walls, tethers, hazards, pools or contact damage. Full rules are in `classes-2.md`.
+- **Slagpool:** 7 s cooldown (140 ticks). Places a 2.5-tile pool, active for 4 s, that slows normal enemies to 0.5× and elites to 0.75×. Bosses are not slowed. The pool does no damage. Full rules are in `classes-2.md`.
 
-Why: three classes cover tank, support and ranged DPS, which is the minimum for co-op to matter. Keeping it to three also keeps art and balance work small.
+**[Later]** Class unlocks and gear restricted to one class.
 
 ## 3. Endless levels and power scaling
 
@@ -255,7 +273,7 @@ Whoever opens a portal (a dungeon instance; a whole server instance or shard is 
 5. **Player cap:** a portal instance holds up to the lobby's **max players** (host setting, 1–50, default 50, §11.3). Each portal stores its capacity **at creation**; later lobby max-player changes affect new portals only, not existing entrances or reserved re-entry slots. The lobby-wide live admission cap still applies. The entrance closes once that stored many distinct slots have been admitted and never reopens merely because a player leaves. Offline solo is always 1.
 6. **Group scaling:** enemy max HP scales with the **peak** number of players in range, `n_peak`, per encounter (§3.5): rooms track it from activation to clear or reset, and the boss arena from the first player entering to the boss's death or reset. Damage and patterns are not scaled. Max HP only ever rises during an encounter (keeping the current HP fraction), never falls when players leave, die or disconnect.
 6a. **Boss-arena seal:**
-   - **Start:** the arena seals on the tick the boss first takes damage, and that tick is also the fight start. The boss encounter's `n_peak` (§3.5) has been counting since the first player entered the arena; it keeps counting while sealed, and since nobody can enter, it only changes before the seal.
+   - **Start:** the arena seals on the tick the boss first takes damage, and that tick is also the fight start. Before the seal, the boss takes no damage from a projectile whose shooter was outside the arena (the doorway counts as outside) on the fire tick, and such a hit does not start the seal. The boss encounter's `n_peak` (§3.5) has been counting since the first player entered the arena; it keeps counting while sealed, and since nobody can enter, it only changes before the seal.
    - **While sealed:** nobody can enter the arena. That includes new joiners and Standard players rejoining, who can enter the instance but wait outside the arena door. Nobody inside can leave except by dying or disconnecting (§7.3 linger).
    - **Lifting:** the seal lifts when the boss dies, when no living player is left in the arena (the boss then resets to full HP and is untouched for 5 s before a new fight can start), or when the instance collapses.
 7. **Boss eligibility (contribution check):** a player is eligible for the boss rewards if any one of these is true during the fight (which starts when the boss first takes damage):
@@ -315,9 +333,9 @@ At the death event, before any respawn, the server applies steps 1–3 in order,
 1. Pending items, equipped or not, are tombstoned with reason `DEATH_PENDING`. Banked items (equipped or in inventory) are kept.
 2. Pending currency moves to the sink.
 3. A respawn fee is taken from the banked wallet: `min(floor(20 × m(Lp)), banked Glint)`, in whole Glint (real level, not synced). The wallet never goes below 0. The fee is taken once, at the death event, not at respawn. It applies to a death during linger or while disconnected too.
-4. The character stays dead until it respawns. Respawn is automatic, with no button, at `death_tick + 60` in host sim time (**60 ticks**, 3 s at `TICK_HZ` 20). The timer runs whether or not the player is connected. (Not yet implemented in v0.1 code.) It respawns in the Hearth with full HP, full Focus and all cooldowns ready. Level and XP are kept. The respawn's banking event (§7.1) is then a no-op.
+4. The character stays dead until it respawns. Respawn is automatic, with no button, at `death_tick + 60` in host sim time (**60 ticks**, 3 s at `TICK_HZ` 20). The timer runs whether or not the player is connected. It respawns in the Hearth with full HP, full Focus and all cooldowns ready. Level and XP are kept. The respawn's banking event (§7.1) is then a no-op.
 
-- **Join or reconnect while dead:** any join or reconnect of a dead character, whatever the path (token rejoin included), respawns it in the Hearth with full HP, full Focus and cooldowns ready. A reconnect before `death_tick + 60` waits for the remaining ticks; a reconnect after it respawns at once. It never appears in the Wilds or an instance at full HP. No second fee is taken.
+- **Join or reconnect while dead:** any join or reconnect of a dead character, whatever the path (token rejoin included), follows the remaining wait. A reconnect before `death_tick + 60` stays unplaced until the deadline: it has no position anywhere (not in the Hearth, not spawned, and not visible), its inputs are ignored, and its client keeps the death screen and timer. At the deadline it arrives in the Hearth at the arrival point as a normal Standard respawn: full HP, full Focus, cooldowns ready, and no second fee. This is the same placement rule as a collapse during the death wait. A reconnect after the deadline respawns at once, the same way. It never appears in the Wilds or an instance at full HP.
 - **Collapse during the death wait:** a collapse never shortens the death wait. A dead character in a collapsing instance leaves it and stays dead, with no position anywhere: not in the Hearth, not spawned, and not visible. It can't move, fire, use abilities, trade or use the gate, and its client keeps the death screen and timer. At the original `death_tick + 60` it arrives in the Hearth as a normal Standard respawn: full HP, full Focus, cooldowns ready, and the normal fee. Offline, reconnect and incident-revert rules are unchanged. A living body that is lingering at collapse still becomes a Hearth arrival right away (§7.3).
 - **Practice vault exception:** this section applies to Standard deaths outside the practice vault. A death in the practice vault (content-v0.1 §2.5) is not a Standard respawn: the character arrives in the Hearth with its practice entry state, and no respawn fee is taken.
 - **Re-entry:** rule 9 re-entry (§6.1) still works from the Hearth portal board after that respawn.

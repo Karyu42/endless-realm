@@ -3,6 +3,11 @@ extends RefCounted
 ## Vision §3 and §4 coefficients, loaded from data/scaling.json.
 ## Formulas live here; the JSON only stores the numbers.
 
+## Fallback rails used only when DataCatalog.gear_tiers is not loaded.
+## Live limits come from Int64Math (and so from gear_tiers.json).
+const E_MAX: int = Int64Math.E_MAX
+const T_MAX: int = Int64Math.T_MAX
+
 var m_intercept: float = 1.0
 var m_per_level: float = 0.05
 var g_intercept: float = 1.0
@@ -130,34 +135,29 @@ func g(tier: int) -> float:
 
 func bind_gear_tiers(gear: GearTiers) -> void:
 	_gear_tiers = gear
-
-
-func _e_max() -> int:
-	if _gear_tiers != null:
-		return maxi(_gear_tiers.e_max, 0)
-	return 0
-
-
-func _t_max() -> int:
-	if _gear_tiers != null:
-		return maxi(_gear_tiers.t_max, 0)
-	return 0
+	Int64Math.bind_gear_tiers(gear)
 
 
 ## Upper-only cap so existing floors (level 0, negative tiers) stay as they are.
-## Limits come from DataCatalog.gear_tiers when bound.
+## Limits come from DataCatalog.gear_tiers when bound, else Int64Math fallbacks.
 func cap_level(level: int) -> int:
-	var hi: int = _e_max()
-	if hi > 0 and level > hi:
-		return hi
-	return level
+	return Int64Math.cap_level(level, _level_hi())
 
 
 func cap_tier(tier: int) -> int:
-	var hi: int = _t_max()
-	if hi > 0 and tier > hi:
-		return hi
-	return tier
+	return Int64Math.cap_tier(tier, _tier_hi())
+
+
+func _level_hi() -> int:
+	if _gear_tiers != null and _gear_tiers.e_max > 0:
+		return _gear_tiers.e_max
+	return Int64Math.e_max()
+
+
+func _tier_hi() -> int:
+	if _gear_tiers != null and _gear_tiers.t_max > 0:
+		return _gear_tiers.t_max
+	return Int64Math.t_max()
 
 
 ## g100(T) = 100 + 25 T at the packed coefficients. Integer, T in [0, t_max].
@@ -199,34 +199,9 @@ func weapon_damage_x2(base: int, tier: int) -> int:
 
 
 ## Remainder-based half-up division for denom > 0 (gear-tiers.md §5).
-## Never forms numer × 2 + denom or 2 × denom. Negative numer uses the
-## same half-away-from-zero rule as round_half_up.
+## Delegates to Int64Math so there is one implementation.
 static func div_half_up(numer: int, denom: int) -> int:
-	if denom <= 0:
-		push_error("SimScaling.div_half_up: non-positive denom %s" % denom)
-		return 0
-	if numer < 0:
-		if numer < -GearTiers.INT64_MAX:
-			# |INT64_MIN| = INT64_MAX + 1, which does not fit in int64.
-			var q_min: int = GearTiers.INT64_MAX / denom
-			var r_min: int = GearTiers.INT64_MAX % denom
-			r_min += 1
-			if r_min == denom:
-				if q_min >= GearTiers.INT64_MAX:
-					return -GearTiers.INT64_MAX - 1
-				q_min += 1
-				r_min = 0
-			if r_min >= denom - r_min:
-				if q_min >= GearTiers.INT64_MAX:
-					return -GearTiers.INT64_MAX - 1
-				q_min += 1
-			return -q_min
-		return -div_half_up(-numer, denom)
-	var q: int = numer / denom
-	var r: int = numer % denom
-	if r >= denom - r and q < GearTiers.INT64_MAX:
-		q += 1
-	return q
+	return Int64Math.div_half_up(numer, denom)
 
 
 func type_mult(rank: String) -> int:
@@ -269,7 +244,8 @@ func total_xp_to_reach(level: int) -> int:
 
 
 func over_level_penalty(le: int, content_level: int) -> float:
-	var steps: int = maxi(0, le - content_level)
+	# Both levels are clamped to [0, e_max] first so the difference cannot wrap.
+	var steps: int = maxi(0, maxi(cap_level(le), 0) - maxi(cap_level(content_level), 0))
 	var p: float = 1.0 - over_level_penalty_per_level * float(steps)
 	if p < over_level_penalty_min:
 		p = over_level_penalty_min
@@ -280,22 +256,26 @@ func over_level_penalty(le: int, content_level: int) -> float:
 
 ## Credited tenths for one kill (vision §3.4). M scales XP only through E.
 func credited_kill_tenths(content_level: int, le: int, rank: String) -> int:
-	var e_eff: int = mini(content_level, le + under_level_cap)
-	var raw: float = float(kill_xp_tenths(e_eff) * type_mult(rank)) * over_level_penalty(le, content_level)
+	# Levels start at 1 and stop at e_max. Clamping first keeps le + cap from
+	# wrapping for a level that was never produced by normal play.
+	var lv: int = maxi(1, cap_level(le))
+	var e_eff: int = mini(cap_level(content_level), lv + under_level_cap)
+	var raw: float = float(kill_xp_tenths(e_eff) * type_mult(rank)) * over_level_penalty(lv, content_level)
 	return round_half_up(raw)
 
 
 func effective_level(lp: int, content_level: int, in_portal: bool) -> int:
-	if not in_portal:
-		return lp
-	return mini(lp, content_level + sync_plus)
+	var le: int = lp
+	if in_portal:
+		le = mini(lp, cap_level(content_level) + sync_plus)
+	return cap_level(le)
 
 
 ## Max HP from a class base, rounded half-up in integer hundredths of m.
 func scaled_hp(base_hp: int, level: int, gear_hp: int = 0) -> int:
 	var m100: int = m100_of_level(level)
 	var prod: int = GearTiers.sat_mul(maxi(base_hp, 0), m100)
-	return div_half_up(prod, 100) + maxi(gear_hp, 0)
+	return Int64Math.add_sat(div_half_up(prod, 100), maxi(gear_hp, 0))
 
 
 func in_prompt_range(distance: float) -> bool:
@@ -328,25 +308,28 @@ func is_valid_m100(m100: int) -> bool:
 
 ## B is the higher of the dungeon base level and the opener's real Lp.
 func instance_base_level(dungeon_base: int, opener_lp: int) -> int:
-	return maxi(dungeon_base, opener_lp)
+	return cap_level(maxi(dungeon_base, opener_lp))
 
 
 ## E = max(1, (B × M100 + 50) div 100), vision §6, then capped at e_max.
 func portal_content_level(base_level: int, m100: int) -> int:
 	var b: int = cap_level(base_level)
 	var mul: int = m100 if m100 > 0 else 0
-	var prod: int = GearTiers.sat_mul(b, mul)
-	var e: int = prod / 100
-	if prod <= GearTiers.INT64_MAX - 50:
-		e = (prod + 50) / 100
-	return cap_level(maxi(1, e))
+	var e: int = maxi(1, Int64Math.mul_add_div(b, mul, 50, 100))
+	return cap_level(e)
 
 
 ## True when real Lp is below the join floor (Lp < numer/denom × E).
+## Saturating: a level below 1 is below any floor, and both sides are formed
+## with overflow-safe products, so no input can wrap the comparison.
 func below_join_floor(lp: int, content_level: int) -> bool:
 	if portal_join_floor_denom <= 0:
 		return true
-	return lp * portal_join_floor_denom < portal_join_floor_numer * content_level
+	if lp < 0:
+		return true
+	var lhs: int = Int64Math.mul_sat(cap_level(lp), portal_join_floor_denom)
+	var rhs: int = Int64Math.mul_sat(maxi(cap_level(content_level), 0), maxi(portal_join_floor_numer, 0))
+	return lhs < rhs
 
 
 ## m100(E) = 100 + 5 × (E − 1) at the packed m coefficients, in integer hundredths.
@@ -375,27 +358,40 @@ func s100(n: int, kind: String) -> int:
 
 ## Encounter max HP: (baseHP × m100(E) × s100(n) + 5000) div 10000.
 func encounter_hp(base_hp: int, content_level: int, n: int, kind: String) -> int:
-	return (base_hp * m100_of_level(content_level) * s100(n, kind) + 5000) / 10000
+	if base_hp <= 0:
+		return 0
+	var m100: int = m100_of_level(content_level)
+	var scale: int = s100(n, kind)
+	var prod: int = Int64Math.mul_sat(base_hp, m100)
+	return Int64Math.mul_add_div(prod, scale, 5000, 10000)
 
 
 ## Threshold HP: max HP × fraction, rounded half-up in hundredths.
 func hp_threshold(max_hp: int, fraction: float) -> int:
+	if max_hp <= 0:
+		return 0
 	var hundredths: int = round_half_up(fraction * 100.0)
-	return (max_hp * hundredths + 50) / 100
+	if hundredths < 0:
+		hundredths = 0
+	return Int64Math.mul_add_div(max_hp, hundredths, 50, 100)
 
 
 ## Riftstone grant: (yield_coef × M100² + 5000) div 10000, i.e. round(4 × M²).
 func riftstone_yield(m100: int) -> int:
-	return (riftstone_yield_coef * m100 * m100 + 5000) / 10000
+	var mul: int = m100 if m100 > 0 else 0
+	var sq: int = Int64Math.mul_sat(mul, mul)
+	return Int64Math.mul_add_div(riftstone_yield_coef, sq, 5000, 10000)
 
 
 ## Mid-encounter HP: curHP' = (curHP × maxHP' + maxHP div 2) div maxHP (vision §3.5).
 func keep_hp_fraction(cur_hp: int, old_max: int, new_max: int) -> int:
 	if old_max <= 0:
-		return new_max
+		return new_max if new_max > 0 else 0
 	if cur_hp <= 0:
 		return 0
-	var hp: int = (cur_hp * new_max + int(old_max / 2)) / old_max
+	if new_max < 0:
+		new_max = 0
+	var hp: int = Int64Math.mul_add_div(cur_hp, new_max, int(old_max / 2), old_max)
 	if hp < 1:
 		hp = 1
 	if hp > new_max:

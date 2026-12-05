@@ -157,3 +157,113 @@ func TestSnapshotLootBagsGolden(t *testing.T) {
 		t.Fatalf("old snapshot should decode with no bags (err %v)", err)
 	}
 }
+
+const (
+	goldenTierUpHex         = "42080a0269311003182a"       // ClientMessage{tier_up: {item_uid "i1", steps 3, request_id 42}}
+	goldenSalvageHex        = "4a060a0269311007"           // ClientMessage{salvage: {item_uid "i1", request_id 7}}
+	goldenSellHex           = "52060a0273321008"           // ClientMessage{sell: {item_uid "s2", request_id 8}}
+	goldenVendorBuyHex      = "5a0b0a076f666665722d611009" // ClientMessage{vendor_buy: {offer_id "offer-a", request_id 9}}
+	goldenLedgerEquippedHex = "4204082a1007"               // ServerMessage{ledger_result: {request_id 42, ITEM_EQUIPPED}}
+	goldenLedgerOKHex       = "420408011001"               // ServerMessage{ledger_result: {request_id 1, OK}}
+	goldenLedgerHearthHex   = "420408021008"               // ServerMessage{ledger_result: {request_id 2, COMMAND_NOT_ALLOWED}}
+)
+
+func TestTierUpRoundTripKeepsFieldEight(t *testing.T) {
+	in := &protocolv1.ClientMessage{Payload: &protocolv1.ClientMessage_TierUp{TierUp: &protocolv1.TierUp{ItemUid: "i1", Steps: 3, RequestId: 42}}}
+	out := &protocolv1.ClientMessage{}
+	b := roundTrip(t, in, out)
+	if got := hex.EncodeToString(b); got != goldenTierUpHex {
+		t.Fatalf("tier_up bytes %s, want %s", got, goldenTierUpHex)
+	}
+	if out.GetTierUp().GetItemUid() != "i1" || out.GetTierUp().GetSteps() != 3 || out.GetTierUp().GetRequestId() != 42 {
+		t.Fatalf("tier_up %+v", out.GetTierUp())
+	}
+}
+
+func TestSalvageSellVendorBuyFieldNumbers(t *testing.T) {
+	cases := []struct {
+		name string
+		in   *protocolv1.ClientMessage
+		want string
+	}{
+		{"salvage", &protocolv1.ClientMessage{Payload: &protocolv1.ClientMessage_Salvage{Salvage: &protocolv1.Salvage{ItemUid: "i1", RequestId: 7}}}, goldenSalvageHex},
+		{"sell", &protocolv1.ClientMessage{Payload: &protocolv1.ClientMessage_Sell{Sell: &protocolv1.Sell{ItemUid: "s2", RequestId: 8}}}, goldenSellHex},
+		{"vendor_buy", &protocolv1.ClientMessage{Payload: &protocolv1.ClientMessage_VendorBuy{VendorBuy: &protocolv1.VendorBuy{OfferId: "offer-a", RequestId: 9}}}, goldenVendorBuyHex},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			out := &protocolv1.ClientMessage{}
+			b := roundTrip(t, tc.in, out)
+			if got := hex.EncodeToString(b); got != tc.want {
+				t.Fatalf("%s bytes %s, want %s", tc.name, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestLedgerResultRoundTripKeepsFieldEight(t *testing.T) {
+	in := &protocolv1.ServerMessage{Payload: &protocolv1.ServerMessage_LedgerResult{LedgerResult: &protocolv1.LedgerResult{RequestId: 42, Code: protocolv1.LedgerCode_LEDGER_ITEM_EQUIPPED}}}
+	out := &protocolv1.ServerMessage{}
+	b := roundTrip(t, in, out)
+	if got := hex.EncodeToString(b); got != goldenLedgerEquippedHex {
+		t.Fatalf("ledger_result bytes %s, want %s", got, goldenLedgerEquippedHex)
+	}
+	if out.GetLedgerResult().GetRequestId() != 42 || out.GetLedgerResult().GetCode() != protocolv1.LedgerCode_LEDGER_ITEM_EQUIPPED {
+		t.Fatalf("ledger_result %+v", out.GetLedgerResult())
+	}
+	ok := &protocolv1.ServerMessage{Payload: &protocolv1.ServerMessage_LedgerResult{LedgerResult: &protocolv1.LedgerResult{RequestId: 1, Code: protocolv1.LedgerCode_LEDGER_OK}}}
+	if hex.EncodeToString(roundTrip(t, ok, &protocolv1.ServerMessage{})) != goldenLedgerOKHex {
+		t.Fatalf("ok golden")
+	}
+	denied := &protocolv1.ServerMessage{Payload: &protocolv1.ServerMessage_LedgerResult{LedgerResult: &protocolv1.LedgerResult{RequestId: 2, Code: protocolv1.LedgerCode_LEDGER_COMMAND_NOT_ALLOWED}}}
+	if hex.EncodeToString(roundTrip(t, denied, &protocolv1.ServerMessage{})) != goldenLedgerHearthHex {
+		t.Fatalf("command_not_allowed golden")
+	}
+}
+
+func TestChangeClassRoundTrip(t *testing.T) {
+	in := &protocolv1.ClientMessage{Payload: &protocolv1.ClientMessage_ChangeClass{
+		ChangeClass: &protocolv1.ChangeClass{ClassId: "thornguard"},
+	}}
+	out := &protocolv1.ClientMessage{}
+	roundTrip(t, in, out)
+	if out.GetChangeClass().GetClassId() != "thornguard" {
+		t.Fatalf("class_id %q", out.GetChangeClass().GetClassId())
+	}
+}
+
+func TestSnapshotZoneTownAndGateReadyRoundTrip(t *testing.T) {
+	in := &protocolv1.ServerMessage{Payload: &protocolv1.ServerMessage_Snapshot{Snapshot: &protocolv1.Snapshot{
+		Tick: 5, ZoneId: "hearth", IsTown: true, GateReadyTick: 40,
+		Players: []*protocolv1.PlayerStub{{Id: 2, AppliedSeq: 4}},
+	}}}
+	out := &protocolv1.ServerMessage{}
+	roundTrip(t, in, out)
+	got := out.GetSnapshot()
+	if got.GetZoneId() != "hearth" || !got.GetIsTown() || got.GetGateReadyTick() != 40 {
+		t.Fatalf("zone fields not round-tripped: %+v", got)
+	}
+	// An older snapshot without these fields still decodes (additive).
+	var old protocolv1.ServerMessage
+	raw, _ := hex.DecodeString(goldenSnapHex)
+	if err := proto.Unmarshal(raw, &old); err != nil {
+		t.Fatalf("old snapshot: %v", err)
+	}
+	if old.GetSnapshot().GetZoneId() != "" || old.GetSnapshot().GetIsTown() || old.GetSnapshot().GetGateReadyTick() != 0 {
+		t.Fatalf("old snapshot should leave new fields unset: %+v", old.GetSnapshot())
+	}
+}
+
+func TestInstanceInfoDisplayNameRoundTrip(t *testing.T) {
+	in := &protocolv1.InstanceInfo{Instance: 2, DisplayName: "The Hearth"}
+	out := &protocolv1.InstanceInfo{}
+	roundTrip(t, in, out)
+	if out.GetDisplayName() != "The Hearth" || out.GetInstance() != 2 {
+		t.Fatalf("display_name not round-tripped: %+v", out)
+	}
+	var old protocolv1.InstanceInfo
+	b, _ := proto.Marshal(&protocolv1.InstanceInfo{Instance: 2, M100: 100})
+	if err := proto.Unmarshal(b, &old); err != nil || old.GetDisplayName() != "" {
+		t.Fatalf("unset display_name should decode empty (err %v, name %q)", err, old.GetDisplayName())
+	}
+}

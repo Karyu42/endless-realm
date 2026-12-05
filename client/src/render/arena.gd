@@ -30,6 +30,12 @@ const SEAL_COLOR := Color(0.98, 0.78, 0.32, 0.95)
 const SEAL_GLOW := Color(0.95, 0.50, 0.12, 0.40)
 const SEAL_CUE_TEXT := "the doors are sealed"
 const SEAL_CUE_SEC := 2.0
+const HEARTH_LANDMARK_COLORS := {
+	"vendor": Color(0.95, 0.78, 0.38),
+	"stash": Color(0.55, 0.78, 0.95),
+	"portal_board": Color(0.70, 0.62, 0.95),
+	"practice_door": Color(0.62, 0.90, 0.62),
+}
 const CRYPT_FLOOR := Color(0.11, 0.09, 0.08)
 const CRYPT_DARK := Color(0.16, 0.12, 0.10)
 
@@ -45,6 +51,8 @@ var _seal_cue_left: float = 0.0
 var _saw_sealed: bool = false
 var _zone: Label
 var _class_hint: Label
+var _class_picker: ItemList
+var _class_picker_ready: bool = false
 var _hp: Label
 var _level: Label
 var _xp: Label
@@ -52,6 +60,7 @@ var _xp_bar: ProgressBar
 var _inv: Label
 var _gear: Label
 var _gear_ui: GearUiSettings
+var _hearth_layout: HearthLayout
 var _gear_hud: GearHudFormat
 var _gear_inspect_slot: int = 0
 var _bags: Node2D
@@ -142,6 +151,11 @@ func _ready() -> void:
 	_class_hint.add_theme_font_size_override("font_size", 14)
 	_class_hint.add_theme_color_override("font_color", Color(0.82, 0.9, 0.88))
 	_class_hint.visible = false
+	_class_picker = ItemList.new()
+	_class_picker.name = "ClassPicker"
+	_class_picker.visible = false
+	_class_picker.custom_minimum_size = Vector2(0, 72)
+	_class_picker.item_selected.connect(_on_class_picked)
 	_hp = Label.new()
 	_hp.name = "HP"
 	_hp.add_theme_font_size_override("font_size", 16)
@@ -214,6 +228,7 @@ func _ready() -> void:
 	vbox.add_child(_hint)
 	vbox.add_child(_zone)
 	vbox.add_child(_class_hint)
+	vbox.add_child(_class_picker)
 	vbox.add_child(_hp)
 	vbox.add_child(_level)
 	vbox.add_child(_xp)
@@ -306,6 +321,7 @@ func _draw() -> void:
 			if (x + y) % 2 == 0:
 				draw_rect(Rect2(float(x) * px, float(y) * px, px, px), dark)
 	draw_rect(Rect2(0.0, 0.0, size, size), edge, false, 2.0)
+	_draw_hearth_landmarks()
 	_draw_seal()
 	_draw_hazards()
 
@@ -684,6 +700,7 @@ func _update_hud() -> void:
 	var class_text: String = ZoneHudFormat.class_change_hint(snap, _lobby_ui)
 	_class_hint.text = class_text
 	_class_hint.visible = class_text != ""
+	_refresh_class_picker(snap)
 	_hp.text = "HP %d / %d" % [snap.player_hp, snap.player_max_hp]
 	_level.text = "Lv %d" % snap.player_level
 	var need: int = snap.xp_to_next_tenths
@@ -756,6 +773,58 @@ func _update_hud() -> void:
 	_loot_btn.visible = false
 	_sticks.interact_available = _sticks.using_touch and _bag_in_range()
 	_refresh_instance_list()
+
+
+func _refresh_class_picker(snap: WorldSnapshot) -> void:
+	if _class_picker == null:
+		return
+	var enabled: bool = ClassChangeClient.picker_enabled(snap)
+	_class_picker.visible = enabled
+	if not enabled:
+		return
+	if not _class_picker_ready:
+		_fill_class_picker()
+	# Keep the current class highlighted without sending.
+	var current: String = GameSession.class_change.current_class(
+		snap.player_class_id if snap != null else ""
+	)
+	if current != "":
+		for i in range(_class_picker.item_count):
+			if String(_class_picker.get_item_metadata(i)) == current:
+				_class_picker.set_block_signals(true)
+				_class_picker.select(i)
+				_class_picker.set_block_signals(false)
+				break
+
+
+func _fill_class_picker() -> void:
+	_class_picker.clear()
+	if GameSession.catalog == null:
+		return
+	var ids: Array = GameSession.catalog.classes.keys()
+	ids.sort()
+	for id in ids:
+		var def: ClassDef = GameSession.catalog.class_def(String(id))
+		if def == null:
+			continue
+		var label: String = def.display_name if def.display_name != "" else def.id
+		var idx: int = _class_picker.add_item(label)
+		_class_picker.set_item_metadata(idx, def.id)
+	_class_picker_ready = _class_picker.item_count > 0
+
+
+func _on_class_picked(index: int) -> void:
+	if _class_picker == null or index < 0 or index >= _class_picker.item_count:
+		return
+	var class_id: String = String(_class_picker.get_item_metadata(index))
+	var snap := GameSession.curr_snapshot
+	if not ClassChangeClient.picker_enabled(snap):
+		return
+	var now_sec: float = Time.get_ticks_msec() / 1000.0
+	var snap_class: String = snap.player_class_id if snap != null else ""
+	if not GameSession.class_change.should_send(class_id, snap_class, now_sec, GameSession._now_tick()):
+		return
+	GameSession.request_change_class(class_id)
 
 
 func _refresh_instance_list() -> void:
@@ -1072,6 +1141,30 @@ func _warden_color(e: EnemySnapshot) -> Color:
 			return WARDEN_COLOR
 
 
+func _draw_hearth_landmarks() -> void:
+	var snap := GameSession.curr_snapshot
+	if snap == null or not _in_hearth(snap):
+		return
+	if _hearth_layout == null:
+		_hearth_layout = HearthLayout.load_default()
+	if not _hearth_layout.is_valid():
+		return
+	var px := SimConstants.TILE_PX
+	var font: Font = ThemeDB.fallback_font
+	for row in _hearth_layout.landmarks:
+		var kind: String = row["kind"]
+		var pos: Vector2 = (row["pos"] as Vector2) * px
+		var r: float = float(row["radius"]) * px
+		var color: Color = HEARTH_LANDMARK_COLORS.get(kind, EXIT_COLOR)
+		# The gate is already drawn as a portal ring; the rest are placeholder marks.
+		if kind != "gate":
+			draw_rect(Rect2(pos - Vector2(r, r), Vector2(r, r) * 2.0), Color(color.r, color.g, color.b, 0.28))
+			draw_rect(Rect2(pos - Vector2(r, r), Vector2(r, r) * 2.0), color, false, 2.0)
+		var label: String = row["label"]
+		var width: float = font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+		draw_string(font, pos + Vector2(-width * 0.5, -r - 4.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, color)
+
+
 func _draw_seal() -> void:
 	var snap := GameSession.curr_snapshot
 	if snap == null or not snap.arena_sealed:
@@ -1109,6 +1202,9 @@ func _draw_hazards() -> void:
 		return
 	var tick: int = GameSession.curr_snapshot.tick
 	for h in GameSession.curr_snapshot.hazards:
+		if h.shape == "cell":
+			# Cell telegraphs land in GE-8; do not draw them as pools.
+			continue
 		var px: float = h.x * SimConstants.TILE_PX
 		var py: float = h.y * SimConstants.TILE_PX
 		var r: float = h.radius * SimConstants.TILE_PX

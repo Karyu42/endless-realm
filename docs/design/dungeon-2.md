@@ -69,8 +69,8 @@ All normal enemies are inside the 1–5 s target and the Seer is inside the 20�
 
 **Lumen Eel** (a long glowing eel swimming through the flooded floor)
 - AI: keeps 4–6 tiles away, then darts. Aggro radius 8.
-- Dart: a 0.5 s telegraph (a lane on the floor), then it dashes 11 tiles/s for 0.5 s toward the target's position at the end of the telegraph. Contact damage applies during the dash. Then it wanders for 2.0 s.
-- `eel_wake`: during the dash, every 0.1 s (5 times), 2 bullets go out backward at +150° and −150° from its heading. Speed 3, range 3.5, size S, 12 damage. That leaves a short trail of bullets behind the eel.
+- Dart: a 0.5 s telegraph (a lane on the floor), then it dashes 11 tiles/s for 0.5 s (10 ticks) toward the target's position at the end of the telegraph. The dash runs the full 10 ticks and can overshoot that position; a wall collision stops it early. Contact damage applies during the dash. Then it wanders for 2.0 s.
+- `eel_wake`: during the dash, every 0.1 s (5 times), 2 bullets go out backward at +150° and −150° from its heading. Speed 3, range 3.5, size S, 12 damage. That leaves a short trail of bullets behind the eel. The wake keeps emitting on that schedule even if the dash stops early at a wall.
 
 **Spyglass Sentry** (a brass spyglass on a pedestal)
 - AI: never moves. It wakes when a player is within 10 tiles.
@@ -133,14 +133,18 @@ A straight row of bullets that all fly the same way, with a gap to walk through.
 Why the 8-tile shift limit: the next wall of the same side comes 6 s later, and the slowest class (Thornguard, 4.5 tiles/s) walks 27 tiles in that time, so a shift is never the problem. The cross walls (the other side) are the real test. In a design check (a time-stepped reachability search, 4.5 tiles/s, 0.55 tiles of clearance from every bullet, start anywhere), a hit-free path existed on every seed. The safe area never fell below 133 tiles² of the 729 (test 21).
 
 ### 3.4 `hazard`, shape `cell` (flooded grid cells)
-This is the existing `hazard` (content §5) with a new shape. `shape: "cell"` and `placement: "grid_cells"` place the hazard on whole cells of a `grid` (columns × rows), each `cell_size` tiles square, laid over the arena from its top-left corner. Cell `i = 3 × row + col`, so `4` is the center, `1, 3, 5, 7` are the **edge** cells and `0, 2, 6, 8` are the **corner** cells. The telegraph, `duration_ticks` and `tick_interval_ticks` work as in content §0.3 (the duration does not include the telegraph). A player whose **center** is inside a flooded cell on an active tick `0, t, 2t …` takes damage and has `slow_pct` less Stride.
+This is the existing `hazard` (content §5) with a new shape. `shape: "cell"` and `placement: "grid_cells"` place the hazard on whole cells of a `grid` (columns × rows), each `cell_size` tiles square, laid over the arena from its top-left corner. Cell `i = 3 × row + col`, so `4` is the center, `1, 3, 5, 7` are the **edge** cells and `0, 2, 6, 8` are the **corner** cells. The telegraph, `duration_ticks` and `tick_interval_ticks` work as in content §0.3 (the duration does not include the telegraph). A player whose **center** is inside a flooded cell on an active tick `0, t, 2t …` takes damage and has `slow_pct` less Stride. An interior edge between two cells belongs to the higher-index cell. The far arena edges are inclusive. The player's center decides which cell they occupy. The hazard's damage source is `ENEMY`.
 
-**Choosing the cells.** On each spawn, build the eligible list: the 8 outer cells in ascending index order, minus any cell in `exclude_cells` and (with `no_repeat_prev`) minus the cells of the previous wave. Draw `cells_per_wave` cells one at a time, each with a PCG32 `bounded(len(list))` roll over the current list, removing the drawn cell. Reject (and redraw from the same list) an edge cell if `max_edge_cells` edge cells are already chosen. This always ends: for any previous wave the eligible list holds enough cells to finish, and the center is never flooded.
+**Choosing the cells.** On each spawn, build the eligible list: the 8 outer cells in ascending index order, minus any cell in `exclude_cells` and (with `no_repeat_prev`) minus the cells of the previous wave. Draw `cells_per_wave` cells one at a time, each with a PCG32 `bounded(len(list))` roll over the current list, removing the drawn cell. A PCG32 `bounded(n)` roll is `uint32() % n`, the same rule as the other patterns. Reject (and redraw from the same list) an edge cell if `max_edge_cells` edge cells are already chosen. This always ends: for any previous wave the eligible list holds enough cells to finish, and the center is never flooded. The `no_repeat_prev` memory resets on a transition and on a fight reset or death. Waves still roll when no players are alive (`grid_cells` placement).
 
 ### 3.5 `tether` (a link between two players)
-At each spawn, the host picks 2 distinct living players in the arena, if at least `min_living` (2) are alive. It picks the first with a PCG32 `bounded(len)` roll over the living players sorted by entity id, then the second with a roll over the rest. With 3 or more living players the pair is never the same pair as the previous tether. With fewer than 2, nothing happens (a solo run has no tether).
+At each spawn, the host forms `pairs` distinct pairs from unused living players in the arena, if at least `min_living` (2) are alive. With fewer than 2, nothing happens (a solo run has no tether). Each pick uses a PCG32 `bounded(n)` roll, which is `uint32() % n`, over the eligible living players sorted by entity id. The previous pair is unordered: `{A, B}` is the same pair as `{B, A}`.
+
+For each new pair, it picks the first player with a roll over the unused living players, then the second with a roll over the rest. With 3 or more living players, if the first pick was in the previous pair, the second roll leaves out that player's previous partner. It is one roll and no retry. A used player is not eligible for a later pair on the same spawn.
+
 - The tether lasts `duration_ticks` and ends early if either player dies, leaves the arena, or the boss transitions.
-- On every tick where the two players are **more than `max_length` (9.0) tiles apart** (center to center) and the interval has passed, **both** take the damage, at most once per `tick_interval_ticks` per pair. Within 9.0 tiles, nothing happens. There is no damage from the line itself and no slow.
+- Previous-pair memory survives a natural expiry and an early end from a death or a player leaving. It clears on a transition cancel, a fight reset or a boss death.
+- **Damage.** The first hit comes on the first tick the pair is more than `max_length` (9.0) tiles apart, center to center (strictly greater: 9.0 deals none, more than 9.0 hits). After that, the pair takes at most one hit per `tick_interval_ticks`, counted from the last hit. Both players are hurt on the same tick, in ascending entity-id order. A third player standing on the line is not hit. The damage source is `ENEMY`. Within `max_length` tiles, nothing happens. There is no damage from the line itself and no slow.
 - A tether is an unconditional co-op check: players must stay close for 8 s at a time, in the middle of dodging.
 
 ---
@@ -241,12 +245,12 @@ A new elite lives in ring 4 (the Hollow Heart, E 16–20), next to the Mirebell 
 |---|---|
 | Alive at a time | 1, at one of **3 fixed lairs** (`r` = 5, 15, 25 tiles from the center, so E 20, 18, 16) |
 | Respawn | **5 min** (6,000 ticks) after it dies, at a random one of the 3 lairs. The server announces it in the Hearth: "The Seer's lamps gutter in the Hollow Heart." |
-| Portal | **15%** on death, at the place it died. It is an Orrery portal, M = 1.00, no deposit and no opener. `B = max(20, Seer's level) = 20`, so **`E = 20`** every time. Lifetimes, join floor and player cap are as in vision §6.1 |
+| Portal | **15%** on death, at the place it died. It is an Orrery portal, M = 1.00, no deposit and no opener. `B = max(20, Seer's level) = 20`, so **`E = 20`** every time. A found portal follows vision §6.1 rule 8 lifetimes; the join floor and player cap are as in vision §6.1. There is no announcement when the portal drops; only the Seer's respawn is announced in the Hearth (the line above). |
 | Loot | the normal-enemy rules (4%, Normal row, vision §4.2) and Glint rule (vision §5). XP is the vision §3.4 elite ×5 (97.5 at E 20) |
 | Stats and AI | §2.1 and below |
 
 **Glasswater Seer** (a stooped figure with a lantern that holds a drowned star)
-- AI: keeps 5–7 tiles from the target and drifts at 1.5 tiles/s. Aggro radius 12 and `deaggro_radius` 20. It doesn't leash while any eligible player is within 20 tiles (like the Matron).
+- AI: keeps 5–7 tiles from the target and drifts at 1.5 tiles/s. Aggro radius 12 and `deaggro_radius` 20. It doesn't leash while any eligible player is within 20 tiles (like the Matron). Until beam (GE-2) and echo (GE-1) merge, a stub Seer on `chase_hover` is allowed. The GE then swaps in `seer_sweep` and `seer_echo_fan`.
 - A fixed sequence on repeat (13 s): wait 2.0 s → `seer_sweep` (a 1.5 s telegraph, then a beam of 12 tiles and width 0.7 that sweeps 120° in 3.0 s, 20 damage) → wait 5.0 s → `seer_echo_fan` → wait 2.5 s → `seer_echo_fan` → wait 3.5 s. The first `fire` is 2.0 s after aggro.
 - `seer_echo_fan`: 5 bullets, 50° spread, aimed, speed 7.5, range 11, size M, 22 damage. 1.5 s later, an echo from the mirror point through the Seer's lair point.
 - AI `fire` steps don't block (content §2.3). The `wait` steps already include the beam time.
@@ -266,16 +270,18 @@ The Warden's portal supply is two Mirebell Matrons, with a 10% portal chance, re
 | Found portals per world per hour | 2.7 | 1.7 |
 | Average solo run | about 9 min (content §3.2: 8–10) | about 10.5 min (below) |
 
-So the Orrery's free portal is about **1.6× rarer** than the Warden's (36.1 vs 22.1 min), and a run is about 17% longer (10.5 vs 9 min). That is intended: its boss row is higher, and the Hearth Sigil (below) is the dependable path.
+So the Orrery's free portal is about **1.6× rarer** than the Warden's (exact **1.63×**, 36.1 / 22.1 min), and a run is about 17% longer (10.5 vs 9 min). That is intended: its boss row is higher, and the Hearth Sigil (below) is the dependable path.
 
-**Run length (solo, on-level).** Trash 32 kills at about 10 s per kill (kill time of 1–4 s plus movement and dodging, the same ratio as the Warden's 29 kills in about 5 min) is about 5.5 min. The boss is about 112 s of damage time (average of the three classes) plus 7 s of transitions plus about 10 s of approach and seal, which is about 2.2 min. Entry and exit take about 1 min in total, so **about 9.5–11.5 min** and a mid-point of 10.5. The Warden's is 8–10.
+**Run length (solo, on-level).** Trash 32 kills at about 10 s per kill (kill time of 1–4 s plus movement and dodging, the same ratio as the Warden's 29 kills in about 5 min) is about 5.5 min. The boss is each class's own Regent solo target in `classes-2.md` §7.2 (Thornguard 102.6 s, Gleamwright 121.9 s, Driftrunner 103.8 s, Spindlewright 119.4 s, Kilnsworn 115.6 s), plus 7 s of transitions plus about 10 s of approach and seal, which is about 2.2 min. Entry and exit take about 1 min in total, so **about 9.5–11.5 min** and a mid-point of 10.5. The Warden's is 8–10.
 
 **Sigil income check (L20 player, on-level).** A run pays `ceil(m(20)) = 2` Glint per kill, so `32 × 2 + 60 = 124` Glint in the Orrery against `29 × 2 + 60 = 118` in the Warden's vault. That is 11.8 Glint/min against 13.1 Glint/min. **Sigil price:** see §6.3. The two Sigils cost 341 against 293 Glint at level 20, which is about 29 min and 22 min of on-level runs.
+
+`overworld.md` adds two more found-portal elites: the Briarhorn Stag (Vault, 10%) and the Gravelamp Sexton (Orrery, 6%). The Seer/Matron comparison above stays about 1.6× (exact 1.57× from the overworld solo means 32.0 / 20.4 min). Stag vs Sexton is about 2.2× (exact 2.20× from 35.5 / 16.1 min). The Stag's Vault portal is E 10 (join floor `Lp ≥ 5`), below the Matron's E 16–20 (`Lp ≥ 8`).
 
 ### 6.3 Opened portal and its own Sigil
 - **Own Sigil.** Each dungeon has its own Sigil (content §3.5, vision §5–§6). The **Orrery Sigil** opens the Sunken Orrery; a Vault Sigil cannot. It follows every Sigil rule (vision §5, §6, content §0.3, §3.5): bought from the Hearth vendor, **bound to the buyer**, not tradeable, stacks to 10 per slot, consumed at the portal board, `CONSUMED` tombstone if the buyer is Fallen or deleted, and restored by a hardcore incident revert.
 - **Price:** `175 × m(Lp)` Glint, computed as `(175 × (100 + 5 × (Lp − 1)) + 50) div 100`, at the buyer's real level (L1 → 175, L20 → 341, L50 → 604, L100 → 1,041). The Vault Sigil is 150, so the Orrery Sigil is 17% dearer, in line with its 17% longer run and its higher tier row. Both prices are `price_coef × m(Lp)` in `scaling.json`.
-- **Opening:** at the Hearth portal board, the opener picks the dungeon (the board now lists two), consumes the matching Sigil, picks M and pays the Riftstone deposit if M > 1. Everything is taken in one transaction with the instance's creation (vision §6). The deposit, refund and forfeit rules are unchanged.
+- **Opening:** at the Hearth portal board, the opener picks the dungeon (the board now lists two), consumes the matching Sigil, picks M and pays the Riftstone deposit if M > 1. Everything is taken in one transaction with the instance's creation (vision §6). The deposit, refund and forfeit rules are unchanged. The board uses client list and open messages. Joining an instance by id (proto `JoinInstance`) stays disabled (vision §6.1 rule 11). The board's position is in `data/hearth.json` at (8, 11).
 - **Base level:** `B = max(20, opener's real Lp)`. A level-10 opener gets `E = 20` at M 1.00.
 - **Rate limits** (rule 10) count across both dungeons: one open portal per player, and one 60 s cooldown that starts when any portal opens.
 - **Sources:** Sigils come only from the Hearth vendor. Nothing drops them (the v0.1 rule, content §3.5).
@@ -395,7 +401,7 @@ These blocks follow the schema in content §5 and use the same field names as th
 ] }
 ```
 
-`enemies.json` (new rows, with the trash, the elite and the boss)
+`enemies.json` (new rows, with the trash, the elite and the boss). The Seer uses the Matron's leash rule from content §2.3, not `no_leash`: it doesn't leash while any eligible player is within 20 tiles, otherwise `leash` 16; `deaggro_radius` is 20.
 ```json
 { "enemies": [
   {"id": "gearclaw_crab", "name": "Gearclaw Crab", "rank": "normal", "base": {"hp": 200, "ward": 14, "contact": 24, "damage": {"clack": 18}}, "move_speed": 3.0, "radius": 0.5, "aggro_radius": 8, "deaggro_radius": 12, "leash": 16, "ai": {"type": "chase_hover", "pattern": "crab_clack", "fire_interval_ticks": 36}, "hover_radius": 4.0, "strafe_switch_ticks": 40},
@@ -500,7 +506,7 @@ Small, independently mergeable issues. Each lists its own acceptance tests from 
 - **GE-3 · `wall` pattern.** The row, the gap roll and shift, `one_hit_per_target`, plus fixtures. Tests 13, 14, 21.
 - **GE-4 · `hazard` shape `cell`.** Grid placement and the cell-choice rule (the no-repeat and edge limits). Test 17.
 - **GE-5 · `tether` mechanic.** Picking, damage, ending rules and the solo case. Test 18.
-- **GE-6 · Trash enemies.** Crab, Eel, Sentry, Cantor, Seer: stats, AI types and `damage_key`s from §9, using the existing `chase_hover` and `rooted` AI. Test 5, 6.
+- **GE-6 · Trash enemies.** Crab, Eel, Sentry, Cantor, Seer: stats, AI types and `damage_key`s from §9. The trash needs a minimal `sequence` AI and `line_drop` (the Eel), not only the existing `chase_hover` and `rooted` AI. Test 5, 6.
 - **GE-7 · Regent boss.** `orbit_center` movement, phases, loops, transitions with the `cancel` list, enrage in P3 and the HP golden values. Tests 1–4, 7, 19, 20.
 - **GE-8 · Client telegraphs.** The wedge, the line, the gap markers on the edge, the shimmering cells, the tether line and the lens points. They need to read from ticks, not from timers.
 
