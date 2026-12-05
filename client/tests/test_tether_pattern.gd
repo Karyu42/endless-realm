@@ -259,3 +259,53 @@ func test_death_or_leaving_the_arena_ends_the_tether() -> void:
 	sim._tick_tethers(spawn_tick + 1)
 	assert_eq(sim.live_tethers().size(), 0, "leaving the arena ends the tether")
 	assert_eq(pa.hp, 9999)
+
+
+func _prev_key_count(sim: LocalSim) -> int:
+	return sim._tether_prev.size()
+
+
+func test_previous_pair_memory_survives_expiry_death_and_leaving() -> void:
+	var sim := _sim_in_arena(13.5, 13.5)
+	var a := _pid(sim)
+	var b := _add_player(sim, 14.5, 13.5)
+	var c := _add_player(sim, 15.5, 13.5)
+	var e := _source(sim)
+	var def := _official()
+	# Natural expiry: the tether ends, the memory stays.
+	var t0: int = sim.tick()
+	sim._fire_pattern(e, def, t0, 0.0, 0)
+	assert_eq(sim.live_tethers().size(), 1)
+	var first: TetherState = sim.live_tethers()[0]
+	var first_pair: Array = [first.a_id, first.b_id]
+	assert_eq(_prev_key_count(sim), 1)
+	sim._tick_tethers(t0 + def.duration_ticks)
+	sim._cull_tethers(t0 + def.duration_ticks)
+	assert_eq(sim.live_tethers().size(), 0, "expired")
+	assert_eq(_prev_key_count(sim), 1, "memory survives a natural expiry")
+	# Early end from a death: memory stays.
+	var t1: int = t0 + 1000
+	sim._fire_pattern(e, def, t1, 0.0, 0)
+	assert_eq(sim.live_tethers().size(), 1)
+	var second: TetherState = sim.live_tethers()[0]
+	assert_false(TetherState.same_pair(first_pair[0], first_pair[1], second.a_id, second.b_id))
+	sim.get_player(second.a_id).hp = 0
+	sim._tick_tethers(t1)
+	sim._cull_tethers(t1)
+	assert_eq(sim.live_tethers().size(), 0, "ended by a death")
+	assert_eq(_prev_key_count(sim), 1, "memory survives an early end by death")
+	sim.get_player(second.a_id).hp = 9999
+	# Early end from leaving the arena: memory stays.
+	var t2: int = t0 + 2000
+	sim._fire_pattern(e, def, t2, 0.0, 0)
+	assert_eq(sim.live_tethers().size(), 1)
+	var third: TetherState = sim.live_tethers()[0]
+	sim.get_player(third.b_id).x = 40.0
+	sim._tick_tethers(t2)
+	sim._cull_tethers(t2)
+	assert_eq(sim.live_tethers().size(), 0, "ended by leaving")
+	assert_eq(_prev_key_count(sim), 1, "memory survives an early end by leaving")
+	# A transition cancel does clear it.
+	sim._cancel_tethers_from(e.id)
+	assert_eq(_prev_key_count(sim), 0, "a cancel clears the memory")
+	assert_true([a, b, c].size() == 3)
