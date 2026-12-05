@@ -41,6 +41,7 @@ const CRYPT_DARK := Color(0.16, 0.12, 0.10)
 
 var _sticks: VirtualSticks
 var _player: Polygon2D
+var _telegraphs: TelegraphLayer
 var _shots: Node2D
 var _patterns: Node2D
 var _enemies: Node2D
@@ -100,6 +101,10 @@ var _last_player_hp_for_heal: int = -1
 
 
 func _ready() -> void:
+	# First child: telegraphs sit on the floor, under bullets and enemies.
+	_telegraphs = TelegraphLayer.new()
+	_telegraphs.name = "Telegraphs"
+	add_child(_telegraphs)
 	_shots = Node2D.new()
 	_shots.name = "Shots"
 	add_child(_shots)
@@ -340,6 +345,7 @@ func _process(delta: float) -> void:
 	_update_enemy_views()
 	_update_shot_views()
 	_update_pattern_views()
+	_telegraphs.sync(GameSession.curr_snapshot)
 	_update_bag_views()
 	_update_portal_views()
 	_update_hud()
@@ -1203,7 +1209,7 @@ func _draw_hazards() -> void:
 	var tick: int = GameSession.curr_snapshot.tick
 	for h in GameSession.curr_snapshot.hazards:
 		if h.shape == "cell":
-			# Cell telegraphs land in GE-8; do not draw them as pools.
+			# Cell hazards are drawn by the TelegraphLayer, not as pools.
 			continue
 		var px: float = h.x * SimConstants.TILE_PX
 		var py: float = h.y * SimConstants.TILE_PX
