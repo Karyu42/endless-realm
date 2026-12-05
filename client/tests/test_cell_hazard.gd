@@ -186,6 +186,7 @@ func test_center_cell_is_never_damaged_and_a_flooded_cell_ticks() -> void:
 	var active: int = spawn_tick + def.telegraph_ticks
 	assert_true(h.is_active(active))
 	assert_true(h.should_damage(active))
+	sim._tick = active
 	assert_eq(sim._player_stride_mult(p), 0.75)
 	sim._tick_hazards(active)
 	assert_eq(p.hp, 9999 - 14)
@@ -200,6 +201,7 @@ func test_center_cell_is_never_damaged_and_a_flooded_cell_ticks() -> void:
 	p.y = 13.5
 	p.prev_x = p.x
 	p.prev_y = p.y
+	sim._tick = active + 20
 	assert_false(h.contains(13.5, 13.5))
 	assert_eq(sim._player_stride_mult(p), 1.0)
 	sim._tick_hazards(active + 20)
