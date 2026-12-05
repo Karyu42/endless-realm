@@ -272,7 +272,7 @@ The Warden's portal supply is two Mirebell Matrons, with a 10% portal chance, re
 
 So the Orrery's free portal is about **1.6× rarer** than the Warden's (36.1 vs 22.1 min), and a run is about 17% longer (10.5 vs 9 min). That is intended: its boss row is higher, and the Hearth Sigil (below) is the dependable path.
 
-**Run length (solo, on-level).** Trash 32 kills at about 10 s per kill (kill time of 1–4 s plus movement and dodging, the same ratio as the Warden's 29 kills in about 5 min) is about 5.5 min. The boss is about 112 s of damage time (average of the three classes) plus 7 s of transitions plus about 10 s of approach and seal, which is about 2.2 min. Entry and exit take about 1 min in total, so **about 9.5–11.5 min** and a mid-point of 10.5. The Warden's is 8–10.
+**Run length (solo, on-level).** Trash 32 kills at about 10 s per kill (kill time of 1–4 s plus movement and dodging, the same ratio as the Warden's 29 kills in about 5 min) is about 5.5 min. The boss is each class's own Regent solo target in `classes-2.md` §7.2 (Thornguard 102.6 s, Gleamwright 121.9 s, Driftrunner 103.8 s, Spindlewright 119.4 s, Kilnsworn 115.6 s), plus 7 s of transitions plus about 10 s of approach and seal, which is about 2.2 min. Entry and exit take about 1 min in total, so **about 9.5–11.5 min** and a mid-point of 10.5. The Warden's is 8–10.
 
 **Sigil income check (L20 player, on-level).** A run pays `ceil(m(20)) = 2` Glint per kill, so `32 × 2 + 60 = 124` Glint in the Orrery against `29 × 2 + 60 = 118` in the Warden's vault. That is 11.8 Glint/min against 13.1 Glint/min. **Sigil price:** see §6.3. The two Sigils cost 341 against 293 Glint at level 20, which is about 29 min and 22 min of on-level runs.
 

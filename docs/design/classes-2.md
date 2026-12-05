@@ -2,7 +2,7 @@
 
 Status: draft for review · Owner: Game Design · Audience: Gameplay Engineer, Server Engineer, QA · Depends on: [`vision.md`](vision.md) §2–§4, [`content-v0.1.md`](content-v0.1.md) §1, [`gear-tiers.md`](gear-tiers.md), [`dungeon-2.md`](dungeon-2.md)
 
-This doc adds **two classes** to the three in vision §2. It adds **no formula**. Both classes use the existing stat bands, the tick-based fire cadence (content §1), `weapon damage = classBase × g(T)` (vision §4.1), and the vision §3.2 mitigation. Every number below was produced by a script that re-computes the exact integer math, and the script also checks the ratio and boss-time bands. All names and text are original.
+This doc specifies the **Spindlewright** and the **Kilnsworn**, which are now also listed with the original three in vision §2. It adds **no formula**. Both classes use the existing stat bands, the tick-based fire cadence (content §1), `weapon damage = classBase × g(T)` (vision §4.1), and the vision §3.2 mitigation. Every number below was produced by a script that re-computes the exact integer math, and the script also checks the ratio and boss-time bands. All names and text are original.
 
 ## 1. Rules for any new class (the bands this doc holds to)
 
