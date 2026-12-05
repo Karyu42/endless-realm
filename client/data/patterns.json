@@ -417,5 +417,28 @@
       "one_hit_per_target": true,
       "damage_key": "p2_wall",
       "trigger": "timer"
+    },
+    {
+      "id": "regent_tide",
+      "type": "hazard",
+      "shape": "cell",
+      "grid": [
+        3,
+        3
+      ],
+      "cell_size": 9.0,
+      "placement": "grid_cells",
+      "cells_per_wave": 3,
+      "exclude_cells": [
+        4
+      ],
+      "max_edge_cells": 2,
+      "no_repeat_prev": true,
+      "telegraph_ticks": 30,
+      "duration_ticks": 90,
+      "tick_interval_ticks": 10,
+      "damage_key": "p3_tide",
+      "slow_pct": 25,
+      "trigger": "timer"
     }
   ]}
