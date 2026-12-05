@@ -276,6 +276,8 @@ So the Orrery's free portal is about **1.6× rarer** than the Warden's (36.1 vs 
 
 **Sigil income check (L20 player, on-level).** A run pays `ceil(m(20)) = 2` Glint per kill, so `32 × 2 + 60 = 124` Glint in the Orrery against `29 × 2 + 60 = 118` in the Warden's vault. That is 11.8 Glint/min against 13.1 Glint/min. **Sigil price:** see §6.3. The two Sigils cost 341 against 293 Glint at level 20, which is about 29 min and 22 min of on-level runs.
 
+`overworld.md` adds two more found-portal elites: the Briarhorn Stag (Vault, 10%) and the Gravelamp Sexton (Orrery, 6%). The Seer/Matron comparison above stays about 1.6×. Stag vs Sexton is about 2.2×. The Stag's Vault portal is E 10 (join floor `Lp ≥ 5`), below the Matron's E 16–20 (`Lp ≥ 8`).
+
 ### 6.3 Opened portal and its own Sigil
 - **Own Sigil.** Each dungeon has its own Sigil (content §3.5, vision §5–§6). The **Orrery Sigil** opens the Sunken Orrery; a Vault Sigil cannot. It follows every Sigil rule (vision §5, §6, content §0.3, §3.5): bought from the Hearth vendor, **bound to the buyer**, not tradeable, stacks to 10 per slot, consumed at the portal board, `CONSUMED` tombstone if the buyer is Fallen or deleted, and restored by a hardcore incident revert.
 - **Price:** `175 × m(Lp)` Glint, computed as `(175 × (100 + 5 × (Lp − 1)) + 50) div 100`, at the buyer's real level (L1 → 175, L20 → 341, L50 → 604, L100 → 1,041). The Vault Sigil is 150, so the Orrery Sigil is 17% dearer, in line with its 17% longer run and its higher tier row. Both prices are `price_coef × m(Lp)` in `scaling.json`.

@@ -17,7 +17,7 @@ Legend: **[v0.1]** is in the first playable slice. **[Later]** is a later-phase 
 ## 1. Core loop
 
 1. **[v0.1]** Spawn in **the Hearth**, a safe hub with a vendor, a stash and a portal board. Safe means no enemies and no damage to players from any source (§7.1).
-2. Step into **the Wilds**, a shared open zone in rings. Enemy level rises from the edge (level 1) toward the center (top ring = base level 20 in v0.1; ring count, widths and levels are in `content-v0.1.md`).
+2. Step into **the Wilds**, a shared open zone in rings. Enemy level rises from the edge (level 1) toward the center (top ring of Reach 0 = base level 20; Reaches replace the old v0.1 cap, see `overworld.md`; ring count, widths and levels are in `content-v0.1.md`).
 3. Dodge bullet patterns, kill enemies, and earn XP, Glint and gear drops.
 4. Find a **portal**, or open one with that dungeon's **Sigil**, to a dungeon instance. v0.1 has two dungeons: **the Hollowmere Vault**, with its boss **the Tallow Warden**, and **the Sunken Orrery**, with its boss **the Orrery Regent**. The opener sets the level multiplier (§6).
 5. Clear the dungeon for boss loot and Riftstone, then go back to the Hearth.

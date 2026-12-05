@@ -6,7 +6,7 @@ The Wilds stop at level 20 today (content §2.1). Gear-tiers §6.2 assumes a pla
 
 `vision.md` stays the source of truth for every formula. This doc only adds the **Reach** idea, a few enemies and the layout rules, and it cites the rules it uses. All names are original. All numbers are starting values that Design can tune after playtests (vision §10). Units are as in content §0.1 (tiles, tiles/s, ticks at 20 Hz, degrees).
 
-**What does not change:** the Wilds as they are today are **Reach 0**, with the same rings, radii, rosters, level formula and golden values. Every formula (vision §3, §4, §6), the portal rules, the gate cooldown and the banking rules stay as written.
+**Reach 0** keeps the geometry, existing rosters, level formula and golden values of today's Wilds. It also gains population scaling `f(n)`, the Briarhorn Stag and the Gravelamp Sexton, a 15-tile gate-free zone, and the surplus despawn rule. Every formula (vision §3, §4, §6), the portal rules, the gate cooldown and the banking rules stay as written.
 
 ---
 
@@ -92,7 +92,7 @@ Rings are half-open intervals, except that `r = 120` belongs to ring 1, as in co
 | 24–50 | ×4 | 720 |
 
 - **Elites do not scale with players.** Their number and respawn time are fixed (§4), so a bigger lobby doesn't make more portals. Group HP scaling (`n_peak`, vision §3.5) is unchanged and applies to every Reach.
-- **Elite timers are deadlines.** Each elite's respawn is kept as a host-session deadline tick (death tick + respawn ticks), the same way as the gate cooldown (content §2.1). It holds while a Reach sleeps (§5.2).
+- **Elite timers are deadlines.** Each elite's respawn is kept as a host-session deadline tick that starts when the **5 s loot window ends**: death tick + 100 + respawn ticks. It holds while a Reach sleeps (§5.2). The clock does not start at the moment of death (§4.2).
 
 ## 3. Rosters
 
@@ -186,15 +186,21 @@ The TTK stays inside its target at every level, so a Reach feels the same at E 2
 
 Portal chance is set **per elite** (vision §6). Every elite is `rank: elite`, uses the `normal` tier row for its own item drop (content §4.2), and **every row that drops a portal names its dungeon in `found_portal_dungeon`. There is no default** (content §4.2). There is no world boss in v0.1, so the overworld uses no `boss` row.
 
-| Briarhorn Stag |  | 1400 | 10 | 28 | 20 / 22 | 1.8 | 0.8 | chase_hover, hover 5, `stag_antlers` / `stag_hoofbeat` |
-| Gravelamp Sexton |  | 1450 | 12 | 30 | 16 / 22 | 1.4 | 0.85 | chase_hover, hover 5, `sexton_embers` / `sexton_toll` |
-| Mirebell Matron |  | 1400 | 15 | 30 | 16 spiral / 22 fan | 1.5 | 0.90 | slow chase, `matron_tolling` / `matron_peal` |
-| Glasswater Seer |  | 1500 | 16 | 30 | 20 sweep / 22 echo | 1.5 | 0.90 | sequence, `seer_sweep` / `seer_echo_fan` |
+| Elite | baseHP | Ward | Contact | Projectile | Move | Radius | AI and patterns |
+|---|---|---|---|---|---|---|---|
+| Briarhorn Stag | 1400 | 10 | 28 | 20 / 22 | 1.8 | 0.8 | chase_hover, hover 5, `stag_antlers` / `stag_hoofbeat` |
+| Gravelamp Sexton | 1450 | 12 | 30 | 16 / 22 | 1.4 | 0.85 | chase_hover, hover 5, `sexton_embers` / `sexton_toll` |
+| Mirebell Matron | 1400 | 15 | 30 | 16 spiral / 22 fan | 1.5 | 0.90 | slow chase, `matron_tolling` / `matron_peal` |
+| Glasswater Seer | 1500 | 16 | 30 | 20 sweep / 22 echo | 1.5 | 0.90 | sequence, `seer_sweep` / `seer_echo_fan` |
 All four use the elite XP rule (×5) and the Glint rule `ceil(m(E))` (vision §3.4, §5). The Stag and the Sexton are new. The Matron's and the Seer's numbers are in content §2.2 and dungeon-2 §6.1.
 
 **Briarhorn Stag** (a broad-antlered stag with briar in its crown): ring 2, 3 lairs at `(r, angle)` = (62, 30°), (75, 150°) and (88, 270°), levels `e` = 10, 8 and 6. Two are alive at a time, at 2 of the 3 lairs. A hunter runs the sequence `stag_antlers` (a fan of 5 bullets, 60° spread, aimed, speed 7, range 9, size M, 20 damage) every 1.8 s, with `stag_hoofbeat` (a ring of 12, rotated +15° each time, speed 5, range 9, size M, 22 damage) in place of every third fan. Announcement: "Antlers rattle in the Fernmoor."
 
 **Gravelamp Sexton** (a gravedigger who carries a lit lamp on a pole): ring 3, 2 lairs at (36, 210°) and (54, 330°), levels `e` = 14 and 11. Two alive. `sexton_embers` (a 2-arm spiral, 1 bullet per arm every 0.2 s for 3.0 s, +20° per emit, aimed, speed 4, range 8, size S, 16 damage) alternates with `sexton_toll` (a ring of 10, rotated +18° each time, speed 5, range 9, size M, 22 damage). Announcement: "A lamp is lit in the Ashen Glade."
+
+**Mirebell Matron** (existing, content §2.1–§2.3): ring 4, 4 lairs at `(r, angle)` = (5, 200°), (10, 290°), (21, 80°) and (28, 350°), levels `e` = 20, 19, 17 and 16. Two are alive at a time, at 2 of the 4 lairs. Stats and patterns stay as in content §2.2–§2.3. Announcement: "The Matron's bells ring in the Hollow Heart."
+
+**Glasswater Seer** (existing, dungeon-2 §6.1): ring 4, 3 lairs at (5, 20°), (15, 140°) and (25, 260°), levels `e` = 20, 18 and 16. One alive. Stats and patterns stay as in dungeon-2 §6.1. Announcement: "The Seer's lamps gutter in the Hollow Heart."
 
 **Elite rows**
 
@@ -202,8 +208,8 @@ All four use the elite XP rule (×5) and the Glint rule `ceil(m(E))` (vision §3
 |---|---|---|---|---|---|---|
 | Briarhorn Stag | 2 | 3 min (3,600 ticks) | 2 | 10% | `hollowmere_vault` | 3 (above) |
 | Gravelamp Sexton | 3 | 4 min (4,800 ticks) | 2 | 6% | `sunken_orrery` | 2 (above) |
-| Mirebell Matron | 4 | 4 min (4,800 ticks) | 2 | 10% | `hollowmere_vault` | 4 (content §2.1) |
-| Glasswater Seer | 4 | 5 min (6,000 ticks) | 1 | 15% | `sunken_orrery` | 3 (dungeon-2 §6.1) |
+| Mirebell Matron | 4 | 4 min (4,800 ticks) | 2 | 10% | `hollowmere_vault` | 4: (5, 200°), (10, 290°), (21, 80°), (28, 350°) |
+| Glasswater Seer | 4 | 5 min (6,000 ticks) | 1 | 15% | `sunken_orrery` | 3: (5, 20°), (15, 140°), (25, 260°) |
 
 ### 4.1 The level of the portal
 A found portal has M = 1.00, no deposit and no opener. Its base level is `B = max(dungeon base level, elite level)` (vision §6), so `E = B`. In Reach 0 a low-level elite lifts to the dungeon's base level (10 for the Vault, 20 for the Orrery), and from Reach 1 on the portal always matches the Reach, with no further rules:
@@ -223,6 +229,7 @@ The model (a script, `fixed seed 1`, 60,000 runs each; the results are means):
 - **Solo:** 20 s to walk to the next available elite, 25 s to kill it (the content §1.4 elite target) plus 5 s to loot. If none is up, the hunter waits at the nearest one.
 - **Party of 8:** 30 s to walk (regrouping). Elite HP is ×5.2 at 8 players (vision §3.5) against about ×6 damage (8 players at 75% efficiency), so a kill takes `25 × 5.2 / 6 = 21.7` s plus 5 s to loot.
 - Every kill rolls the portal chance once. The first success ends the run. The world rate is `alive × 3,600 / (respawn + 25) × chance` per hour, if every elite is killed the moment it spawns.
+- **Respawn clock:** it starts when the 5 s loot window ends (100 ticks after death). The means in the table use this.
 
 | Elite row | Ring | Tier row | Dungeon | Chance | Supply | World rate, portals/h | Solo: mean min / done by 30 min | Party of 8: mean min / done by 30 min |
 |---|---|---|---|---|---|---|---|---|
@@ -235,7 +242,7 @@ The model (a script, `fixed seed 1`, 60,000 runs each; the results are means):
 How to read it:
 - **Portals are limited by respawn timers, not by kill speed.** A party of 8 finds its first portal at the same time as a solo player, within a fraction of a minute. That is intended: it means a bigger lobby doesn't make more portals (vision §6, and it keeps the economy flat). **Each portal serves the whole party**, so supply per player is 8× better in a party.
 - A **ring 2 hunter** gets the first Vault portal in about 16 min. A ring 4 hunter working both elites gets one in about 13 min.
-- The **Orrery is scarcer** than the Vault, on purpose: its single-elite times are 32–36 min against 16–20 min (dungeon-2 §6.2 says the same, about 1.6× rarer).
+- The **Orrery is scarcer** than the Vault, on purpose. Seer vs Matron is about **1.6×** (32 vs 20 min; dungeon-2 §6.2 is this comparison). Stag vs Sexton is about **2.2×** (36 vs 16 min).
 - The Vault's world supply in Reach 0 is two sources. A player in ring 2 and one in ring 4 hunt different elites, so they don't compete.
 
 ### 4.3 Loot rows
@@ -731,8 +738,25 @@ These blocks follow the schemas in content §5. They are validated against today
    "ring": 4,
    "alive": 2,
    "respawn_ticks": 4800,
-   "announce": "The Matron's bells ring in the Hollow Heart.",
-   "lairs_ref": "content-v0.1 §2.1"
+   "lairs": [
+    {
+     "r": 5.0,
+     "angle_deg": 200
+    },
+    {
+     "r": 10.0,
+     "angle_deg": 290
+    },
+    {
+     "r": 21.0,
+     "angle_deg": 80
+    },
+    {
+     "r": 28.0,
+     "angle_deg": 350
+    }
+   ],
+   "announce": "The Matron's bells ring in the Hollow Heart."
   },
   {
    "enemy_id": "glasswater_seer",
@@ -782,7 +806,7 @@ These blocks follow the schemas in content §5. They are validated against today
 7. With 7 players in a Reach, 180 normal enemies are alive across the 4 rings (60, 50, 40, 30). With 8 → 360, 16 → 540, 24 and more → 720. Ring 1 at `n = 8` has 120.
 8. A normal enemy that dies at tick `t` is replaced at tick `t + 400`, at a point at least 12 tiles from every living player, 3 tiles from other enemies and 15 from the gate. A pack of 4 spawns within 2 tiles of its anchor.
 9. After a drop from `n = 24` to `n = 1`, engaged enemies above the target stay, and unengaged ones despawn 1,200 ticks after the last player was within 30 tiles.
-10. An elite killed at tick `t` is back at `t + respawn_ticks`, also if the Reach slept in between. Elites don't change with `n`.
+10. An elite killed at tick `t` is back at `t + 100 + respawn_ticks` (the 5 s loot window, then the respawn clock), also if the Reach slept in between. Elites don't change with `n`.
 
 **Portals**
 11. A found portal has `M100 = 100`, no deposit and no opener. Stag at its lair (62, 30°) in Reach 0 gives `B = max(10, 10) = 10`, `E = 10`. In Reach 1 the same lair gives `E = 30`. Sexton at (36, 210°): Reach 0 → `B = max(20, 14) = 20`, Reach 1 → `E = 34`.
@@ -794,10 +818,11 @@ These blocks follow the schemas in content §5. They are validated against today
 
 ## 8. Integration
 This file is new because other PRs edit `vision.md` and `content-v0.1.md`. The later docs PR needs these changes, **none of which changes a formula**:
-- vision §1 step 2 ("top ring = base level 20 in v0.1") and content §2.1: the four rings are Reach 0 of an endless set of Reaches.
+- vision §1 step 2 now points here (Reaches replace the old "top ring = base level 20 in v0.1" cap; decided in §10). content §2.1 still describes the four rings, which are Reach 0 of that set.
 - vision §6 found portals: add the Briarhorn Stag (10%, Vault) and the Gravelamp Sexton (6%, Orrery).
 - content §2.1 population note: the `f(n)` rule, and §2.2 for the new enemies.
 - content §5 data list: `wilds.json` and its schema.
+- content §3.5 / §4.2, dungeon-2 §6.1–§6.2 and onboarding beat 11 previously described the Vault portal as Matron-only at E 16–20 / `Lp ≥ 8`. The Stag adds a Vault portal source at **E 10 / `Lp ≥ 5`**. Those lines are updated in this follow-up. The practice vault stays the guaranteed first dungeon in the first 10 minutes.
 
 ## 9. Claims
 | ID | Owner | Scope | Deps |
@@ -812,5 +837,9 @@ This file is new because other PRs edit `vision.md` and `content-v0.1.md`. The l
 | S-OW4 | SE | **Portal drops:** a per-enemy loot table key (`loot_table` on an enemy, replacing the single `elite` rank mapping), the two new tables, `B = max(base, elite level)`, the `found_portal_dungeon` check in `validate-data`. Tests 11, 12. | G-OW1, dungeon-2 SE-4 |
 | QA-OW1 | QA | **Golden and model tests:** tests 1–14, including the §4.2 time model as a seeded script. | S-OW1..S-OW4 |
 | QA-OW2 | QA | **First playtest:** time to first portal for a ring 2 and a ring 4 hunter, solo and in a party, against the §4.2 table; population at 1, 8 and 24 players. | QA-OW1 |
+
+## 10. Decisions
+
+**Reaches replace vision §1 step 2.** Decided by Chief of Staff, Dec 5, 2026. Vision §1 step 2 said the top ring is base level 20 in v0.1. Reaches replace that cap. Reach 0 keeps today's Wilds geometry and existing rosters, and gains the additions listed at the start of §1 (`f(n)`, the Briarhorn Stag and the Gravelamp Sexton, the 15-tile gate-free zone, and the surplus despawn).
 
 **Open design questions (Design's own calls, no direction needed):** the Tidewrack elites could get their own look per biome (art only); the Reach Board could remember the last Reach per mode.

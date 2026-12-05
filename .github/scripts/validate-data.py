@@ -391,6 +391,8 @@ PATTERN_TYPE_FIELDS = {
     "hazard": _PATTERN_BASE_FIELDS | {
         "damage_key", "duration_ticks", "max_targets", "placement", "radius", "shape",
         "slow_pct", "telegraph_ticks", "tick_interval_ticks",
+        "grid", "cell_size", "cells_per_wave", "exclude_cells", "max_edge_cells",
+        "no_repeat_prev",
     },
 }
 
