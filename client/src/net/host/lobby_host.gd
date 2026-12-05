@@ -168,6 +168,11 @@ class PortalRecord:
 	## Opener ids as they were in the source world, and in the lobby.
 	var opener_source_id: int = 0
 	var opener_lobby_id: int = 0
+	var opener_lp: int = 0
+	## Opened at the Hearth board (not a world, practice or found entrance).
+	var is_board: bool = false
+	## Board floor slot while the entrance is in the Hearth; -1 otherwise.
+	var board_slot: int = -1
 	var capacity: int
 	var created_tick: int
 	var empty_since_tick: int = -1
@@ -341,6 +346,10 @@ const GATE_COOLDOWN_TICKS: int = 5 * SimConstants.TICK_HZ
 const OPEN_PORTAL_COOLDOWN_TICKS: int = 60 * SimConstants.TICK_HZ
 ## Hearth board entrances, clear of the gate at (8, 2) and the arrival at (8, 4).
 const HEARTH_BOARD := Vector2(12.0, 10.0)
+## Floor slots for board entrances: 1.5 tiles apart, on the Hearth floor, clear of the gate and arrival.
+const BOARD_SLOT_COLUMNS: Array[int] = [0, 1, 2, -1, -2, -3, -4, -5, -6]
+const BOARD_SLOT_ROWS: int = 4
+const BOARD_SLOT_SPACING := 1.5
 var _instance_by_portal: Dictionary = {}  # portal_key -> HostInstance
 var portal_rejections: int = 0
 var catalog: DataCatalog
@@ -515,13 +524,17 @@ func open_board_portal(player_id: int, dungeon_id: String, m100: int = 100) -> A
 	if sc == null:
 		_reject_portal(p, PB.ErrorCode.INSTANCE_NOT_FOUND, "portal entrance is unavailable")
 		return [PB.ErrorCode.INSTANCE_NOT_FOUND, "portal entrance is unavailable", 0]
+	var slot := _free_board_slot()
+	if slot < 0:
+		_reject_portal(p, PB.ErrorCode.INSTANCE_FULL, "the portal board is full")
+		return [PB.ErrorCode.INSTANCE_FULL, "the portal board is full", 0]
 	var body := hearth.sim.get_player(p.sim_id)
 	var opener_lp: int = body.level if body != null else 1
 	var portal := PortalSnapshot.new()
 	portal.id = hearth.sim._alloc_id()
-	var n := _live_board_portal_count()
-	portal.x = HEARTH_BOARD.x + float(n % 3) * 1.5
-	portal.y = HEARTH_BOARD.y + float(int(n / 3)) * 1.5
+	var at := _board_slot_position(slot)
+	portal.x = at.x
+	portal.y = at.y
 	portal.radius = 0.75
 	portal.kind = PortalSnapshot.KIND_ENTER
 	portal.dungeon_id = def.id
@@ -534,10 +547,64 @@ func open_board_portal(player_id: int, dungeon_id: String, m100: int = 100) -> A
 	hearth.sim.add_portal(portal)
 	_sync_portal_records()
 	var record := _record_for(hearth, portal.id)
+	record.is_board = true
+	record.board_slot = slot
 	record.opener_source_id = p.sim_id
 	record.opener_lobby_id = p.id
+	record.opener_lp = opener_lp
 	p.open_portal_ready_tick = tick + OPEN_PORTAL_COOLDOWN_TICKS
 	return [0, "", portal.id]
+
+
+func _board_slot_count() -> int:
+	return BOARD_SLOT_COLUMNS.size() * BOARD_SLOT_ROWS
+
+
+func _board_slot_position(slot: int) -> Vector2:
+	var cols := BOARD_SLOT_COLUMNS.size()
+	var col: int = BOARD_SLOT_COLUMNS[slot % cols]
+	var row: int = slot / cols
+	return Vector2(
+		HEARTH_BOARD.x + float(col) * BOARD_SLOT_SPACING,
+		HEARTH_BOARD.y + float(row) * BOARD_SLOT_SPACING)
+
+
+## Lowest slot not held by an entrance still in the Hearth, or -1 when full.
+## An entrance holds its slot until its portal is removed from the Hearth.
+func _free_board_slot() -> int:
+	var used := {}
+	for record in _portal_records.values():
+		var rec: PortalRecord = record
+		if rec.is_board and rec.board_slot >= 0:
+			used[rec.board_slot] = true
+	for slot in range(_board_slot_count()):
+		if not used.has(slot):
+			return slot
+	return -1
+
+
+## Removes board entrances that nobody can use any more: past the entrance
+## lifetime with no live instance behind them. A live instance keeps its entrance
+## (re-entry) until it closes. Bounded by the live board entrances.
+func _prune_board_portals() -> void:
+	if hearth == null:
+		return
+	var drop: Array = []
+	for key in _portal_records.keys():
+		var rec: PortalRecord = _portal_records[key]
+		if not rec.is_board or rec.board_slot < 0:
+			continue
+		if tick < rec.created_tick + _entrance_lifetime_ticks(rec):
+			continue
+		if rec.instance != null and not rec.closed:
+			continue
+		drop.append(key)
+	for key in drop:
+		var rec: PortalRecord = _portal_records[key]
+		hearth.sim.remove_portal(rec.portal_id)
+		rec.board_slot = -1
+		if rec.instance == null:
+			_portal_records.erase(key)
 
 
 ## vision §6.1 rule 10: one still-open board portal per player, plus the
@@ -553,7 +620,7 @@ func _open_portal_limit_refusal(p: HostPlayer) -> Array:
 func _has_open_board_portal(player_id: int) -> bool:
 	for record in _portal_records.values():
 		var rec: PortalRecord = record
-		if rec.opener_lobby_id != player_id:
+		if not rec.is_board or rec.opener_lobby_id != player_id:
 			continue
 		if rec.persistent or rec.closed:
 			continue
@@ -567,7 +634,7 @@ func _live_board_portal_count() -> int:
 	var n := 0
 	for record in _portal_records.values():
 		var rec: PortalRecord = record
-		if rec.source != hearth or rec.closed or rec.persistent:
+		if not rec.is_board or rec.closed or rec.persistent:
 			continue
 		if tick >= rec.created_tick + _entrance_lifetime_ticks(rec):
 			continue
@@ -1901,6 +1968,7 @@ func _drop_player(c: HostConn) -> void:
 ## transfers, then the stand-in bullets. Returns new player shots as
 ## [owner, host_spawn_tick, x, y, angle].
 func _step_sim() -> Array[PackedFloat64Array]:
+	_prune_board_portals()
 	_sync_portal_records()
 	for p in players:
 		var psim: LocalSim = p.instance.sim
@@ -2211,10 +2279,15 @@ func _route_transfer(source: HostInstance, xfer: PortalTransfer) -> void:
 			_reject_portal(p, PB.ErrorCode.INSTANCE_NOT_FOUND, "portal instance is closed")
 			return
 		# The opener as they are in the source world (the sim that queued
-		# this transfer), never an id from the new instance.
-		xfer.opener_id = p.sim_id
-		record.opener_source_id = p.sim_id
-		record.opener_lobby_id = p.id
+		# this transfer), never an id from the new instance. An entrance that
+		# already has an opener (the Hearth board) keeps it; only an entrance
+		# with none takes the first entrant.
+		if record.opener_lobby_id == 0:
+			record.opener_source_id = p.sim_id
+			record.opener_lobby_id = p.id
+			record.opener_lp = xfer.opener_lp
+		xfer.opener_id = record.opener_source_id
+		xfer.opener_lp = record.opener_lp
 		dest = _create_dungeon_instance(xfer, record.grants_persistent)
 		if dest == null:
 			_reject_portal(p, PB.ErrorCode.INSTANCE_NOT_FOUND, "dungeon unavailable or instance id space exhausted")

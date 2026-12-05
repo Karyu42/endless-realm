@@ -186,3 +186,160 @@ func test_a_hearth_entrance_can_be_entered() -> void:
 	assert_true(inst.is_dungeon())
 	assert_eq(inst.dungeon_id, VAULT)
 	assert_eq(inst.created_from.base_level, 25)
+
+
+func _ticks(n: int) -> void:
+	for _i in range(n):
+		_host.run_tick()
+
+
+func _hearth_entrances() -> Array:
+	var out: Array = []
+	for portal in _host.hearth.sim.portals():
+		if portal.kind == PortalSnapshot.KIND_ENTER:
+			out.append(portal)
+	return out
+
+
+func test_another_player_entering_first_keeps_the_opener() -> void:
+	_host = _new_host()
+	var a := _join_hearth(30)
+	var b := _join_hearth(25)
+	var first: Array = _host.open_board_portal(a, VAULT, 100)
+	var rec: LobbyHost.PortalRecord = _host._record_for(_host.hearth, int(first[2]))
+	var a_sim := _host._find_player(a).sim_id
+	_enter(b, _portal(int(first[2])))
+	var inst := _host._find_player(b).instance
+	assert_true(inst.is_dungeon(), "b entered a's entrance")
+	assert_eq(rec.opener_lobby_id, a, "the opener is unchanged")
+	assert_eq(rec.opener_source_id, a_sim)
+	assert_eq(inst.created_from.opener_id, a_sim, "the dungeon records a, not the first entrant")
+	assert_eq(inst.created_from.opener_lp, 30, "the opener's level, not the entrant's")
+	_ticks(LobbyHost.OPEN_PORTAL_COOLDOWN_TICKS)
+	assert_eq(int(_host.open_board_portal(a, VAULT, 100)[0]), PB.ErrorCode.OPEN_PORTAL_LIMIT,
+		"a's entrance is still open at +60 s")
+	_host._enter_hearth(_host._find_player(b))
+	_host.run_tick()
+	var other: Array = _host.open_board_portal(b, VAULT, 100)
+	assert_eq(int(other[0]), 0, "b never opened one; a's entrance does not count against b")
+
+
+func test_open_is_refused_between_the_cooldown_and_the_lifetime() -> void:
+	_host = _new_host()
+	var a := _join_hearth()
+	assert_eq(int(_host.open_board_portal(a, VAULT, 100)[0]), 0)
+	_ticks(LobbyHost.OPEN_PORTAL_COOLDOWN_TICKS + 1)
+	assert_eq(int(_host.open_board_portal(a, VAULT, 100)[0]), PB.ErrorCode.OPEN_PORTAL_LIMIT, "+60 s")
+	_ticks(30 * SimConstants.TICK_HZ)
+	assert_eq(int(_host.open_board_portal(a, VAULT, 100)[0]), PB.ErrorCode.OPEN_PORTAL_LIMIT, "+90 s")
+	_ticks(25 * SimConstants.TICK_HZ)
+	assert_eq(int(_host.open_board_portal(a, VAULT, 100)[0]), PB.ErrorCode.OPEN_PORTAL_LIMIT, "+115 s")
+	_ticks(10 * SimConstants.TICK_HZ)
+	assert_eq(int(_host.open_board_portal(a, VAULT, 100)[0]), 0, "after the entrance lifetime")
+
+
+func test_rejoin_keeps_the_open_limit_and_cooldown() -> void:
+	_host = _new_host()
+	var a := _join_hearth()
+	var first: Array = _host.open_board_portal(a, VAULT, 100)
+	var token := _host.remove_local_player(a)
+	_ticks(20)
+	var back := _host.add_local_player(null, token)
+	_host.run_tick()
+	assert_eq(back, a, "same player id on a token rejoin")
+	assert_eq(int(_host.open_board_portal(back, VAULT, 100)[0]), PB.ErrorCode.OPEN_PORTAL_LIMIT, "open entrance still counts")
+	# Only the cooldown is left once the entrance is closed.
+	_host._record_for(_host.hearth, int(first[2])).closed = true
+	assert_eq(int(_host.open_board_portal(back, VAULT, 100)[0]), PB.ErrorCode.OPEN_PORTAL_LIMIT, "cooldown survives the rejoin")
+	var token2 := _host.remove_local_player(back)
+	_ticks(LobbyHost.OPEN_PORTAL_COOLDOWN_TICKS)
+	var again := _host.add_local_player(null, token2)
+	_host.run_tick()
+	assert_eq(int(_host.open_board_portal(again, VAULT, 100)[0]), 0, "time offline counts toward the cooldown")
+
+
+func test_expired_board_entrances_are_removed() -> void:
+	_host = _new_host()
+	var a := _join_hearth()
+	var first: Array = _host.open_board_portal(a, VAULT, 100)
+	var id := int(first[2])
+	var life := _host._entrance_lifetime_ticks(_host._record_for(_host.hearth, id))
+	_ticks(life - 2)
+	assert_not_null(_portal(id), "still there before it expires")
+	_ticks(3)
+	assert_null(_portal(id), "removed once it has expired with nobody inside")
+	assert_false(_host._portal_records.has(_host._portal_key(_host.hearth, id)), "its record is gone too")
+
+
+func test_entrances_do_not_accumulate_over_many_cycles() -> void:
+	_host = _new_host()
+	var a := _join_hearth()
+	var life := _host._entrance_lifetime_ticks(
+		_host._record_for(_host.hearth, int(_host.open_board_portal(a, VAULT, 100)[2])))
+	var records_after_first: int = _host._portal_records.size()
+	for _cycle in range(12):
+		_ticks(life)
+		assert_eq(int(_host.open_board_portal(a, VAULT, 100)[0]), 0)
+		assert_lte(_hearth_entrances().size(), 1, "at most the live entrance is in the Hearth")
+	assert_lte(_host._portal_records.size(), records_after_first + 1, "records are bounded too")
+
+
+func test_an_entrance_with_a_live_instance_is_kept_until_it_closes() -> void:
+	_host = _new_host()
+	var a := _join_hearth()
+	var first: Array = _host.open_board_portal(a, VAULT, 100)
+	var id := int(first[2])
+	_enter(a, _portal(id))
+	var inst := _host._find_player(a).instance
+	_ticks(_host.ENTRANCE_LIFETIME_TICKS + 5)
+	assert_not_null(_portal(id), "re-entry stays possible while the instance lives")
+	assert_true(_host.expire_instance_for_test(inst.index))
+	_ticks(5)
+	assert_null(_portal(id), "removed after the instance has closed")
+
+
+func test_a_new_entrance_never_lands_on_a_live_one() -> void:
+	_host = _new_host()
+	var a := _join_hearth()
+	var b := _join_hearth()
+	var c := _join_hearth()
+	var first: Array = _host.open_board_portal(a, VAULT, 100)
+	_ticks(LobbyHost.OPEN_PORTAL_COOLDOWN_TICKS)
+	var second: Array = _host.open_board_portal(b, VAULT, 100)
+	var live := _portal(int(second[2]))
+	var live_at := Vector2(live.x, live.y)
+	# a's entrance expires and is removed while b's is still live.
+	_ticks(_host.ENTRANCE_LIFETIME_TICKS - LobbyHost.OPEN_PORTAL_COOLDOWN_TICKS + 1)
+	assert_null(_portal(int(first[2])), "a's entrance is gone")
+	assert_not_null(_portal(int(second[2])), "b's entrance is live")
+	var third: Array = _host.open_board_portal(c, VAULT, 100)
+	assert_eq(int(third[0]), 0)
+	var created := _portal(int(third[2]))
+	assert_gt(Vector2(created.x, created.y).distance_to(live_at), 1.4, "clear of the live entrance")
+	assert_eq(Vector2(created.x, created.y), _host._board_slot_position(0), "takes the freed slot")
+
+
+func test_board_slots_are_distinct_and_on_the_hearth_floor() -> void:
+	_host = _new_host()
+	var seen := {}
+	for slot in range(_host._board_slot_count()):
+		var at: Vector2 = _host._board_slot_position(slot)
+		assert_false(seen.has(at), "slot %d is distinct" % slot)
+		seen[at] = true
+		assert_true(at.x >= 1.0 and at.x <= 15.0 and at.y >= 8.0 and at.y <= 15.0, "slot %d is inside the Hearth" % slot)
+
+
+func test_a_full_board_refuses_without_starting_the_cooldown() -> void:
+	_host = _new_host()
+	var a := _join_hearth()
+	for slot in range(_host._board_slot_count()):
+		var rec := LobbyHost.PortalRecord.new()
+		rec.source = _host.hearth
+		rec.portal_id = 900000 + slot
+		rec.is_board = true
+		rec.board_slot = slot
+		rec.created_tick = _host.tick
+		_host._portal_records["fill:%d" % slot] = rec
+	var result: Array = _host.open_board_portal(a, VAULT, 100)
+	assert_eq(int(result[0]), PB.ErrorCode.INSTANCE_FULL)
+	assert_eq(_host._find_player(a).open_portal_ready_tick, 0, "no cooldown for a refused open")
