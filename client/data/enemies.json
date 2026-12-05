@@ -414,6 +414,10 @@
             "until": "never"
           },
           {
+            "action": "wait",
+            "ticks": 20
+          },
+          {
             "action": "fire",
             "pattern": "matron_tolling"
           },

@@ -340,7 +340,7 @@ func test_harrier_circles_for_2_5_s_telegraphs_then_dives_through_the_target() -
 		assert_gte(r, 5.4, "orbit radius at tick %d" % k)
 		assert_lte(r, 6.6, "orbit radius at tick %d" % k)
 	var swept: float = absf(rad_to_deg(angle_difference(a0, (pos_at[49] - target).angle())))
-	# 10 tiles of arc at radius 6 is about 95 degrees.
+	# 4.0 tiles/s at radius 6 is about 38°/s, so about 95° over the 2.5 s orbit.
 	assert_gte(swept, 80.0)
 	assert_lte(swept, 110.0)
 	# Telegraph: 10 ticks without moving.
@@ -380,7 +380,29 @@ func test_harrier_closes_in_to_its_circle_from_afar() -> void:
 
 # --- Mirebell Matron -----------------------------------------------------------------
 
-func test_matron_runs_tolling_peal_pause_on_a_110_tick_loop() -> void:
+func test_matron_does_not_fire_before_tick_20() -> void:
+	# Opening wait 20 (1.0 s) before the first tolling; nothing fires on the aggro tick.
+	var sim := _sim_with("mirebell_matron", 30.0, 30.0, 35.0, 30.0)
+	var e: EnemyState = sim._enemies[0]
+	var t0: int = _step_to_aggro(sim, e)
+	assert_gte(t0, 0)
+	var seen: Dictionary = {}
+	var ids: Dictionary = {}
+	for _i in range(19):
+		_hold_player(sim, e.x + 5.0, e.y)
+		sim.step()
+		_spawns_of(sim, "spiral", t0, seen, ids)
+		_spawns_of(sim, "fan", t0, seen, ids)
+	assert_eq(seen.keys(), [], "no fire during the opening 1.0 s wait")
+	# The first tolling emit is on tick 20.
+	_hold_player(sim, e.x + 5.0, e.y)
+	sim.step()
+	_spawns_of(sim, "spiral", t0, seen, ids)
+	assert_true(seen.has(20), "first tolling emit is 20 ticks after aggro")
+	assert_eq(int(seen[20]), 3)
+
+
+func test_matron_runs_tolling_peal_pause_on_a_130_tick_loop() -> void:
 	var sim := _sim_with("mirebell_matron", 30.0, 30.0, 35.0, 30.0)
 	var e: EnemyState = sim._enemies[0]
 	var t0: int = _step_to_aggro(sim, e)
@@ -390,32 +412,32 @@ func test_matron_runs_tolling_peal_pause_on_a_110_tick_loop() -> void:
 	var tolling_ids: Dictionary = {}
 	var peal_ids: Dictionary = {}
 	var first_emit: Array[PatternBullet] = []
-	for _i in range(230):
+	for _i in range(221):
 		_hold_player(sim, e.x + 5.0, e.y)
 		sim.step()
 		_spawns_of(sim, "spiral", t0, tolling, tolling_ids)
 		_spawns_of(sim, "fan", t0, peal, peal_ids)
 		for b in sim.snapshot().pattern_bullets:
-			if b.damage_key == "spiral" and b.spawn_tick - t0 == 0 and not first_emit.has(b):
+			if b.damage_key == "spiral" and b.spawn_tick - t0 == 20 and not first_emit.has(b):
 				first_emit.append(b)
 	var tk: Array = tolling.keys()
 	tk.sort()
-	# 3 s spiral: an emit every 3 ticks from the fire tick (0) while < 60, then the next
-	# cycle 110 ticks later (3.0 s spiral + 1.0 s peal + 1.5 s pause = 5.5 s).
+	# Opening wait 20, then 3 s spiral (emits every 3 ticks while < 60), then the
+	# next cycle 130 ticks later (1.0 s wait + 3.0 s spiral + 1.0 s peal + 1.5 s pause).
 	var want_tolling: Array = []
 	for cycle in range(3):
 		for i in range(20):
-			want_tolling.append(cycle * 110 + i * 3)
-	want_tolling = want_tolling.filter(func(k): return k <= 229)
+			want_tolling.append(20 + cycle * 130 + i * 3)
+	want_tolling = want_tolling.filter(func(k): return k <= 221)
 	assert_eq(tk, want_tolling)
+	assert_false(tk.has(0), "no tolling on the aggro tick")
 	for k in tk:
 		assert_eq(tolling[k], 3, "3 arms per emit")
 	var pk: Array = peal.keys()
 	pk.sort()
-	assert_eq(pk, [60, 70, 170, 180], "two volleys 0.5 s apart, 60 ticks after each tolling start")
+	assert_eq(pk, [80, 90, 210, 220], "two volleys 0.5 s apart, 60 ticks after each tolling start")
 	for k in pk:
 		assert_eq(peal[k], 7, "7 bullets per volley")
-	# Arms are 120 degrees apart.
 	assert_eq(first_emit.size(), 3)
 	var arm_angles: Array[float] = []
 	for b in first_emit:
@@ -463,20 +485,20 @@ func test_matron_summons_only_below_half_hp_and_every_second_cycle() -> void:
 	var healthy := _sim_with("mirebell_matron", 30.0, 30.0, 35.0, 30.0)
 	var h: EnemyState = healthy._enemies[0]
 	_step_to_aggro(healthy, h)
-	for _i in range(110 * 3):
+	for _i in range(130 * 3):
 		_hold_player(healthy, h.x + 5.0, h.y)
 		healthy.step()
 	assert_eq(_living_summons(healthy, h), 0, "no summon at full HP, three cycles")
 	assert_true(h.hp * 2 >= h.max_hp())
-	# Just under half from the start: the first cycle calls 3 Burrmites (step reached 80 ticks
+	# Just under half from the start: the first cycle calls 3 Burrmites (step reached 100 ticks
 	# in), the second does not, the third does again, and so on. The summons are never killed
-	# here, so the living count after each 110-tick cycle is 3, 3, 6, 6 (the cap is 6).
+	# here, so the living count after each 130-tick cycle is 3, 3, 6, 6 (the cap is 6).
 	var sim := _sim_with("mirebell_matron", 30.0, 30.0, 35.0, 30.0)
 	var e: EnemyState = sim._enemies[0]
 	_step_to_aggro(sim, e)
 	var counts: Array[int] = []
 	for _cycle in range(4):
-		for _i in range(110):
+		for _i in range(130):
 			_hold_player(sim, e.x + 5.0, e.y)
 			e.hp = int(e.max_hp() / 2) - 1
 			sim.step()
@@ -486,7 +508,7 @@ func test_matron_summons_only_below_half_hp_and_every_second_cycle() -> void:
 	var edge := _sim_with("mirebell_matron", 30.0, 30.0, 35.0, 30.0)
 	var g: EnemyState = edge._enemies[0]
 	_step_to_aggro(edge, g)
-	for _i in range(110):
+	for _i in range(130):
 		_hold_player(edge, g.x + 5.0, g.y)
 		g.hp = g.max_hp() / 2
 		edge.step()
@@ -497,7 +519,7 @@ func test_matron_summons_are_burrmites_at_her_level_without_loot_and_capped_at_s
 	var sim := _sim_with("mirebell_matron", 30.0, 30.0, 35.0, 30.0, 18)
 	var e: EnemyState = sim._enemies[0]
 	_step_to_aggro(sim, e)
-	for _i in range(110 * 8):
+	for _i in range(130 * 8):
 		_hold_player(sim, e.x + 5.0, e.y)
 		e.hp = int(e.max_hp() / 2) - 1
 		sim.step()
@@ -517,7 +539,7 @@ func test_matron_summons_are_burrmites_at_her_level_without_loot_and_capped_at_s
 			other.hp = 0
 			killed += 1
 	assert_eq(_living_summons(sim, e), 4)
-	for _i in range(110 * 2):
+	for _i in range(130 * 2):
 		_hold_player(sim, e.x + 5.0, e.y)
 		e.hp = int(e.max_hp() / 2) - 1
 		sim.step()
@@ -534,3 +556,85 @@ func test_summon_resets_with_the_sequence_on_deaggro() -> void:
 	assert_false(e.aggro)
 	assert_eq(e.seq_summon_seen, 0)
 	assert_eq(e.seq_index, 0)
+
+
+func _bring_up_brood(sim: LocalSim, e: EnemyState) -> void:
+	_step_to_aggro(sim, e)
+	for _i in range(130):
+		_hold_player(sim, e.x + 5.0, e.y)
+		e.hp = int(e.max_hp() / 2) - 1
+		sim.step()
+	assert_eq(_living_summons(sim, e), 3, "first open cycle calls 3")
+
+
+func test_matron_brood_despawn_on_reset_with_no_drops() -> void:
+	# grants_persistent so a missed drops_loot=false would credit XP and Glint.
+	var cat := _catalog()
+	var def := _arena_def()
+	def.grants_persistent = true
+	var sim := LocalSim.new(SimConfig.new(), 35.0, 30.0, cat)
+	sim.set_lobby_settings(LobbySettings.new())
+	var p := sim.get_player(_pid(sim))
+	sim.configure_dungeon(def, 42, 100, 20, 18, _pid(sim), 18, true)
+	p.hp = 1000000
+	p.level = 18
+	p.x = 35.0
+	p.y = 30.0
+	p.prev_x = p.x
+	p.prev_y = p.y
+	var xp0: int = p.xp_tenths
+	var glint0: int = p.pending_glint
+	sim.spawn_enemy("mirebell_matron", 30.0, 30.0, 18)
+	var e: EnemyState = sim._enemies[0]
+	_bring_up_brood(sim, e)
+	var brood: Array[EnemyState] = []
+	for other in sim._enemies:
+		if other.summoner_id == e.id:
+			brood.append(other)
+			assert_false(other.drops_loot)
+	assert_eq(brood.size(), 3)
+	_hold_player(sim, e.x + 40.0, e.y)
+	sim.step()
+	assert_false(e.aggro, "de-aggro resets the encounter")
+	assert_eq(_living_summons(sim, e), 0, "brood despawn on the reset tick")
+	for other in brood:
+		assert_false(other.alive)
+		assert_eq(other.hp, 0)
+		assert_false(other.drops_loot, "despawned brood drop nothing")
+	assert_eq(p.xp_tenths, xp0, "no XP from a despawn")
+	assert_eq(p.pending_glint, glint0, "no Glint from a despawn")
+
+
+func test_matron_brood_despawn_on_her_death_with_no_drops() -> void:
+	var cat := _catalog()
+	var def := _arena_def()
+	def.grants_persistent = true
+	var sim := LocalSim.new(SimConfig.new(), 35.0, 30.0, cat)
+	sim.set_lobby_settings(LobbySettings.new())
+	var p := sim.get_player(_pid(sim))
+	sim.configure_dungeon(def, 42, 100, 20, 18, _pid(sim), 18, true)
+	p.hp = 1000000
+	p.level = 18
+	p.x = 35.0
+	p.y = 30.0
+	p.prev_x = p.x
+	p.prev_y = p.y
+	var xp0: int = p.xp_tenths
+	var glint0: int = p.pending_glint
+	sim.spawn_enemy("mirebell_matron", 30.0, 30.0, 18)
+	var e: EnemyState = sim._enemies[0]
+	_bring_up_brood(sim, e)
+	var brood: Array[EnemyState] = []
+	for other in sim._enemies:
+		if other.summoner_id == e.id:
+			brood.append(other)
+	_hold_player(sim, e.x + 5.0, e.y)
+	sim._kill_enemy(e, sim.tick())
+	assert_false(e.alive)
+	assert_eq(_living_summons(sim, e), 0, "brood despawn on her death tick")
+	for other in brood:
+		assert_false(other.alive)
+		assert_false(other.drops_loot, "despawned brood drop nothing")
+	# The Matron herself is an elite kill (x5 XP, Glint); the brood add none.
+	assert_eq(p.xp_tenths - xp0, cat.scaling.credited_kill_tenths(18, 18, "elite"), "her own kill still credits, brood add none")
+	assert_eq(p.pending_glint - glint0, cat.loot.glint_for_kill(18, "elite", cat.scaling))

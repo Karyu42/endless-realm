@@ -1043,7 +1043,7 @@ func _step_one_enemy(e: EnemyState, sim_tick: int) -> void:
 			# Leashed, or nobody alive in deaggro range: idle and return toward spawn.
 			e.aggro = false
 			e.target_id = 0
-			_reset_wilds_encounter(e)
+			_reset_wilds_encounter(e, sim_tick)
 	elif nearest_id != 0 and not leashed:
 		e.aggro = true
 	# content-v0.1 §2.3: first attack comes fire_interval after aggro (and re-aggro).
@@ -3464,17 +3464,32 @@ func _count_living_near(x: float, y: float, radius: float) -> int:
 	return n
 
 
-func _reset_wilds_encounter(e: EnemyState) -> void:
+func _reset_wilds_encounter(e: EnemyState, sim_tick: int = 0) -> void:
 	if e == null or e.def == null:
 		return
 	# Patterns and the sequence reset on every de-aggro or leash; the HP and
-	# n_peak reset is the Wilds rule only.
+	# n_peak reset is the Wilds rule only. Encounter-owned summons (the Matron's
+	# brood) despawn on this tick with no drops.
 	_clear_enemy_patterns(e)
+	_despawn_owned_summons(e, sim_tick)
 	_reset_sequence(e)
 	if _dungeon != null:
 		return
 	_apply_n_peak(e, 1)
 	e.hp = e.scaled_max_hp
+
+
+## Despawn every living summon this enemy owns, with no loot, XP or Glint.
+## Used when the owner resets (de-aggro or leash) or dies.
+func _despawn_owned_summons(owner: EnemyState, sim_tick: int) -> void:
+	if owner == null:
+		return
+	for other in _enemies:
+		if other.alive and other.summoner_id == owner.id:
+			other.drops_loot = false
+			other.invulnerable = false
+			_clear_enemy_patterns(other)
+			_kill_enemy(other, sim_tick)
 
 
 ## Vision §3.5: nothing this enemy fired is left over for the next aggro.
@@ -3797,6 +3812,7 @@ func _kill_enemy(e: EnemyState, sim_tick: int) -> void:
 	if e.flash_ticks <= 0:
 		e.flash_ticks = _config.player_flash_ticks
 	_fire_on_death_pattern(e, sim_tick)
+	_despawn_owned_summons(e, sim_tick)
 	if e.is_boss() and not _boss_defeated:
 		_on_boss_defeated(e, sim_tick)
 	elif e.summoned:
