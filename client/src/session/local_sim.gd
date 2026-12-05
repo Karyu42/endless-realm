@@ -1125,7 +1125,9 @@ func _emit_enemy_pattern(e: EnemyState, sim_tick: int) -> void:
 	var def := _catalog.pattern(pattern_id)
 	if def == null:
 		return
-	_fire_pattern(e, def, sim_tick, e.aim, e.volley_index)
+	var own_volley: int = int(e.pattern_volleys.get(pattern_id, 0))
+	_fire_pattern(e, def, sim_tick, e.aim, own_volley)
+	e.pattern_volleys[pattern_id] = own_volley + 1
 	e.volley_index += 1
 	e.fire_cycle += 1
 
@@ -3883,7 +3885,8 @@ func _start_spiral_job(e: EnemyState, def: PatternDef, sim_tick: int, aim: float
 	job.next_emit_tick = sim_tick
 	job.emit_index = 0
 	job.repeats_left = -1
-	job.reaim = def.aim != "fixed"
+	# The aim is locked when the spiral starts unless the row asks to re-aim.
+	job.reaim = def.reaim
 	job.aim = aim
 	job.interval = def.emit_interval_ticks if def.emit_interval_ticks > 0 else 1
 	if def.duration_ticks > 0:

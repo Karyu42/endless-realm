@@ -374,15 +374,37 @@ func test_briarhorn_stag_fires_antlers_with_a_hoofbeat_every_third_cycle() -> vo
 					assert_almost_eq(_angle_diff(shots[k].angle_rad, shots[k - 1].angle_rad), deg_to_rad(30.0), 1e-9)
 
 
-func test_briarhorn_stag_hoofbeat_rotation_follows_the_enemy_volley_count() -> void:
-	# Conservative reading: rotate_per_fire_deg is applied per volley of the
-	# enemy (like the Gloomlantern Sentinel), so a hoofbeat that is the 3rd and
-	# 6th volley starts at 2 x 15 and 5 x 15 degrees.
+func test_each_pattern_keeps_its_own_volley_count() -> void:
 	var ctx := _fight("briarhorn_stag", 8.0)
 	var volleys := _collect_volleys(ctx, 6)
 	assert_eq(volleys.size(), 6)
-	assert_almost_eq(_angle_diff(volleys[2]["bullets"][0].angle_rad, deg_to_rad(30.0)), 0.0, 1e-9)
-	assert_almost_eq(_angle_diff(volleys[5]["bullets"][0].angle_rad, deg_to_rad(75.0)), 0.0, 1e-9)
+	var e: EnemyState = (ctx["sim"] as LocalSim).get_enemy(ctx["id"])
+	assert_eq(e.volley_index, 6, "total volleys")
+	assert_eq(int(e.pattern_volleys.get("stag_antlers", 0)), 4)
+	assert_eq(int(e.pattern_volleys.get("stag_hoofbeat", 0)), 2)
+	# A single-pattern enemy's own count is its total.
+	var hulk := _fight("undertow_hulk", 6.0)
+	_collect_volleys(hulk, 3)
+	var h: EnemyState = (hulk["sim"] as LocalSim).get_enemy(hulk["id"])
+	assert_eq(int(h.pattern_volleys.get("hulk_surge", 0)), h.volley_index)
+
+
+func test_briarhorn_stag_hoofbeat_turns_15_degrees_per_ring_volley() -> void:
+	# Each pattern counts its own volleys: the 3rd, 6th and 9th volleys are the
+	# 1st, 2nd and 3rd rings, so they start at 0, 15 and 30 degrees.
+	var ctx := _fight("briarhorn_stag", 8.0)
+	var volleys := _collect_volleys(ctx, 9)
+	assert_eq(volleys.size(), 9)
+	var ring_index := 0
+	for i in range(volleys.size()):
+		var shots: Array = volleys[i]["bullets"]
+		if shots[0].pattern_id != "stag_hoofbeat":
+			continue
+		assert_almost_eq(
+			_angle_diff(shots[0].angle_rad, deg_to_rad(15.0 * float(ring_index))), 0.0, 1e-9,
+			"hoofbeat %d starts at +%d degrees" % [ring_index, 15 * ring_index])
+		ring_index += 1
+	assert_eq(ring_index, 3, "three rings in nine volleys")
 
 
 func test_gravelamp_sexton_alternates_embers_and_toll() -> void:
@@ -405,6 +427,88 @@ func test_gravelamp_sexton_alternates_embers_and_toll() -> void:
 			assert_eq(shots[k].radius_tiles, PatternDef.RADIUS_M)
 			if k > 0:
 				assert_almost_eq(_angle_diff(shots[k].angle_rad, shots[k - 1].angle_rad), deg_to_rad(36.0), 1e-9)
+
+
+func test_gravelamp_sexton_toll_turns_18_degrees_per_ring_volley() -> void:
+	# Toll is every second volley, so a shared counter would turn it a full
+	# 36 degrees (one ring step) at a time and it would never visibly rotate.
+	var ctx := _fight("gravelamp_sexton", 8.0)
+	var volleys := _collect_volleys(ctx, 8)
+	assert_eq(volleys.size(), 8)
+	var ring_index := 0
+	for i in range(volleys.size()):
+		var shots: Array = volleys[i]["bullets"]
+		if shots[0].pattern_id != "sexton_toll":
+			continue
+		assert_almost_eq(
+			_angle_diff(shots[0].angle_rad, deg_to_rad(18.0 * float(ring_index))), 0.0, 1e-9,
+			"toll %d starts at +%d degrees" % [ring_index, 18 * ring_index])
+		ring_index += 1
+	assert_eq(ring_index, 4)
+
+
+## Runs `enemy_id` against a player circling it and returns the spiral's first
+## arm per emit: [{tick, angle, enemy_aim}]. Only `pattern_id` emits count.
+func _spiral_emits_with_moving_target(enemy_id: String, pattern_id: String, dist: float, ticks: int) -> Array:
+	var ctx := _fight(enemy_id, dist)
+	var sim: LocalSim = ctx["sim"]
+	var p := sim.get_player(ctx["pid"])
+	var e: EnemyState = sim.get_enemy(ctx["id"])
+	var out: Array = []
+	var seen := {}
+	for i in range(ticks):
+		var a: float = float(i) * TAU / 90.0
+		p.x = 20.0 + 5.0 * cos(a)
+		p.y = 20.0 + 5.0 * sin(a)
+		sim.step()
+		for b in sim.snapshot().pattern_bullets:
+			if b.source_id == e.id and b.pattern_id == pattern_id and b.index == 0 and not seen.has(b.spawn_tick):
+				seen[b.spawn_tick] = true
+				out.append({"tick": b.spawn_tick, "angle": b.angle_rad, "enemy_aim": e.aim})
+	return out
+
+
+func test_sexton_embers_lock_the_aim_when_the_volley_starts() -> void:
+	var emits := _spiral_emits_with_moving_target("gravelamp_sexton", "sexton_embers", 8.0, 50 + 60 + 2)
+	assert_gte(emits.size(), 15, "a full spiral was fired")
+	var locked: float = emits[0]["angle"]
+	var aim_lo: float = INF
+	var aim_hi: float = -INF
+	for i in range(15):
+		assert_almost_eq(
+			_angle_diff(emits[i]["angle"], locked + deg_to_rad(20.0) * float(i)), 0.0, 1e-9,
+			"emit %d is the locked angle plus 20 degrees each" % i)
+		var aim: float = wrapf(emits[i]["enemy_aim"], -PI, PI)
+		aim_lo = minf(aim_lo, aim)
+		aim_hi = maxf(aim_hi, aim)
+	assert_gt(aim_hi - aim_lo, deg_to_rad(20.0), "the target really moved while the spiral ran")
+
+
+func test_sexton_second_embers_volley_locks_its_own_aim() -> void:
+	var emits := _spiral_emits_with_moving_target("gravelamp_sexton", "sexton_embers", 8.0, 50 + 100 + 60 + 2)
+	assert_gte(emits.size(), 30)
+	# Volley 2 starts 100 ticks after volley 1 and turns from its own aim.
+	var first: float = emits[15]["angle"]
+	assert_eq(int(emits[15]["tick"]) - int(emits[0]["tick"]), 100)
+	for i in range(15):
+		assert_almost_eq(
+			_angle_diff(emits[15 + i]["angle"], first + deg_to_rad(20.0) * float(i)), 0.0, 1e-9)
+
+
+func test_spirals_that_ask_to_re_aim_still_follow_the_target() -> void:
+	# wisp_spiral and warden_spiral keep their old behaviour through an explicit
+	# reaim flag; a spiral without it (sexton_embers) is locked.
+	assert_true(_pattern("wisp_spiral").reaim)
+	assert_true(_pattern("warden_spiral").reaim)
+	assert_false(_pattern("sexton_embers").reaim)
+	var emits := _spiral_emits_with_moving_target("cinderwisp", "wisp_spiral", 6.0, 200)
+	assert_gte(emits.size(), 4)
+	var steps_off_lock := 0
+	for i in range(1, emits.size()):
+		var locked_would_be: float = float(emits[0]["angle"]) + deg_to_rad(25.0) * float(i)
+		if absf(_angle_diff(emits[i]["angle"], locked_would_be)) > deg_to_rad(1.0):
+			steps_off_lock += 1
+	assert_gt(steps_off_lock, 0, "a re-aiming spiral does not hold its first angle")
 
 
 func test_gravelamp_sexton_embers_is_a_two_arm_spiral_for_three_seconds() -> void:
@@ -440,7 +544,7 @@ func test_gravelamp_sexton_embers_is_a_two_arm_spiral_for_three_seconds() -> voi
 		assert_eq(arms[0].speed, 4.0)
 		assert_eq(arms[0].range_tiles, 8.0)
 		assert_eq(arms[0].radius_tiles, PatternDef.RADIUS_S)
-	# The spiral turns +20 degrees per emit on top of the re-aim.
+	# The spiral turns +20 degrees per emit from the locked aim.
 	var pat := _pattern("sexton_embers")
 	var rot: Array[PatternBullet] = pat.emit(1, 0.0, 0.0, 0.0, 1)
 	assert_almost_eq(rot[0].angle_rad, deg_to_rad(20.0), 1e-9)

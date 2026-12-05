@@ -383,7 +383,7 @@ PATTERN_TYPE_FIELDS = {
         "count", "interval_ticks", "rotate_per_fire_deg", "angle_offset_cycle_deg", "skip",
     },
     "spiral": _PATTERN_BASE_FIELDS | _PATTERN_SHOT_FIELDS | {
-        "arms", "duration_ticks", "emit_interval_ticks", "rotate_per_emit_deg",
+        "arms", "duration_ticks", "emit_interval_ticks", "rotate_per_emit_deg", "reaim",
     },
     "burst": _PATTERN_BASE_FIELDS | {
         "child", "interval_ticks", "repeats", "reaim", "angle_offset_per_repeat_deg",
