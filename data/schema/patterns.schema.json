@@ -214,12 +214,51 @@
               ]
             },
             "then": {
-              "required": [
-                "shape",
-                "radius",
-                "placement",
-                "duration_ticks",
-                "damage_key"
+              "allOf": [
+                {
+                  "required": [
+                    "shape",
+                    "placement",
+                    "duration_ticks",
+                    "damage_key"
+                  ]
+                },
+                {
+                  "if": {
+                    "properties": {
+                      "shape": {
+                        "const": "circle"
+                      }
+                    },
+                    "required": [
+                      "shape"
+                    ]
+                  },
+                  "then": {
+                    "required": [
+                      "radius"
+                    ]
+                  }
+                },
+                {
+                  "if": {
+                    "properties": {
+                      "shape": {
+                        "const": "cell"
+                      }
+                    },
+                    "required": [
+                      "shape"
+                    ]
+                  },
+                  "then": {
+                    "required": [
+                      "grid",
+                      "cell_size",
+                      "cells_per_wave"
+                    ]
+                  }
+                }
               ]
             }
           },
@@ -397,7 +436,8 @@
         "shape": {
           "type": "string",
           "enum": [
-            "circle"
+            "circle",
+            "cell"
           ]
         },
         "radius": {
@@ -407,7 +447,8 @@
         "placement": {
           "type": "string",
           "enum": [
-            "under_targets"
+            "under_targets",
+            "grid_cells"
           ]
         },
         "max_targets": {
@@ -425,6 +466,37 @@
         "slow_pct": {
           "type": "number",
           "minimum": 0
+        },
+        "grid": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "cell_size": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "cells_per_wave": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "exclude_cells": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "max_edge_cells": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "no_repeat_prev": {
+          "type": "boolean"
         },
         "beams": {
           "type": "integer",
@@ -660,7 +732,8 @@
         "shape": {
           "type": "string",
           "enum": [
-            "circle"
+            "circle",
+            "cell"
           ]
         },
         "radius": {
@@ -670,7 +743,8 @@
         "placement": {
           "type": "string",
           "enum": [
-            "under_targets"
+            "under_targets",
+            "grid_cells"
           ]
         },
         "max_targets": {
@@ -688,6 +762,37 @@
         "slow_pct": {
           "type": "number",
           "minimum": 0
+        },
+        "grid": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "cell_size": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "cells_per_wave": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "exclude_cells": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "max_edge_cells": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "no_repeat_prev": {
+          "type": "boolean"
         }
       }
     }

@@ -30,6 +30,12 @@ const SEAL_COLOR := Color(0.98, 0.78, 0.32, 0.95)
 const SEAL_GLOW := Color(0.95, 0.50, 0.12, 0.40)
 const SEAL_CUE_TEXT := "the doors are sealed"
 const SEAL_CUE_SEC := 2.0
+const HEARTH_LANDMARK_COLORS := {
+	"vendor": Color(0.95, 0.78, 0.38),
+	"stash": Color(0.55, 0.78, 0.95),
+	"portal_board": Color(0.70, 0.62, 0.95),
+	"practice_door": Color(0.62, 0.90, 0.62),
+}
 const CRYPT_FLOOR := Color(0.11, 0.09, 0.08)
 const CRYPT_DARK := Color(0.16, 0.12, 0.10)
 
@@ -54,6 +60,7 @@ var _xp_bar: ProgressBar
 var _inv: Label
 var _gear: Label
 var _gear_ui: GearUiSettings
+var _hearth_layout: HearthLayout
 var _gear_hud: GearHudFormat
 var _gear_inspect_slot: int = 0
 var _bags: Node2D
@@ -314,6 +321,7 @@ func _draw() -> void:
 			if (x + y) % 2 == 0:
 				draw_rect(Rect2(float(x) * px, float(y) * px, px, px), dark)
 	draw_rect(Rect2(0.0, 0.0, size, size), edge, false, 2.0)
+	_draw_hearth_landmarks()
 	_draw_seal()
 	_draw_hazards()
 
@@ -1133,6 +1141,30 @@ func _warden_color(e: EnemySnapshot) -> Color:
 			return WARDEN_COLOR
 
 
+func _draw_hearth_landmarks() -> void:
+	var snap := GameSession.curr_snapshot
+	if snap == null or not _in_hearth(snap):
+		return
+	if _hearth_layout == null:
+		_hearth_layout = HearthLayout.load_default()
+	if not _hearth_layout.is_valid():
+		return
+	var px := SimConstants.TILE_PX
+	var font: Font = ThemeDB.fallback_font
+	for row in _hearth_layout.landmarks:
+		var kind: String = row["kind"]
+		var pos: Vector2 = (row["pos"] as Vector2) * px
+		var r: float = float(row["radius"]) * px
+		var color: Color = HEARTH_LANDMARK_COLORS.get(kind, EXIT_COLOR)
+		# The gate is already drawn as a portal ring; the rest are placeholder marks.
+		if kind != "gate":
+			draw_rect(Rect2(pos - Vector2(r, r), Vector2(r, r) * 2.0), Color(color.r, color.g, color.b, 0.28))
+			draw_rect(Rect2(pos - Vector2(r, r), Vector2(r, r) * 2.0), color, false, 2.0)
+		var label: String = row["label"]
+		var width: float = font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+		draw_string(font, pos + Vector2(-width * 0.5, -r - 4.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, color)
+
+
 func _draw_seal() -> void:
 	var snap := GameSession.curr_snapshot
 	if snap == null or not snap.arena_sealed:
@@ -1170,6 +1202,9 @@ func _draw_hazards() -> void:
 		return
 	var tick: int = GameSession.curr_snapshot.tick
 	for h in GameSession.curr_snapshot.hazards:
+		if h.shape == "cell":
+			# Cell telegraphs land in GE-8; do not draw them as pools.
+			continue
 		var px: float = h.x * SimConstants.TILE_PX
 		var py: float = h.y * SimConstants.TILE_PX
 		var r: float = h.radius * SimConstants.TILE_PX

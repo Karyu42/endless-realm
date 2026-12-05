@@ -58,6 +58,13 @@ var one_hit_per_target: bool = false
 var pairs: int = 0
 var max_length: float = 0.0
 var min_living: int = 0
+var grid_cols: int = 0
+var grid_rows: int = 0
+var cell_size: float = 0.0
+var cells_per_wave: int = 0
+var exclude_cells: Array[int] = []
+var max_edge_cells: int = 0
+var no_repeat_prev: bool = false
 var _present: Dictionary = {}
 
 
@@ -115,6 +122,18 @@ static func from_json(d: Dictionary) -> PatternDef:
 	p.telegraph_ticks = int(d.get("telegraph_ticks", 0))
 	p.tick_interval_ticks = int(d.get("tick_interval_ticks", 0))
 	p.slow_pct = float(d.get("slow_pct", 0.0))
+	var grid_raw: Variant = d.get("grid", [])
+	if grid_raw is Array and (grid_raw as Array).size() >= 2:
+		p.grid_cols = int(grid_raw[0])
+		p.grid_rows = int(grid_raw[1])
+	p.cell_size = float(d.get("cell_size", 0.0))
+	p.cells_per_wave = int(d.get("cells_per_wave", 0))
+	var exclude_raw: Variant = d.get("exclude_cells", [])
+	if exclude_raw is Array:
+		for item in exclude_raw:
+			p.exclude_cells.append(int(item))
+	p.max_edge_cells = int(d.get("max_edge_cells", 0))
+	p.no_repeat_prev = bool(d.get("no_repeat_prev", false))
 	p.beam_count = int(d.get("beams", 0))
 	p.sweep_deg = float(d.get("sweep_deg", 0.0))
 	p.sweep_ticks = int(d.get("sweep_ticks", 0))
