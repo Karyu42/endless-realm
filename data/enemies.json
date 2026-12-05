@@ -49,6 +49,96 @@
       }
     },
     {
+      "id": "mossback_boar",
+      "name": "Mossback Boar",
+      "rank": "normal",
+      "base": {
+        "hp": 180,
+        "ward": 6,
+        "contact": 25,
+        "damage": {
+          "burst": 15
+        }
+      },
+      "move_speed": 2.5,
+      "radius": 0.55,
+      "aggro_radius": 8,
+      "deaggro_radius": 12,
+      "leash": 16,
+      "ai": {
+        "type": "sequence",
+        "steps": [
+          {
+            "action": "keep_range",
+            "min": 5,
+            "max": 7,
+            "until": "ready"
+          },
+          {
+            "action": "telegraph",
+            "ticks": 12,
+            "fx": "lane"
+          },
+          {
+            "action": "dash",
+            "speed": 10,
+            "ticks": 16,
+            "target": "locked_pos",
+            "contact": true
+          },
+          {
+            "action": "fire",
+            "pattern": "boar_burst"
+          },
+          {
+            "action": "wander",
+            "ticks": 60
+          }
+        ]
+      }
+    },
+    {
+      "id": "reedling_slinger",
+      "name": "Reedling Slinger",
+      "rank": "normal",
+      "base": {
+        "hp": 100,
+        "ward": 3,
+        "contact": 6,
+        "damage": {
+          "volley": 14
+        }
+      },
+      "move_speed": 3.0,
+      "radius": 0.4,
+      "aggro_radius": 8,
+      "deaggro_radius": 12,
+      "leash": 16,
+      "ai": {
+        "type": "sequence",
+        "steps": [
+          {
+            "action": "keep_range",
+            "min": 4,
+            "max": 6,
+            "until": "never"
+          },
+          {
+            "action": "wait",
+            "ticks": 44
+          },
+          {
+            "action": "fire",
+            "pattern": "reed_volley"
+          },
+          {
+            "action": "wait",
+            "ticks": 6
+          }
+        ]
+      }
+    },
+    {
       "id": "waxen_acolyte",
       "name": "Waxen Acolyte",
       "rank": "normal",
@@ -249,6 +339,109 @@
         "alt_pattern": "lantern_fan",
         "alt_every_cycles": 2,
         "fire_interval_ticks": 25
+      }
+    },
+    {
+      "id": "thornwing_harrier",
+      "name": "Thornwing Harrier",
+      "rank": "normal",
+      "base": {
+        "hp": 160,
+        "ward": 8,
+        "contact": 20,
+        "damage": {
+          "quill": 16
+        }
+      },
+      "move_speed": 4.0,
+      "radius": 0.45,
+      "aggro_radius": 8,
+      "deaggro_radius": 12,
+      "leash": 16,
+      "ai": {
+        "type": "sequence",
+        "steps": [
+          {
+            "action": "orbit",
+            "radius": 6,
+            "ticks": 50
+          },
+          {
+            "action": "telegraph",
+            "ticks": 10,
+            "fx": "lane"
+          },
+          {
+            "action": "dash",
+            "speed": 12,
+            "ticks": 12,
+            "target": "locked_pos",
+            "contact": true
+          },
+          {
+            "action": "fire",
+            "pattern": "harrier_quills"
+          }
+        ]
+      }
+    },
+    {
+      "id": "mirebell_matron",
+      "name": "Mirebell Matron",
+      "rank": "elite",
+      "base": {
+        "hp": 1400,
+        "ward": 15,
+        "contact": 30,
+        "damage": {
+          "spiral": 16,
+          "fan": 22
+        }
+      },
+      "move_speed": 1.5,
+      "radius": 0.9,
+      "aggro_radius": 12,
+      "deaggro_radius": 20,
+      "no_leash": true,
+      "leash": 16,
+      "ai": {
+        "type": "sequence",
+        "steps": [
+          {
+            "action": "keep_range",
+            "min": 4,
+            "max": 6,
+            "until": "never"
+          },
+          {
+            "action": "fire",
+            "pattern": "matron_tolling"
+          },
+          {
+            "action": "wait",
+            "ticks": 60
+          },
+          {
+            "action": "fire",
+            "pattern": "matron_peal"
+          },
+          {
+            "action": "wait",
+            "ticks": 20
+          },
+          {
+            "action": "summon",
+            "enemy": "burrmite",
+            "count": 3,
+            "below_hp": 0.5,
+            "every_cycles": 2,
+            "cap": 6
+          },
+          {
+            "action": "wait",
+            "ticks": 30
+          }
+        ]
       }
     },
     {
