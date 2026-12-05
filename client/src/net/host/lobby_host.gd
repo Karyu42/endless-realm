@@ -251,8 +251,8 @@ class HostPlayer:
 	## otherwise; {} once applied.
 	var restore_ability: Dictionary = {}
 	var imported_character := PackedByteArray()
-	## After a collapse during the Standard death wait: no sim body and no
-	## world position until the original respawn tick.
+	## No sim body and no world position until the Standard respawn tick:
+	## a collapse during the wait, or a rejoin before the deadline.
 	var unplaced: bool = false
 	var unplaced_carry: PlayerCarry = null
 	var unplaced_max_hp: int = 0
@@ -1481,9 +1481,13 @@ func _add_player(character: Variant = null, identity: String = "", ready_if_new:
 ## progression, HP, Focus and cooldown (adjusted only for the time since)
 ## are restored after the step that adds it, then the class-change arrival
 ## and the Hearth entry follow (_finish_arrival).
+## A rejoin still inside the death wait is not seated here: it has no world
+## position until the original deadline (_seat_unplaced_waiting).
 func _seat_in_hearth(p: HostPlayer, character: Variant, class_id: String, saved: Dictionary,
 		identity: String, arrival_class: String) -> HostPlayer:
 	var dead := int(saved.get("hp", -1)) == 0
+	if dead and p.respawn_tick > tick:
+		return _seat_unplaced_waiting(p, character, class_id, saved, identity, arrival_class)
 	if not hearth.sim_ids.has(p.id):
 		hearth.sim_ids[p.id] = hearth.sim.alloc_player_id()
 	var sid: int = int(hearth.sim_ids[p.id])
@@ -1498,11 +1502,9 @@ func _seat_in_hearth(p: HostPlayer, character: Variant, class_id: String, saved:
 		return null
 	if dead and class_id != String(saved.get("class_id", class_id)):
 		p.restore_ability = CONSERVATIVE  # the old class's cooldown does not carry
-	var waiting := dead and p.respawn_tick > tick
-	p.arrival = {"hp": 0 if waiting else (FULL_HP if dead or saved.get("respawn_ready", false) else p.restore_hp),
-			"class_id": arrival_class, "hearth_entry": not waiting}
-	if not waiting:
-		p.respawn_tick = -1
+	p.arrival = {"hp": FULL_HP if dead or saved.get("respawn_ready", false) else p.restore_hp,
+			"class_id": arrival_class, "hearth_entry": true}
+	p.respawn_tick = -1
 	p.restore_hp = -1
 	p.instance = hearth
 	p.sim_id = sid
@@ -1512,6 +1514,7 @@ func _seat_in_hearth(p: HostPlayer, character: Variant, class_id: String, saved:
 	p.y = HEARTH_ARRIVAL.y
 	_ability_stash.erase(identity)
 	_ability_stash_order.erase(identity)
+	_forget_pending_respawn(identity)
 	p.join_tick = tick
 	players.append(p)
 	return p
@@ -1709,7 +1712,7 @@ func _end_linger(p: HostPlayer) -> void:
 ## that died there respawns in the Hearth at full HP in the new class.
 ## False if there is no body to carry (the player then leaves as usual).
 func _class_change_arrival(p: HostPlayer) -> bool:
-	var cls := p.pending_class_id
+	var cls: String = p.pending_class_id
 	p.pending_class_id = ""
 	var body := p.instance.sim.get_player(p.sim_id)
 	if body == null:
@@ -1833,8 +1836,16 @@ func _mark_pending_respawn_ready(identity: String) -> void:
 	rec["respawn_ready"] = true
 
 
+## Drops the host-session record once a rejoin of this identity is seated,
+## so the deadline lives only on the player and is not counted again.
+func _forget_pending_respawn(identity: String) -> void:
+	if identity != "":
+		_pending_respawns.erase(identity)
+
+
 ## A rejoin whose snapshot was dropped but whose Standard respawn is still
-## pending (or already ready) waits out the original deadline in the Hearth.
+## pending (or already ready) waits out the original deadline with no world
+## position, or arrives in the Hearth at once if the deadline has passed.
 func _seat_pending_respawn(p: HostPlayer, character: Variant, class_id: String, identity: String,
 		arrival_class: String) -> HostPlayer:
 	if identity == "" or not _pending_respawns.has(identity):
@@ -1851,9 +1862,8 @@ func _seat_pending_respawn(p: HostPlayer, character: Variant, class_id: String, 
 	var saved := {"hp": 0, "respawn_ready": ready, "class_id": class_id}
 	if ready:
 		p.respawn_tick = -1
-	var seated := _seat_in_hearth(p, character, class_id, saved, identity, arrival_class)
-	_pending_respawns.erase(identity)
-	return seated
+	# The pending record is dropped only if the seat succeeds.
+	return _seat_in_hearth(p, character, class_id, saved, identity, arrival_class)
 
 
 ## Logout of a connected character with no sim body. No linger; the deadline
@@ -2618,7 +2628,11 @@ func _respawn_dead() -> void:
 		if p.respawn_tick < 0 or tick < p.respawn_tick:
 			continue
 		if p.is_unplaced() or p.instance == null:
-			if _enter_hearth(p, true):
+			var cls: String = p.pending_class_id
+			p.pending_class_id = ""
+			if cls == "":
+				cls = p.class_id
+			if _enter_hearth(p, true, cls):
 				respawns += 1
 			continue
 		var body: SimPlayerState = p.instance.sim.get_player(p.sim_id)
@@ -2626,6 +2640,50 @@ func _respawn_dead() -> void:
 			continue
 		if _enter_hearth(p, true):
 			respawns += 1
+
+
+## Mid-wait rejoin of a dead character: no position in any sim until the
+## original deadline, same as a collapse during the wait. The client keeps
+## the death-screen view; a requested class change is applied at respawn.
+func _seat_unplaced_waiting(p: HostPlayer, character: Variant, class_id: String, saved: Dictionary,
+		identity: String, arrival_class: String) -> HostPlayer:
+	p.character = character
+	p.class_id = class_id
+	p.instance = null
+	p.sim_id = 0
+	p.in_sim = false
+	p.unplaced = true
+	p.hp = 0
+	p.x = 0.0
+	p.y = 0.0
+	p.arrival = {}
+	p.restore_hp = -1
+	if arrival_class != "":
+		p.pending_class_id = arrival_class
+	p.unplaced_carry = _carry_from_saved(p, class_id, saved)
+	p.unplaced_max_hp = START_HP
+	_ability_stash.erase(identity)
+	_ability_stash_order.erase(identity)
+	_forget_pending_respawn(identity)
+	p.join_tick = tick
+	players.append(p)
+	return p
+
+
+## Progression held for a later Standard respawn, from the rejoin snapshot.
+func _carry_from_saved(p: HostPlayer, class_id: String, saved: Dictionary) -> PlayerCarry:
+	var carry := PlayerCarry.new()
+	carry.player_id = p.id
+	carry.class_id = class_id
+	carry.hp = 0
+	var fields: Dictionary = p.restore_progression
+	if fields.is_empty() and saved.get("progression") is Dictionary:
+		fields = saved["progression"]
+	if not fields.is_empty():
+		_apply_progression(carry, fields)
+		if carry.class_id == "":
+			carry.class_id = class_id
+	return carry
 
 
 func _move_waiting_to_hearth(p: HostPlayer, class_id: String = "") -> bool:

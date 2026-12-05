@@ -620,6 +620,18 @@ func _hearth_body(id: int) -> SimPlayerState:
 	return _host.hearth.sim.get_player(p.sim_id)
 
 
+func _assert_unplaced_dead(id: int, context: String = "") -> void:
+	var p := _host._find_player(id)
+	assert_not_null(p, context)
+	assert_true(p.is_unplaced(), context)
+	assert_null(p.instance, context)
+	assert_null(_hearth_body(id), context)
+	var view := _host.world_view(id)
+	assert_not_null(view, context)
+	assert_eq(view.player_hp, 0, context)
+	assert_gt(p.respawn_tick, _host.tick, context)
+
+
 ## The class-change arrival: 0 Focus and full cooldown at the arrival tick,
 ## then only normal regen and cooldown for the ticks since.
 func _assert_arrival_ability(sid: int, arrived_tick: int) -> void:
@@ -644,19 +656,22 @@ func test_dead_local_rejoin_respawns_in_the_hearth_at_full_hp() -> void:
 	assert_eq(_host.death_events, 1, "one death event, at the death")
 	var token := _host.remove_local_player(b)
 	assert_eq(_host.add_local_player(null, token), b, "same id")
-	assert_same(_host._find_player(b).instance, _host.hearth, "the rejoin waits in the Hearth")
-	assert_eq(_host.sim.get_player(b).hp, 0, "the Wilds body is never refilled")
+	_assert_unplaced_dead(b, "the rejoin is not seated until the deadline")
+	var wilds := _host.sim.get_player(b)
+	if wilds != null:
+		assert_eq(wilds.hp, 0, "the Wilds body is never refilled")
 	_host.run_tick()
 	assert_null(_host.sim.get_player(b), "never back in the Wilds")
-	var sp := _hearth_body(b)
-	assert_not_null(sp)
-	assert_eq(sp.hp, 0, "a mid-window reconnect does not skip the wait")
+	_assert_unplaced_dead(b, "a mid-window reconnect does not skip the wait")
+	assert_true(_host._pending_respawns.is_empty())
 	for i in LobbyHost.RESPAWN_DELAY_TICKS - 1:
 		_host.run_tick()
-	sp = _hearth_body(b)
+	var sp := _hearth_body(b)
 	assert_eq(sp.hp, _host.hearth.sim._current_max_hp(sp), "Standard respawn: full HP")
 	assert_eq(_host.death_events, 1, "no second death event or fee on the rejoin")
+	assert_eq(_host.respawns, 1)
 	assert_eq(_host.hearth_entries, 1, "one Hearth entry")
+	assert_true(_host._pending_respawns.is_empty())
 
 
 func test_dead_local_rejoin_with_another_class_respawns_in_it() -> void:
@@ -669,12 +684,11 @@ func test_dead_local_rejoin_with_another_class_respawns_in_it() -> void:
 	assert_eq(_host.add_local_player("no-such-class", token), -1, "unknown classes are refused")
 	assert_eq(_host.add_local_player("gleamwright", token), b)
 	_host.run_tick()
-	var sp := _hearth_body(b)
-	assert_eq(sp.class_id, "gleamwright")
-	assert_eq(sp.hp, 0, "a mid-window reconnect does not skip the wait")
+	_assert_unplaced_dead(b, "a mid-window reconnect does not skip the wait")
+	assert_eq(_host._find_player(b).class_id, "gleamwright")
 	for i in LobbyHost.RESPAWN_DELAY_TICKS - 1:
 		_host.run_tick()
-	sp = _hearth_body(b)
+	var sp := _hearth_body(b)
 	assert_eq(sp.class_id, "gleamwright")
 	assert_eq(sp.hp, _host.hearth.sim._current_max_hp(sp), "full HP in the new class")
 	var sid := _host._find_player(b).sim_id
