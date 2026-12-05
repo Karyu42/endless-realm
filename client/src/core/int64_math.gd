@@ -79,6 +79,13 @@ static func mul_sat(a: int, b: int) -> int:
 
 ## (a × b + add) ÷ denom, truncating toward zero, for a, b, add ≥ 0
 ## and denom > 0. Saturates at MAX if the quotient would not fit.
+##
+## Valid input range: a, b ≥ 0, denom > 0, and add ≤ MAX - 65535 whenever
+## the wide path runs (a × b does not fit in int64, or a × b + add does not).
+## When the narrow path applies, any add ≥ 0 is exact. The wide path adds
+## `add` into 16-bit limbs and is wrong for add above MAX - 65535. Callers
+## pass small constants or half a denominator, so they stay in range.
+## Debug builds assert the range on the wide path.
 static func mul_add_div(a: int, b: int, add: int, denom: int) -> int:
 	if denom <= 0:
 		return 0
@@ -133,6 +140,7 @@ static func _to_limbs4(x: int) -> Array[int]:
 
 
 static func _mul_add_div_wide(a: int, b: int, add: int, denom: int) -> int:
+	assert(add <= MAX - _MASK, "Int64Math.mul_add_div: add is outside the documented range")
 	var da: Array[int] = _to_limbs4(a)
 	var db: Array[int] = _to_limbs4(b)
 	var acc: Array[int] = [0, 0, 0, 0, 0, 0, 0, 0]

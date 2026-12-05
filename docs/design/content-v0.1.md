@@ -12,6 +12,8 @@ Companion: [`dungeon-2.md`](dungeon-2.md) adds the second dungeon (the Sunken Or
 
 Companion: [`playtest-warden.md`](playtest-warden.md), the first-playtest tuning checklist for the Tallow Warden.
 
+Companion: [`classes-2.md`](classes-2.md) adds two more classes (the Spindlewright and the Kilnsworn), each with its own weapon type and ability.
+
 Companion: [`overworld.md`](overworld.md) adds endless Reaches of the Wilds, their rosters, the elites that drop dungeon portals, and the Hearth gate and Reach Board.
 
 ---

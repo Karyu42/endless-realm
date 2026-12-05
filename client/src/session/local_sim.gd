@@ -1898,7 +1898,7 @@ func apply_carried_player(carry: PlayerCarry, x: float, y: float) -> void:
 		return
 	if carry.class_id != "":
 		_set_player_class_on(p, carry.class_id, false)
-	p.level = carry.level
+	p.level = _clamp_loaded_level(carry.level)
 	p.xp_tenths = carry.xp_tenths
 	p.pending_glint = carry.pending_glint
 	p.pending_riftstone = carry.pending_riftstone
@@ -1935,7 +1935,7 @@ func apply_carried_progression(carry: PlayerCarry) -> void:
 	var p: SimPlayerState = _players.get(carry.player_id, null) as SimPlayerState
 	if p == null:
 		return
-	p.level = carry.level
+	p.level = _clamp_loaded_level(carry.level)
 	p.xp_tenths = carry.xp_tenths
 	p.pending_glint = carry.pending_glint
 	p.pending_riftstone = carry.pending_riftstone
@@ -1943,6 +1943,12 @@ func apply_carried_progression(carry: PlayerCarry) -> void:
 		p.inventory = carry.inventory
 	_recompute_player_stats(p, false)
 	p.hp = clampi(p.hp, 0, _current_max_hp(p))
+
+
+## A level read back from a carry or a save is capped at e_max on load and
+## never drops below 1, so later level math starts from an in-range value.
+func _clamp_loaded_level(level: int) -> int:
+	return maxi(1, Int64Math.cap_level(level))
 
 
 func player_max_hp() -> int:
