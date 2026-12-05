@@ -106,3 +106,4 @@ func test_missing_fields_are_rejected_without_defaults() -> void:
 	var nolabel := good.duplicate(true)
 	(nolabel["landmarks"] as Array)[0].erase("label")
 	assert_false(HearthLayout.from_json(nolabel).is_valid(), "a landmark with no label")
+	assert_push_error_count(6)
