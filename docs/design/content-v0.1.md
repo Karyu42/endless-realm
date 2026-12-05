@@ -62,7 +62,7 @@ These fill gaps in `vision.md` and don't change any of its formulas:
 
 ## 1. Classes
 
-Stats, Focus (100, 5/s regen), costs, cooldowns and the ability rules are in vision §2. Stride and Tempo are fixed, with at most +10% from gear (D6). This section adds weapon patterns and the numbers vision leaves open. HP and Ward scale with `m(Le)` (vision §3.2a).
+Stats, Focus (100, 5/s regen), costs, cooldowns and the ability rules are in vision §2. Stride and Tempo are fixed, with at most +10% from gear (D6). This section adds weapon patterns and the numbers vision leaves open for the three v0.1 classes. The Spindlewright and the Kilnsworn, their weapons and abilities, are in `classes-2.md`. HP and Ward scale with `m(Le)` (vision §3.2a).
 
 **Focus timing:** Focus regen is applied at the **end of the tick**, after any spend on that tick. Same-tick regen therefore can't pay for a cast. A cast on tick t needs `Focus ≥ cost` from the Focus left at the end of tick t−1.
 
@@ -461,7 +461,7 @@ Each item has one base type, a tier T, and a server-minted `item_uid` (vision §
 
 - **`found_portal_dungeon`:** required on every loot table row that drops a portal (`found_portal_chance` > 0), with no default. The Matron row is `"hollowmere_vault"`. `validate-data` rejects a portal-dropping row that leaves the field out, or that names a dungeon file that does not exist.
 - **Slot weights** for every item roll: weapon 40, armor 35, charm 25.
-- **Weapon class:** 70% the looter's class, and 15% for each of the other two (that 30% feeds trading).
+- **Weapon class:** 68% the looter's class, and 8% for each of the other classes. The weights satisfy `own + (N − 1) × other_each = 100`, where `N` is `len(class_order)` (68 + 4 × 8 = 100 with five classes). That 32% feeds trading.
 
 ### 4.3 Tier roll against content level and M
 1. Take the content level `E`:
@@ -669,7 +669,7 @@ The charges, dives, pounces and the Matron's summon are AI actions with contact 
     "boss":   [ { "offset": 0, "w": 50 }, { "offset": 1, "w": 40 }, { "offset": 2, "w": 10 } ]
   },
   "slot_weights": { "weapon": 40, "armor": 35, "charm": 25 },
-  "weapon_class_weights": { "own": 70, "other_each": 15 },
+  "weapon_class_weights": { "own": 68, "other_each": 8 },
   "tables": {
     "wilds_normal":   { "item_chance": 0.04, "rolls": 1, "row": "normal" },
     "matron":         { "item_chance": 0.04, "rolls": 1, "row": "normal", "found_portal_chance": 0.10, "found_portal_dungeon": "hollowmere_vault" },
@@ -688,7 +688,7 @@ The charges, dives, pounces and the Matron's summon are AI actions with contact 
 | Every `*_ticks` value is a non-negative integer; enums (`aim`, `trigger`, `size`, `rank`) are valid | JSON Schema |
 | Every `pattern` reference (in AI steps, phase loops and `child`) resolves to an id in `patterns.json` | `make data-validate` script |
 | Every pattern's `damage_key` resolves to a key in the `base.damage` map of **every** enemy that uses that pattern (hazards included). An unused `damage_key` on an enemy is a warning | `make data-validate` script |
-| Each tier row's weights, `slot_weights` and `weapon_class_weights` (own + 2 × other_each) sum to 100 | `make data-validate` script |
+| Each tier row's weights, `slot_weights` and `weapon_class_weights` sum to 100. For weapon-class weights the rule is `own + (N − 1) × other_each = 100`, where `N` is `len(class_order)` | `make data-validate` script |
 | Every loot table row with `found_portal_chance` > 0 has `found_portal_dungeon` set to an existing dungeon id. There is no default. A missing, empty or unknown value is rejected | `make data-validate` script |
 | A golden fixture for each pattern (seed plus tick to positions) passes on both Go and GDScript | CI `fixtures-parity` job |
 
