@@ -447,6 +447,17 @@
       "trigger": "timer"
     },
     {
+      "id": "regent_tether",
+      "type": "tether",
+      "pairs": 1,
+      "max_length": 9.0,
+      "duration_ticks": 160,
+      "tick_interval_ticks": 10,
+      "min_living": 2,
+      "damage_key": "p2_tether",
+      "trigger": "timer"
+    },
+    {
       "id": "regent_tide",
       "type": "hazard",
       "shape": "cell",

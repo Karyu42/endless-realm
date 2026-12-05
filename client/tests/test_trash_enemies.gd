@@ -564,3 +564,22 @@ func test_wall_clip_applies_only_to_the_eel_dash() -> void:
 		if e.seq_index > 0:
 			break
 	assert_gt(e.x, 31.9, "closing in is not wall-clipped")
+
+
+func test_deaggro_ends_a_tether_the_enemy_started() -> void:
+	var sim := _open_world_sim("lumen_eel", 30.0, 30.0, 35.0, 30.0)
+	var e: EnemyState = sim._enemies[0]
+	_step_to_aggro(sim, e)
+	var other: int = sim.alloc_player_id()
+	assert_true(sim.add_player(other, {"x": 36.0, "y": 30.0}))
+	sim._apply_pending_roster()
+	sim.get_player(other).hp = 1000000
+	sim._fire_pattern(e, _catalog().pattern("regent_tether"), sim.tick(), 0.0, 0)
+	assert_eq(sim.live_tethers().size(), 1)
+	for id in sim.player_ids():
+		var p := sim.get_player(id)
+		p.x = e.x + 40.0
+		p.y = e.y
+	sim.step()
+	assert_false(e.aggro)
+	assert_eq(sim.live_tethers().size(), 0)
