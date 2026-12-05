@@ -137,6 +137,7 @@ var _boss_damage_by: Dictionary = {} # player_id -> damage dealt during the figh
 var _boss_near_ticks: Dictionary = {} # player_id -> ticks within 12 tiles
 var _boss_ally_heals: Dictionary = {} # player_id -> ally-affecting casts during the fight
 var _hazards: Array[HazardState] = []
+var _hazard_prev_cells: Dictionary = {}
 var _beams: Array[BeamState] = []
 var _pending_echoes: Array[PendingEcho] = []
 var _pending_walls: Array[WallState] = []
@@ -1868,6 +1869,7 @@ func configure_dungeon(
 	_projectiles.clear()
 	_pattern_bullets.clear()
 	_hazards.clear()
+	_hazard_prev_cells.clear()
 	_beams.clear()
 	_pending_echoes.clear()
 	_clear_wall_state()
@@ -3238,6 +3240,7 @@ func _reset_abandoned_boss_fight(sim_tick: int) -> void:
 	_boss_untouched_until = sim_tick + BOSS_RESET_UNTOUCHED_TICKS
 	_pattern_bullets.clear()
 	_hazards.clear()
+	_hazard_prev_cells.clear()
 	_beams.clear()
 	_pending_echoes.clear()
 	_clear_wall_state()
@@ -3248,6 +3251,7 @@ func _reset_abandoned_boss_fight(sim_tick: int) -> void:
 			_cancel_beams_from(e.id)
 			_cancel_echoes_from(e.id)
 			_cancel_walls_from(e.id)
+			_cancel_hazards_from(e.id)
 			e.seal_tick = -1
 			e.damaged_by.clear()
 			e.rewards_granted = false
@@ -3268,6 +3272,7 @@ func _reset_abandoned_boss_fight(sim_tick: int) -> void:
 			_cancel_beams_from(e.id)
 			_cancel_echoes_from(e.id)
 			_cancel_walls_from(e.id)
+			_cancel_hazards_from(e.id)
 
 func _tick_boss_untouched(sim_tick: int) -> void:
 	if _boss_untouched_until < 0:
@@ -3489,6 +3494,7 @@ func _on_boss_defeated(e: EnemyState, sim_tick: int) -> void:
 	_boss_untouched_until = -1
 	_pattern_bullets.clear()
 	_hazards.clear()
+	_hazard_prev_cells.clear()
 	_beams.clear()
 	_pending_echoes.clear()
 	_clear_wall_state()
@@ -3497,6 +3503,7 @@ func _on_boss_defeated(e: EnemyState, sim_tick: int) -> void:
 	_cancel_beams_from(e.id)
 	_cancel_echoes_from(e.id)
 	_cancel_walls_from(e.id)
+	_cancel_hazards_from(e.id)
 	# Living Waxen Acolytes die on the same tick, with no loot or XP, and
 	# play the normal death flash (content-v0.1, Design).
 	for other in _enemies:
@@ -3529,6 +3536,9 @@ func _enter_boss_phase(e: EnemyState, index: int) -> void:
 	_cancel_beams_from(e.id)
 	_cancel_echoes_from(e.id)
 	_cancel_walls_from(e.id)
+	# Circle pools (warden_pools) keep running through a phase change, as
+	# they did before cell waves. Only cell hazards are cancelled here.
+	_cancel_cell_hazards_from(e.id)
 	e.phase_index = index
 	e.phase_age = 0
 	e.loop_once_fired.clear()
@@ -3942,6 +3952,9 @@ func _cull_pattern_jobs() -> void:
 
 
 func _spawn_hazards(e: EnemyState, def: PatternDef, sim_tick: int) -> void:
+	if def != null and def.shape == "cell":
+		_spawn_cell_hazard(e, def, sim_tick)
+		return
 	var ids: Array[int] = _living_players_in_arena(e)
 	if ids.is_empty():
 		return
@@ -3970,6 +3983,9 @@ func _spawn_hazards(e: EnemyState, def: PatternDef, sim_tick: int) -> void:
 		h.source_id = e.id
 		h.spawn_tick = sim_tick
 		h.target_id = pid
+		h.pattern_id = def.id
+		h.shape = def.shape if def.shape != "" else "circle"
+		h.live = true
 		_hazards.append(h)
 		if warden_log_enabled():
 			_warden_log.emit_target(sim_tick, def.id, pid, _class_id_of(pid), ids.size())
@@ -3978,21 +3994,27 @@ func _spawn_hazards(e: EnemyState, def: PatternDef, sim_tick: int) -> void:
 
 func _tick_hazards(sim_tick: int) -> void:
 	for h in _hazards:
-		if not h.should_damage(sim_tick):
+		if not h.live:
 			continue
 		var src: EnemyState = _enemy_by_id(h.source_id)
+		if src == null or not src.alive:
+			h.live = false
+			continue
+		if not h.should_damage(sim_tick):
+			continue
 		var amount: int = 0
 		var attacker_level: int = 1
-		if src != null and src.def != null:
+		if src.def != null:
 			amount = src.def.damage_for(h.damage_key)
 			attacker_level = src.content_level
+		var log_pattern: String = h.pattern_id if h.pattern_id != "" else "warden_pools"
 		for id in _sorted_ids:
 			var p: SimPlayerState = _players[id]
 			if p.hp <= 0:
 				continue
 			if h.contains(p.x, p.y):
 				if warden_log_enabled():
-					_warden_log.begin_hit("warden_pools", h.damage_key)
+					_warden_log.begin_hit(log_pattern, h.damage_key)
 				if _hurt_player(p, amount, DamageSource.ENEMY, h.source_id, attacker_level):
 					if h.target_id == p.id and h.first_hit_tick < 0:
 						h.first_hit_tick = sim_tick
@@ -4007,6 +4029,88 @@ func _cull_hazards(sim_tick: int) -> void:
 			_hazards[write] = h
 			write += 1
 	_hazards.resize(write)
+
+
+func live_hazards() -> Array[HazardState]:
+	var out: Array[HazardState] = []
+	for h in _hazards:
+		if h.live:
+			out.append(h)
+	return out
+
+
+func _hazard_prev_key(source_id: int, pattern_id: String) -> String:
+	return "%d:%s" % [source_id, pattern_id]
+
+
+func _clear_hazard_prev(source_id: int = -1) -> void:
+	if source_id < 0:
+		_hazard_prev_cells.clear()
+		return
+	var drop: Array = []
+	for k in _hazard_prev_cells.keys():
+		if String(k).begins_with("%d:" % source_id):
+			drop.append(k)
+	for k in drop:
+		_hazard_prev_cells.erase(k)
+
+
+func _cancel_hazards_from(source_id: int) -> void:
+	for h in _hazards:
+		if h.source_id == source_id:
+			h.live = false
+	_clear_hazard_prev(source_id)
+
+
+func _cancel_cell_hazards_from(source_id: int) -> void:
+	for h in _hazards:
+		if h.source_id == source_id and h.shape == "cell":
+			h.live = false
+	_clear_hazard_prev(source_id)
+
+
+func _spawn_cell_hazard(e: EnemyState, def: PatternDef, sim_tick: int) -> void:
+	if e == null or def == null:
+		return
+	if def.grid_cols < 1 or def.grid_rows < 1 or def.cells_per_wave < 1 or def.cell_size <= 0.0:
+		return
+	var key: String = _hazard_prev_key(e.id, def.id)
+	var prev: Array = _hazard_prev_cells.get(key, [])
+	var seed: int = _mix_seed(_world_seed, e.id, sim_tick)
+	var rng := PCG32.new(seed, 1)
+	var cells: Array[int] = HazardState.choose_cells(
+		rng,
+		def.grid_cols,
+		def.grid_rows,
+		def.cells_per_wave,
+		def.exclude_cells,
+		def.max_edge_cells,
+		prev,
+		def.no_repeat_prev
+	)
+	if cells.is_empty():
+		return
+	_hazard_prev_cells[key] = cells.duplicate()
+	var origin: Vector2 = _arena_origin(e)
+	var h := HazardState.new()
+	h.id = _alloc_id()
+	h.shape = "cell"
+	h.pattern_id = def.id
+	h.cells = cells
+	h.grid_cols = def.grid_cols
+	h.grid_rows = def.grid_rows
+	h.cell_size = def.cell_size
+	h.origin_x = origin.x
+	h.origin_y = origin.y
+	h.telegraph_ticks = def.telegraph_ticks
+	h.duration_ticks = def.duration_ticks
+	h.tick_interval_ticks = def.tick_interval_ticks if def.tick_interval_ticks > 0 else 1
+	h.slow_pct = def.slow_pct
+	h.damage_key = def.damage_key
+	h.source_id = e.id
+	h.spawn_tick = sim_tick
+	h.live = true
+	_hazards.append(h)
 
 
 func _spawn_beam(e: EnemyState, def: PatternDef, sim_tick: int, aim: float) -> void:
