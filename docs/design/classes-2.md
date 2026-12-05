@@ -2,7 +2,7 @@
 
 Status: draft for review · Owner: Game Design · Audience: Gameplay Engineer, Server Engineer, QA · Depends on: [`vision.md`](vision.md) §2–§4, [`content-v0.1.md`](content-v0.1.md) §1, [`gear-tiers.md`](gear-tiers.md), [`dungeon-2.md`](dungeon-2.md)
 
-This doc adds **two classes** to the three in vision §2. It adds **no formula**. Both classes use the existing stat bands, the tick-based fire cadence (content §1), `weapon damage = classBase × g(T)` (vision §4.1), and the vision §3.2 mitigation. Every number below was produced by a script that re-computes the exact integer math, and the script also checks the ratio and boss-time bands. All names and text are original.
+This doc specifies the **Spindlewright** and the **Kilnsworn**, which are now also listed with the original three in vision §2. It adds **no formula**. Both classes use the existing stat bands, the tick-based fire cadence (content §1), `weapon damage = classBase × g(T)` (vision §4.1), and the vision §3.2 mitigation. Every number below was produced by a script that re-computes the exact integer math, and the script also checks the ratio and boss-time bands. All names and text are original.
 
 ## 1. Rules for any new class (the bands this doc holds to)
 
@@ -20,7 +20,7 @@ The three v0.1 classes set bands that vision implies but never states in one pla
 | Ability | Costs Focus, has a cooldown in whole ticks, and **does not scale with gear.** Its numbers are fixed, a share of max HP, or follow `m` |
 | Balance check | For non-tank classes, the gear-tiers §6.3 test (TTK / TTD against the reference enemy) stays in **0.43–0.47** at T0–T10, 25, 50, 100 and 1000. Solo damage time is **89–106 s** for the Warden (content §1.4) and **103–122 s** for the Orrery Regent (dungeon-2 §4.2). Tank classes sit lower by design (the Thornguard is 0.254–0.274) |
 
-**Proposed (P1, clarification only):** write these bands into vision §2 in a later docs PR. Nothing here changes an existing class.
+**P1 (clarification only):** these bands and the five-class table are now in vision §2. Nothing here changes an existing class.
 
 ## 2. The five classes at a glance
 
@@ -395,12 +395,12 @@ Small issues, each ending with its tests from §10. **GE** = Gameplay Engineer, 
 | C2-S2 | SE | **Join state:** add Hush Ring 200 and Slagpool 140 to the `ability_cooldown_max` table, and cover snapshot, evicted-token and class-change starts for both classes. | C2-G1 |
 | C2-S3 | SE | **Host rules:** accept both new class ids on join and class change in the Hearth; the same-class rule for an instance rejoin; both abilities count as accepted casts for the activity check and not for boss eligibility rule (b). | C2-G4, C2-G5 |
 | C2-Q1 | QA | **Review and recompute** the §7 tables and §10 goldens, and run the new classes through the Warden playtest checklist (`playtest-warden.md` §3.10): 3 solo runs each. | C2-G7 |
-| C2-D1 | Design | **Later docs PR** (not an engineer task): vision §2 table and the "three classes" wording, the bands from §1, and a content §1 pointer for the two new class sections. | this PR |
+| C2-D1 | Design | **Docs follow-up:** vision §2 table and the "three classes" wording, the bands from §1, and a content §1 pointer for the two new class sections. | this PR |
 
 Suggested order: C2-G1 first (everything reads it), then C2-G2 to C2-G5 in parallel (they don't touch each other) with C2-S1 and C2-S2, then C2-G6, C2-S3, C2-G7, C2-Q1.
 
-## 12. Open questions (direction or money only)
+## 12. Decisions
 
-1. **Unlock rule.** Recommend both classes are available at character creation, like the first three, with no unlock gate and no paid unlock (consistent with "no pay-to-win" in vision §1). Vision §2 marks class unlocks as **[Later]**, and nothing here changes that. Needs Karyu's direction only if he wants unlocks earned in play.
+**Unlock rule.** Decided by Chief of Staff, Dec 5, 2026. The Spindlewright and the Kilnsworn are available at character creation like the other three, with no gate and no paid unlock. Unlocks stay **[Later]** (vision §2).
 
 Everything else here is a tuning number or a design detail that Design owns (vision §10).

@@ -151,7 +151,7 @@ The clock is a target for a first-time Standard player who reads the hints, not 
 - **Prompt (a portal they cannot enter, join floor, vision §6.1 rule 2):** `This portal is too high for your level right now. Hunt in the first band a while longer, or use the practice door.`
 - **Complete:** the character enters any dungeon instance (the practice vault counts) or the practice yard. Entering the yard alone completes the beat; the vault door inside the yard can show the practice-vault line once, and is skipped if they already entered the vault.
 - **Skip:** dismiss.
-- **Notes:** a brand-new character cannot be expected to open or find an official Hollowmere Vault in 10 minutes. A Vault Sigil costs 150 Glint at L1 (about 150 E=1 kills). A found Vault portal drops from the ring-4 elite, and the join floor for a typical found Vault (E 16–20) needs `Lp ≥ 8`. The practice vault (content §2.5) is the guaranteed first dungeon: E = 1, M = 1.00, no deposit, no collapse, and a death there is not a Standard respawn. Official portals stay available the moment the character meets the join floor and a portal exists.
+- **Notes:** a brand-new character cannot be expected to open or find an official Hollowmere Vault in 10 minutes. A Vault Sigil costs 150 Glint at L1 (about 150 E=1 kills). A found Vault portal drops from the ring-4 Matron (E 16–20, join floor `Lp ≥ 8`) and, in `overworld.md`, from the ring-2 Briarhorn Stag (E 10, join floor `Lp ≥ 5`). The Stag's mean time to a first portal is about 16 min, so it is still outside this beat. The practice vault (content §2.5) is the guaranteed first dungeon: E = 1, M = 1.00, no deposit, no collapse, and a death there is not a Standard respawn. Official portals stay available the moment the character meets the join floor and a portal exists.
 
 ### Beat 12 — The portal multiplier (on first portal-board interact, or after beat 11)
 
@@ -206,13 +206,13 @@ L2 is 12 on-level kills (vision §3.4). At the content §1.4 1–5 s normal-enem
 
 Loot (beat 8) and death (beat 9) are **not** session-fail conditions: a 4% drop chance can produce no bag, and a careful player may not die. Hardcore characters are logged and excluded from M1–M5; M7 does not apply to them.
 
-**How to measure.** Until dedicated lines exist, QA times the path by hand from a recording and the on-screen banners. The preferred host log, behind an off-by-default debug flag (same debug-only rule as the Warden log), is one line per event, player identified by slot and class only:
+**How to measure.** Until dedicated lines exist, QA times the path by hand from a recording and the on-screen banners. The preferred host log follows the Warden log rule: debug builds only, off by default, writes to host stdout only and is never sent to clients. It cannot be enabled from a client. Players are identified only by slot and class, with no player ids, names, tokens, lobby ids or IPs. One line per event:
 
-- `ONBOARD_START tick character_is_new=1 class=... mode=standard|hardcore`
-- `ONBOARD_BEAT beat=... event=shown|complete|skip|already_done tick=...`
-- `ONBOARD_MILESTONE kind=kill|level|loot_pickup|equip|gate_cross|bank|death|dungeon_enter tick=... detail=...`
-- `ONBOARD_DEATH fee=... banked_before=... lp=...` (Standard only; `fee` must match the §7.2 formula)
-- `ONBOARD_END tick=... reason=quit|still_in|session_cap`
+- `ONBOARD_START tick=... slot=s0 character_is_new=1 class=... mode=standard|hardcore`
+- `ONBOARD_BEAT tick=... slot=s0 beat=... event=shown|complete|skip|already_done`
+- `ONBOARD_MILESTONE tick=... slot=s0 kind=kill|level|loot_pickup|equip|gate_cross|bank|death|dungeon_enter detail=...`
+- `ONBOARD_DEATH tick=... slot=s0 fee=... banked_before=... lp=...` (Standard only; `fee` must match the §7.2 formula)
+- `ONBOARD_END tick=... slot=s0 reason=quit|still_in|session_cap`
 
 QA records median and p90 from `ONBOARD_START` to each milestone, plus the M1–M8 shares. No anti-cheat value is logged or set here.
 
@@ -243,7 +243,7 @@ Small, independently mergeable issues. Labels: **GE** = Gameplay Engineer (sim, 
 | GE-5 | GE | **Hearth landmarks** used by the flow: the practice-yard door is in the Hearth; the Gate, vendor, stash and portal board are clearly visible from the spawn point. Layout stays client-owned (content §2.4). | none |
 | SE-1 | SE | **New-character grant.** On character create, in one ledger transaction: empty wallets, the three T0 items equipped and banked, `Lp = 1`, 0 XP. Idempotent if retried. No Glint, Dust, Riftstone or Sigil is granted. | none |
 | SE-2 | SE | **Onboarding persistence.** Per-character record of each beat's state (`unseen`, `shown`, `complete`, `skipped`) and the "Hide hints" flag, in the host save, restored on rejoin. | none |
-| SE-3 | SE | **Debug onboarding log** (`ONBOARD_*` lines in §4), off by default, debug builds only, slot and class only, no account or character ids in the line. Includes `ONBOARD_DEATH` with the fee the host actually took. | SE-2 |
+| SE-3 | SE | **Debug onboarding log** (`ONBOARD_*` lines in §4), off by default, debug builds only, host stdout only, never sent to clients, slot and class only, no account or character ids in the line. Includes `ONBOARD_DEATH` with the fee the host actually took. | SE-2 |
 | QA-1 | QA | **First-10-minutes playtest** against M1–M8 and the median / p90 table in §4, Standard cohort, hosted lobby, `E = 1` first band. Record skip rates and any beat that consistently overruns. | GE-1, GE-2, SE-1, SE-3 |
 
 Suggested order: SE-1 and GE-5 first (a new character can already spawn and walk the path), then GE-1 and SE-2, then GE-2 and GE-4, then SE-3, then QA-1. GE-3 can ship with SE-1.
