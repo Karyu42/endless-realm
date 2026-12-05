@@ -35,6 +35,32 @@
       "focus_regen": 5.0,
       "weapon_id": "gale_sling",
       "ability_id": "slipstep"
+    },
+    {
+      "id": "spindlewright",
+      "name": "Spindlewright",
+      "base_hp": 130,
+      "base_ward": 8,
+      "stride": 5.0,
+      "tempo": 2.0,
+      "focus": 100,
+      "focus_regen": 5.0,
+      "weapon_id": "spindle_quoit",
+      "ability_id": "hush_ring",
+      "enabled": false
+    },
+    {
+      "id": "kilnsworn",
+      "name": "Kilnsworn",
+      "base_hp": 130,
+      "base_ward": 6,
+      "stride": 5.5,
+      "tempo": 3.0,
+      "focus": 100,
+      "focus_regen": 5.0,
+      "weapon_id": "cinder_scythe",
+      "ability_id": "slagpool",
+      "enabled": false
     }
   ]
 }
