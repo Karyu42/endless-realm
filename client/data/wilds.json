@@ -1,0 +1,288 @@
+{
+  "reach": {
+    "e_per_reach": 20,
+    "e_max": 1000000,
+    "gate": {
+      "x": 0.0,
+      "y": 120.0,
+      "arrival": [
+        0.0,
+        116.0
+      ],
+      "spawn_free_radius": 15.0
+    },
+    "radius": 120.0,
+    "idle_close_ticks": 7200,
+    "join_floor": {
+      "numer": 1,
+      "denom": 2
+    },
+    "population_scale": [
+      {
+        "from_players": 0,
+        "mult": 1
+      },
+      {
+        "from_players": 8,
+        "mult": 2
+      },
+      {
+        "from_players": 16,
+        "mult": 3
+      },
+      {
+        "from_players": 24,
+        "mult": 4
+      }
+    ],
+    "surplus_despawn_ticks": 1200,
+    "respawn_ticks": 400,
+    "respawn_min_player_distance": 12.0,
+    "pack_radius": 2.0,
+    "min_enemy_spacing": 3.0
+  },
+  "biomes": [
+    {
+      "id": "verdant",
+      "reach_parity": 0,
+      "rings": [
+        {
+          "ring": 1,
+          "name": "Saltreach Verge",
+          "r_min": 90.0,
+          "r_max": 120.0,
+          "population": 60,
+          "roster": [
+            {
+              "enemy_id": "burrmite",
+              "w": 60,
+              "pack": 3
+            },
+            {
+              "enemy_id": "driftcap_spore",
+              "w": 40
+            }
+          ]
+        },
+        {
+          "ring": 2,
+          "name": "Fernmoor",
+          "r_min": 60.0,
+          "r_max": 90.0,
+          "population": 50,
+          "roster": [
+            {
+              "enemy_id": "mossback_boar",
+              "w": 50
+            },
+            {
+              "enemy_id": "reedling_slinger",
+              "w": 50,
+              "pack": 2
+            }
+          ]
+        },
+        {
+          "ring": 3,
+          "name": "Ashen Glade",
+          "r_min": 30.0,
+          "r_max": 60.0,
+          "population": 40,
+          "roster": [
+            {
+              "enemy_id": "cinderwisp",
+              "w": 55,
+              "pack": 2
+            },
+            {
+              "enemy_id": "gloomlantern_sentinel",
+              "w": 45
+            }
+          ]
+        },
+        {
+          "ring": 4,
+          "name": "Hollow Heart",
+          "r_min": 0.0,
+          "r_max": 30.0,
+          "population": 30,
+          "roster": [
+            {
+              "enemy_id": "thornwing_harrier",
+              "w": 70
+            },
+            {
+              "enemy_id": "gloomlantern_sentinel",
+              "w": 30
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tidewrack",
+      "reach_parity": 1,
+      "rings": [
+        {
+          "ring": 1,
+          "name": "Brinewash Verge",
+          "r_min": 90.0,
+          "r_max": 120.0,
+          "population": 60,
+          "roster": [
+            {
+              "enemy_id": "brine_skitter",
+              "w": 60,
+              "pack": 4
+            },
+            {
+              "enemy_id": "lumen_eel",
+              "w": 40
+            }
+          ]
+        },
+        {
+          "ring": 2,
+          "name": "Sluice Moor",
+          "r_min": 60.0,
+          "r_max": 90.0,
+          "population": 50,
+          "roster": [
+            {
+              "enemy_id": "mirror_cantor",
+              "w": 50
+            },
+            {
+              "enemy_id": "gearclaw_crab",
+              "w": 50
+            }
+          ]
+        },
+        {
+          "ring": 3,
+          "name": "Lamplit Shoals",
+          "r_min": 30.0,
+          "r_max": 60.0,
+          "population": 40,
+          "roster": [
+            {
+              "enemy_id": "spyglass_sentry",
+              "w": 50
+            },
+            {
+              "enemy_id": "undertow_hulk",
+              "w": 50
+            }
+          ]
+        },
+        {
+          "ring": 4,
+          "name": "Drowned Heart",
+          "r_min": 0.0,
+          "r_max": 30.0,
+          "population": 30,
+          "roster": [
+            {
+              "enemy_id": "gearclaw_crab",
+              "w": 40
+            },
+            {
+              "enemy_id": "mirror_cantor",
+              "w": 30
+            },
+            {
+              "enemy_id": "undertow_hulk",
+              "w": 30
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "elites": [
+    {
+      "enemy_id": "briarhorn_stag",
+      "ring": 2,
+      "alive": 2,
+      "respawn_ticks": 3600,
+      "lairs": [
+        {
+          "r": 62.0,
+          "angle_deg": 30
+        },
+        {
+          "r": 75.0,
+          "angle_deg": 150
+        },
+        {
+          "r": 88.0,
+          "angle_deg": 270
+        }
+      ],
+      "announce": "Antlers rattle in the Fernmoor."
+    },
+    {
+      "enemy_id": "gravelamp_sexton",
+      "ring": 3,
+      "alive": 2,
+      "respawn_ticks": 4800,
+      "lairs": [
+        {
+          "r": 36.0,
+          "angle_deg": 210
+        },
+        {
+          "r": 54.0,
+          "angle_deg": 330
+        }
+      ],
+      "announce": "A lamp is lit in the Ashen Glade."
+    },
+    {
+      "enemy_id": "mirebell_matron",
+      "ring": 4,
+      "alive": 2,
+      "respawn_ticks": 4800,
+      "lairs": [
+        {
+          "r": 5.0,
+          "angle_deg": 200
+        },
+        {
+          "r": 10.0,
+          "angle_deg": 290
+        },
+        {
+          "r": 21.0,
+          "angle_deg": 80
+        },
+        {
+          "r": 28.0,
+          "angle_deg": 350
+        }
+      ],
+      "announce": "The Matron's bells ring in the Hollow Heart."
+    },
+    {
+      "enemy_id": "glasswater_seer",
+      "ring": 4,
+      "alive": 1,
+      "respawn_ticks": 6000,
+      "lairs": [
+        {
+          "r": 5.0,
+          "angle_deg": 20
+        },
+        {
+          "r": 15.0,
+          "angle_deg": 140
+        },
+        {
+          "r": 25.0,
+          "angle_deg": 260
+        }
+      ],
+      "announce": "The Seer's lamps gutter in the Hollow Heart."
+    }
+  ]
+}
