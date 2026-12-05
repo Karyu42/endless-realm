@@ -30,6 +30,8 @@ const N_PEAK_RANGE_TILES: float = 12.0
 ## vision §6.1 rule 7: proximity and activity window (30 s at 20 Hz).
 const BOSS_PROXIMITY_TILES: float = 12.0
 const ACTIVITY_WINDOW_TICKS: int = 600
+## vision §3.5 dungeon-room reset: no player in range for 30 s at 20 Hz.
+const ROOM_RESET_IDLE_TICKS: int = 600
 const NON_IDLE_WINDOW_TICKS: int = ACTIVITY_WINDOW_TICKS
 ## Aim delta, in degrees, that stamps activity. Wrap-around smallest angle.
 const ACTIVITY_AIM_DEG: float = 10.0
@@ -122,6 +124,9 @@ var _room_activated: Dictionary = {} # room id -> true
 var _room_activate_tick: Dictionary = {} # room id -> sim tick
 var _room_wave_spawned: Dictionary = {} # room id -> highest wave spawned
 var _room_wave_spawn_tick: Dictionary = {} # room id -> tick the last wave spawned
+## Rooms whose every packed wave is dead for the rest of the instance.
+var _room_cleared: Dictionary = {} # room id -> true
+var _room_last_in_range: Dictionary = {} # room id -> last tick a living player was in range
 var _exit_spawned: bool = false
 var _boss_defeated: bool = false
 ## Boss-arena n_peak (vision §3.5). 0 means the encounter has not started.
@@ -650,6 +655,7 @@ func step() -> void:
 	_expire_ground_drops(sim_tick)
 	_activate_rooms()
 	_tick_room_waves()
+	_tick_room_resets()
 	_refresh_encounter_scaling()
 	for id in _sorted_ids:
 		var p: SimPlayerState = _players[id]
@@ -1741,6 +1747,10 @@ func room_n_peak(room_id: String) -> int:
 	return int(_room_n_peak.get(room_id, 0))
 
 
+func room_cleared(room_id: String) -> bool:
+	return bool(_room_cleared.get(room_id, false))
+
+
 func boss_aim_seed(entity_id: int, tick: int) -> int:
 	return _domain_seed(entity_id, tick, BOSS_AIM_SEED_DOMAIN)
 
@@ -1857,6 +1867,8 @@ func configure_dungeon(
 	_room_activate_tick.clear()
 	_room_wave_spawned.clear()
 	_room_wave_spawn_tick.clear()
+	_room_cleared.clear()
+	_room_last_in_range.clear()
 	_exit_spawned = false
 	_boss_defeated = false
 	_boss_n_peak = 0
@@ -2801,19 +2813,22 @@ func _activate_rooms() -> void:
 		return
 	for room in _dungeon.rooms:
 		var rid: String = String(room.get("id", ""))
-		if rid == "" or _room_activated.has(rid):
+		if rid == "" or _room_cleared.has(rid) or _room_activated.has(rid):
 			continue
-		var entered: bool = false
-		for id in _sorted_ids:
-			var p: SimPlayerState = _players[id]
-			if p.hp > 0 and _dungeon.room_contains(room, p.x, p.y):
-				entered = true
-				break
-		if not entered:
+		# First activation is entry into the room's bounds (content §3.1).
+		# After a reset, an uncleared room with living enemies also
+		# re-activates from in-range players outside the bounds (vision §3.5).
+		# _count_living_for_room covers both: bounds, or ≤12 tiles of a
+		# living room enemy.
+		if _count_living_for_room(room) <= 0:
 			continue
 		_room_activated[rid] = true
 		_room_activate_tick[rid] = _tick
-		_spawn_room_wave(room, 1)
+		_room_last_in_range[rid] = _tick
+		# After a 30 s reset, already-spawned waves stay down; only spawn
+		# wave 1 if this room has never spawned it.
+		if int(_room_wave_spawned.get(rid, 0)) < 1:
+			_spawn_room_wave(room, 1)
 
 
 func _spawn_room_wave(room: Dictionary, wave: int) -> void:
@@ -2869,7 +2884,11 @@ func _tick_room_waves() -> void:
 		return
 	for room in _dungeon.rooms:
 		var rid: String = String(room.get("id", ""))
-		if rid == "" or not _room_activated.has(rid):
+		if rid == "" or not _room_activated.has(rid) or _room_cleared.has(rid):
+			continue
+		# Waves only advance while a player is in range, so an unspawned
+		# wave stays unspawned across a room reset (vision §3.5).
+		if _count_living_for_room(room) <= 0:
 			continue
 		var spawned: int = int(_room_wave_spawned.get(rid, 0))
 		var nxt: int = spawned + 1
@@ -2913,14 +2932,65 @@ func _sanctum_door_open() -> bool:
 				break
 		if room.is_empty():
 			return true
-		if not _room_activated.has(rid):
+		if not _room_is_cleared(room):
 			return false
-		if _room_has_wave(room, int(_room_wave_spawned.get(rid, 0)) + 1):
-			return false
-		for e in _enemies:
-			if e.alive and e.room_id == rid and not e.is_boss():
-				return false
 	return true
+
+
+
+func _room_is_cleared(room: Dictionary) -> bool:
+	if room.is_empty():
+		return false
+	var rid: String = String(room.get("id", ""))
+	if rid == "":
+		return false
+	if _room_cleared.has(rid):
+		return true
+	# A room that has never been entered is not cleared, even if it has no
+	# packed spawns (the sanctum door still requires rooms 2–5 to be entered).
+	if not _room_activated.has(rid) and int(_room_wave_spawned.get(rid, 0)) <= 0:
+		return false
+	if _room_has_wave(room, int(_room_wave_spawned.get(rid, 0)) + 1):
+		return false
+	for e in _enemies:
+		if e.alive and e.room_id == rid and not e.is_boss():
+			return false
+	return true
+
+
+func _tick_room_resets() -> void:
+	if _dungeon == null:
+		return
+	var arena: Dictionary = _arena_room()
+	var arena_id: String = String(arena.get("id", ""))
+	for room in _dungeon.rooms:
+		var rid: String = String(room.get("id", ""))
+		if rid == "" or rid == arena_id or _room_cleared.has(rid):
+			continue
+		if not _room_activated.has(rid):
+			continue
+		if _room_is_cleared(room):
+			_room_cleared[rid] = true
+			_room_n_peak.erase(rid)
+			continue
+		if _count_living_for_room(room) > 0:
+			_room_last_in_range[rid] = _tick
+			continue
+		var last: int = int(_room_last_in_range.get(rid, _room_activate_tick.get(rid, _tick)))
+		if _tick - last >= ROOM_RESET_IDLE_TICKS:
+			_reset_abandoned_room(room)
+
+
+func _reset_abandoned_room(room: Dictionary) -> void:
+	var rid: String = String(room.get("id", ""))
+	if rid == "":
+		return
+	for e in _enemies:
+		if e.alive and e.room_id == rid and not e.is_boss() and not e.summoned:
+			_apply_n_peak(e, 1)
+			e.hp = e.scaled_max_hp
+	_room_n_peak.erase(rid)
+	_room_activated.erase(rid)
 
 
 func _clip_sanctum_door_t(sx: float, sy: float, ex: float, ey: float, t_end: float) -> float:
@@ -3061,7 +3131,7 @@ func _refresh_room_n_peaks() -> void:
 		return
 	for room in _dungeon.rooms:
 		var rid: String = String(room.get("id", ""))
-		if rid == "" or not _room_activated.has(rid):
+		if rid == "" or not _room_activated.has(rid) or _room_cleared.has(rid):
 			continue
 		var n: int = _count_living_for_room(room)
 		if not _room_n_peak.has(rid):
