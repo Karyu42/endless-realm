@@ -7,9 +7,7 @@ extends Node2D
 ## telegraph. A mark appears when its state appears and is freed when the state
 ## is gone or its telegraph is over. No sim rules live here.
 ##
-## Hooks that wait on other work (nothing is drawn for them yet):
-##   - the tether line (#148): add a `tethers` list to WorldSnapshot, then fill
-##     `_collect_tethers`.
+## Hook that waits on other work (nothing is drawn for it yet):
 ##   - the Eel's `fx: "lane"` telegraph (#155): the lane is locked in the sim's
 ##     sequence state, which the snapshot does not expose yet; fill
 ##     `_collect_lanes` once it does.
@@ -35,6 +33,10 @@ const CELL_WARN_FILL := Color(0.25, 0.65, 0.95, 0.14)
 const CELL_WARN_EDGE := Color(0.55, 0.82, 1.00, 0.80)
 const CELL_ACTIVE_FILL := Color(0.15, 0.50, 0.90, 0.38)
 const CELL_ACTIVE_EDGE := Color(0.70, 0.90, 1.00, 0.95)
+const TETHER_SLACK := Color(0.55, 0.90, 0.95, 0.80)
+const TETHER_STRETCHED := Color(1.00, 0.45, 0.30, 0.95)
+const TETHER_END := Color(0.85, 1.00, 1.00, 0.90)
+const TETHER_END_RADIUS_TILES := 0.35
 const ECHO_RING := Color(0.78, 0.88, 1.00, 0.85)
 const ECHO_TICK := Color(0.78, 0.88, 1.00, 0.55)
 const ECHO_RING_RADIUS_TILES := 0.7
@@ -104,6 +106,10 @@ static func wall_key(emission_id: int) -> String:
 
 static func cell_key(id: int) -> String:
 	return "cell:%d" % id
+
+
+static func tether_key(id: int) -> String:
+	return "tether:%d" % id
 
 
 static func echo_key(e: PendingEcho) -> String:
@@ -231,9 +237,34 @@ func _collect_cells(snap: WorldSnapshot, out: Dictionary) -> void:
 		out[cell_key(h.id)] = {"kind": KIND_CELL, "shapes": shapes}
 
 
-## Hook for the tether line. Waits on #148 (no tether list in the snapshot yet).
-func _collect_tethers(_snap: WorldSnapshot, _out: Dictionary) -> void:
-	pass
+## One line between the two tethered players while the link is active. The
+## line turns warm once the pair is further apart than max_length (the same
+## strict `>` rule the sim uses). Positions come from the snapshot's players.
+func _collect_tethers(snap: WorldSnapshot, out: Dictionary) -> void:
+	for t in snap.tethers:
+		if t == null or not t.is_active(snap.tick):
+			continue
+		var a: PlayerSnapshot = _player(snap, t.a_id)
+		var b: PlayerSnapshot = _player(snap, t.b_id)
+		if a == null or b == null or a.hp <= 0 or b.hp <= 0:
+			continue
+		var stretched: bool = TetherState.stretched(a.x, a.y, b.x, b.y, t.max_length)
+		var color: Color = TETHER_STRETCHED if stretched else TETHER_SLACK
+		var pa: Vector2 = px(Vector2(a.x, a.y))
+		var pb: Vector2 = px(Vector2(b.x, b.y))
+		var shapes: Array[Dictionary] = []
+		shapes.append({"t": "line", "a": pa, "b": pb, "color": color, "w": 3.0 if stretched else 2.0})
+		var r: float = TETHER_END_RADIUS_TILES * SimConstants.TILE_PX
+		shapes.append({"t": "circle", "c": pa, "r": r, "color": TETHER_END, "w": 1.5})
+		shapes.append({"t": "circle", "c": pb, "r": r, "color": TETHER_END, "w": 1.5})
+		out[tether_key(t.id)] = {"kind": KIND_TETHER, "shapes": shapes}
+
+
+static func _player(snap: WorldSnapshot, id: int) -> PlayerSnapshot:
+	for p in snap.players:
+		if p.id == id:
+			return p
+	return null
 
 
 ## Hook for the Eel's lane telegraph (`fx: "lane"`). Waits on #155 and on the

@@ -119,12 +119,11 @@ func test_snapshot_copy_keeps_beams_walls_and_echoes() -> void:
 	assert_eq(copy.echoes.size(), 1)
 
 
-func test_hooks_for_the_tether_line_and_eel_lane_draw_nothing_yet() -> void:
+func test_eel_lane_hook_draws_nothing_yet() -> void:
 	var ctx := _sim()
 	var layer := _layer()
 	_fire(ctx, "regent_sweep")
 	layer.sync(ctx.sim.snapshot())
-	assert_eq(layer.marks_of_kind(TelegraphLayer.KIND_TETHER).size(), 0)
 	assert_eq(layer.marks_of_kind(TelegraphLayer.KIND_LANE).size(), 0)
 
 
@@ -428,3 +427,101 @@ func test_echo_marker_sits_at_the_mirror_point_until_the_echo_fires() -> void:
 			assert_eq(marks.size(), 0)
 		sim.step()
 	assert_eq(shown, def.delay_ticks)
+
+
+# --- tether ---------------------------------------------------------------------------
+
+func _tether_ctx(bx: float) -> Dictionary:
+	var ctx := _sim()
+	var sim: LocalSim = ctx.sim
+	var a: int = sim.player_ids()[0]
+	var b: int = sim.alloc_player_id()
+	assert_true(sim.add_player(b, {"x": bx, "y": 13.5}))
+	sim._apply_pending_roster()
+	for pid in [a, b]:
+		var p := sim.get_player(pid)
+		p.hp = 1000000
+		p.prev_x = p.x
+		p.prev_y = p.y
+	var pa := sim.get_player(a)
+	pa.x = 13.5
+	pa.y = 13.5
+	pa.prev_x = pa.x
+	pa.prev_y = pa.y
+	var pb := sim.get_player(b)
+	pb.x = bx
+	pb.prev_x = bx
+	var t := TetherState.new()
+	t.id = 1
+	t.source_id = ctx.src.id
+	t.a_id = a
+	t.b_id = b
+	t.max_length = 9.0
+	t.duration_ticks = 100
+	t.tick_interval_ticks = 1000
+	t.spawn_tick = sim.tick()
+	sim._tethers.append(t)
+	ctx["a"] = a
+	ctx["b"] = b
+	ctx["t"] = t
+	return ctx
+
+
+func test_tether_line_joins_the_pair_and_follows_them() -> void:
+	var ctx := _tether_ctx(18.0)
+	var layer := _layer()
+	var sim: LocalSim = ctx.sim
+	layer.sync(sim.snapshot())
+	assert_eq(layer.marks_of_kind(TelegraphLayer.KIND_TETHER).size(), 1)
+	var mark: TelegraphMark = layer.mark(TelegraphLayer.tether_key(ctx.t.id))
+	assert_not_null(mark)
+	var line: Dictionary = {}
+	for s in mark.shapes:
+		if String(s["t"]) == "line":
+			line = s
+	assert_eq(line["a"], Vector2(13.5, 13.5) * SimConstants.TILE_PX)
+	assert_eq(line["b"], Vector2(18.0, 13.5) * SimConstants.TILE_PX)
+	sim.get_player(ctx.b).y = 16.0
+	layer.sync(sim.snapshot())
+	mark = layer.mark(TelegraphLayer.tether_key(ctx.t.id))
+	for s in mark.shapes:
+		if String(s["t"]) == "line":
+			assert_eq(s["b"], Vector2(18.0, 16.0) * SimConstants.TILE_PX)
+
+
+func test_tether_line_changes_colour_only_past_max_length() -> void:
+	var ctx := _tether_ctx(13.5 + 9.0)
+	var layer := _layer()
+	var sim: LocalSim = ctx.sim
+	layer.sync(sim.snapshot())
+	var key: String = TelegraphLayer.tether_key(ctx.t.id)
+	assert_eq(layer.mark(key).shapes[0]["color"], TelegraphLayer.TETHER_SLACK, "exactly 9.0 is not stretched")
+	sim.get_player(ctx.b).x = 13.5 + 9.01
+	layer.sync(sim.snapshot())
+	assert_eq(layer.mark(key).shapes[0]["color"], TelegraphLayer.TETHER_STRETCHED)
+
+
+func test_tether_mark_is_freed_when_the_link_ends() -> void:
+	var ctx := _tether_ctx(18.0)
+	var layer := _layer()
+	var sim: LocalSim = ctx.sim
+	layer.sync(sim.snapshot())
+	assert_eq(layer.mark_count(), 1)
+	ctx.t.live = false
+	layer.sync(sim.snapshot())
+	assert_eq(layer.mark_count(), 0)
+	ctx.t.live = true
+	ctx.t.duration_ticks = 0
+	layer.sync(sim.snapshot())
+	assert_eq(layer.mark_count(), 0, "an expired link draws nothing")
+
+
+func test_tether_mark_is_freed_when_a_member_is_down() -> void:
+	var ctx := _tether_ctx(18.0)
+	var layer := _layer()
+	var sim: LocalSim = ctx.sim
+	layer.sync(sim.snapshot())
+	assert_eq(layer.mark_count(), 1)
+	sim.get_player(ctx.b).hp = 0
+	layer.sync(sim.snapshot())
+	assert_eq(layer.mark_count(), 0)
