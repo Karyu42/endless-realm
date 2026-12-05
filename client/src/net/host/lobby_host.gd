@@ -311,15 +311,22 @@ var join_in_wilds: bool = false
 ## vault with a session-only Lp and on-level gear kit; no ledger, bank or
 ## trade writes.
 var playtest_vault: bool = false
-## Tests replace this to exercise the release-export gate. Empty means
-## OS.is_debug_build().
-var is_debug_build: Callable = Callable()
 ## Bank or ledger writes of the playtest kit. Stays 0: the kit is session-only.
 var playtest_bank_writes: int = 0
 var _playtest_instance: HostInstance = null
 const PLAYTEST_DUNGEON_ID := "hollowmere_vault"
 const PLAYTEST_M100 := 100
 const PLAYTEST_LP := 10
+## Dev-only host Warden fight log (CLI: --warden-log). Off by default and
+## refused in a release export. Uses the sim API (set_warden_log /
+## notify_warden_collapse). Stdout only; never sent to clients; no client
+## message can turn it on.
+var warden_log: bool = false
+## Tests replace this to capture log lines. Empty means print() to stdout.
+var warden_log_sink: Callable = Callable()
+## Tests replace this to exercise the release-export gate. Empty means
+## OS.is_debug_build(). Shared by --playtest-vault and --warden-log.
+var is_debug_build: Callable = Callable()
 var _loadtest_admitted: Dictionary = {}  # lobby player id -> true
 const LINGER_TICKS: int = 5 * SimConstants.TICK_HZ
 const EMPTY_INSTANCE_CLOSE_TICKS: int = 60 * SimConstants.TICK_HZ
@@ -655,6 +662,10 @@ func start() -> Error:
 		var vault_err := _open_playtest_vault()
 		if vault_err != OK:
 			return vault_err
+	if warden_log:
+		if not _debug_build():
+			return ERR_UNAVAILABLE
+		_enable_warden_log()
 	var err := _tcp.listen(port, bind_address)
 	if err != OK:
 		return err
@@ -668,6 +679,24 @@ func _debug_build() -> bool:
 	if is_debug_build.is_valid():
 		return bool(is_debug_build.call())
 	return OS.is_debug_build()
+
+
+func _enable_warden_log() -> void:
+	for inst in _all_instances():
+		_bind_warden_log(inst.sim)
+
+
+func _bind_warden_log(psim: LocalSim) -> void:
+	if psim == null or not warden_log or not _debug_build() or not psim.has_method("set_warden_log"):
+		return
+	psim.set_warden_log(true, _warden_log_write)
+
+
+func _warden_log_write(line: String) -> void:
+	if warden_log_sink.is_valid():
+		warden_log_sink.call(line)
+	else:
+		print(line)
 
 
 ## Opens the official Hollowmere Vault at E=10, M100=100 with no portal or
@@ -2506,6 +2535,7 @@ func _build_dungeon_sim(def: DungeonDef, xfer: PortalTransfer, id_floor: int, gr
 	# destination id allocated later. Preserve that creation provenance.
 	dsim.configure_dungeon(def, xfer.seed, xfer.m100, xfer.base_level, xfer.content_level,
 			xfer.opener_id, xfer.opener_lp, grants_persistent)
+	_bind_warden_log(dsim)
 	return dsim
 
 
@@ -2773,6 +2803,8 @@ func _collapse_expired_instances() -> void:
 		if inst == null or record.persistent or not inst.is_dungeon() \
 				or tick - inst.created_tick < INSTANCE_MAX_LIFETIME_TICKS:
 			continue
+		if inst.sim.has_method("notify_warden_collapse"):
+			inst.sim.notify_warden_collapse()
 		if not record.closed:
 			collapses += 1
 		record.closed = true  # close admission before routing occupants
