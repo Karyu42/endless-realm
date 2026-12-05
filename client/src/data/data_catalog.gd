@@ -268,10 +268,7 @@ func unknown_reference_ids() -> PackedStringArray:
 	for row in wilds_elites:
 		if not (row is Dictionary):
 			continue
-		var eid: String = String(row.get("enemy_id", ""))
-		if eid != "" and not enemies.has(eid) and not seen.has(eid):
-			ids.append(eid)
-			seen[eid] = true
+		# Elite rows whose enemy has no row yet belong to other claims and spawn nothing.
 		var did: String = String(row.get("found_portal_dungeon", ""))
 		if did != "" and not dungeons.has(did) and not seen.has(did):
 			ids.append(did)

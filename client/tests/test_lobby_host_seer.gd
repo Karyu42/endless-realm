@@ -9,6 +9,20 @@ const SEER := "glasswater_seer"
 var _host: LobbyHost
 
 
+func _seer_src() -> Dictionary:
+	for row in _host.catalog.wilds_elites:
+		if String(row["enemy_id"]) == "glasswater_seer":
+			return row
+	return {}
+
+
+func _seer_row() -> Dictionary:
+	for row in _host.sim._wilds_elites:
+		if String((row["src"] as Dictionary)["enemy_id"]) == "glasswater_seer":
+			return row
+	return {}
+
+
 func after_each() -> void:
 	if _host != null:
 		_host.stop()
@@ -35,7 +49,7 @@ func _seer() -> EnemyState:
 
 
 func _lairs() -> Array:
-	return _host.catalog.wilds_elites[0]["lairs"]
+	return _seer_src()["lairs"]
 
 
 func _lair_level(r: float) -> int:
@@ -152,9 +166,9 @@ func test_missed_roll_leaves_no_orrery_portal() -> void:
 
 func test_respawn_is_one_alive_and_announces() -> void:
 	_host = _new_host()
-	_host.catalog.wilds_elites[0]["respawn_ticks"] = 3
+	_seer_src()["respawn_ticks"] = 3
 	# Re-read the packed row already copied into the sim: poke the live copy.
-	_host.sim._wilds_elites[0]["src"]["respawn_ticks"] = 3
+	_seer_row()["src"]["respawn_ticks"] = 3
 	var first := _seer()
 	var first_id: int = first.id
 	_host.sim.kill_enemy_for_test(first_id)
@@ -176,7 +190,7 @@ func test_respawn_is_one_alive_and_announces() -> void:
 
 func test_missing_dungeon_id_drops_nothing() -> void:
 	_host = _new_host()
-	_host.sim._wilds_elites[0]["src"].erase("found_portal_dungeon")
+	_seer_row()["src"].erase("found_portal_dungeon")
 	var e := _seer()
 	_host.sim.kill_enemy_for_test(e.id)
 	for p in _host.sim.portals():
