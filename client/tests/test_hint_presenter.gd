@@ -198,3 +198,191 @@ func _pass_ordered_through(p: HintPresenter, last_id: String) -> void:
 				p.offer(bid, lid, true)
 		if bid == last_id:
 			return
+
+
+# --- gate approach: beat 6's second trigger -------------------------------------
+
+func test_gate_approach_offers_beat_six_with_earlier_beats_open() -> void:
+	var p := _presenter()
+	assert_false(p.offer(HintPresenter.GATE_BEAT, HintPresenter.GATE_APPROACH_LINE), "in-order trigger is closed")
+	assert_true(p.offer_gate_approach())
+	assert_eq(p.active_beat_id, "gate")
+	assert_eq(p.visible_text(), "The Gate leads to the Wilds. Walk through when you're ready.")
+	assert_false(p.offer("movement"), "beats 1-5 keep their own order")
+
+
+func test_gate_approach_fires_once_per_character() -> void:
+	var p := _presenter()
+	assert_true(p.offer_gate_approach())
+	p.dismiss()
+	assert_false(p.offer_gate_approach(), "already skipped")
+	var q := _presenter()
+	assert_true(q.offer_gate_approach())
+	assert_false(q.offer_gate_approach(), "already shown")
+
+
+func test_gate_approach_when_already_crossed_has_no_prompt() -> void:
+	var p := _presenter()
+	assert_false(p.offer_gate_approach(true))
+	assert_false(p.has_visible_hint())
+	assert_eq(p.line_state("gate", "pre_cross"), HintPresenter.STATE_COMPLETE)
+
+
+func test_gate_approach_near_uses_the_four_tile_range() -> void:
+	var layout := HearthLayout.load_default()
+	assert_true(layout.is_valid())
+	var gate: Vector2 = layout.landmark("gate")["pos"]
+	var far := _presenter()
+	assert_false(far.offer_gate_approach_near(gate + Vector2(4.01, 0.0), layout))
+	assert_false(far.has_visible_hint())
+	var near := _presenter()
+	assert_true(near.offer_gate_approach_near(gate + Vector2(3.99, 0.0), layout))
+	assert_eq(near.active_beat_id, "gate")
+	assert_false(near.offer_gate_approach_near(gate, null), "no layout, no trigger")
+
+
+func test_hide_hints_skips_the_gate_approach() -> void:
+	var p := _presenter()
+	p.hide_all_hints()
+	assert_false(p.offer_gate_approach())
+	assert_false(p.has_visible_hint())
+
+
+# --- a replaced beat comes back ----------------------------------------------------
+
+func test_replaced_beat_three_returns_and_does_not_strand_four_to_six() -> void:
+	var p := _presenter()
+	_pass_ordered_through(p, "class_pick")
+	assert_true(p.offer("movement"))
+	assert_true(p.offer("first_band", "band"))
+	assert_eq(p.state_of("movement"), HintPresenter.STATE_SHOWN)
+	assert_false(p.offer("aim_fire"), "beat 3 is still open")
+	p.dismiss()
+	assert_eq(p.active_beat_id, "movement", "the replaced beat comes back")
+	assert_eq(p.visible_text(), "Move with WASD. Walk a short way across the Hearth.")
+	p.complete()
+	assert_true(p.offer("aim_fire"), "beat 4 is no longer stranded")
+	p.complete()
+	assert_true(p.offer("ability"))
+	p.complete()
+	assert_true(p.offer(HintPresenter.GATE_BEAT, HintPresenter.GATE_APPROACH_LINE))
+
+
+func test_replacing_hint_that_completes_also_brings_the_old_one_back() -> void:
+	var p := _presenter()
+	assert_true(p.offer("hearth_spawn"))
+	assert_true(p.offer("first_loot", "drop"))
+	p.complete()
+	assert_eq(p.active_beat_id, "hearth_spawn")
+
+
+func test_oldest_shown_line_returns_first() -> void:
+	var p := _presenter()
+	assert_true(p.offer("hearth_spawn"))
+	assert_true(p.offer("first_band", "band"))
+	assert_true(p.offer("first_loot", "drop"))
+	p.dismiss()
+	assert_eq(p.active_beat_id, "hearth_spawn", "oldest first")
+	p.dismiss()
+	assert_eq(p.active_beat_id, "first_band")
+	p.dismiss()
+	assert_false(p.has_visible_hint())
+
+
+func test_replaced_beat_already_done_is_completed_with_no_prompt() -> void:
+	var p := _presenter()
+	_pass_ordered_through(p, "class_pick")
+	assert_true(p.offer("movement"))
+	assert_true(p.offer("first_band", "band"))
+	p.completion_check = func(beat_id: String, _line_id: String) -> bool:
+		return beat_id == "movement"
+	p.dismiss()
+	assert_false(p.has_visible_hint(), "no prompt for a beat that is already done")
+	assert_eq(p.state_of("movement"), HintPresenter.STATE_COMPLETE)
+	assert_true(p.offer("aim_fire"))
+
+
+func test_already_done_chain_falls_through_to_the_next_shown_line() -> void:
+	var p := _presenter()
+	assert_true(p.offer("hearth_spawn"))
+	assert_true(p.offer("first_band", "band"))
+	assert_true(p.offer("first_loot", "drop"))
+	p.completion_check = func(beat_id: String, _line_id: String) -> bool:
+		return beat_id == "hearth_spawn"
+	p.dismiss()
+	assert_eq(p.state_of("hearth_spawn"), HintPresenter.STATE_COMPLETE)
+	assert_eq(p.active_beat_id, "first_band", "next oldest shown line is offered")
+
+
+# --- level-up line ---------------------------------------------------------------------
+
+func test_level_up_shows_the_new_lp_and_completes_after_six_seconds() -> void:
+	var p := _presenter()
+	assert_true(p.offer("first_band", "level_up", false, {"level": 7}))
+	assert_eq(p.visible_text(), "You reached level 7. Your health and power grew. There is no level cap.")
+	p.advance(119)
+	assert_true(p.has_visible_hint(), "119 ticks is under 6 s")
+	p.advance(1)
+	assert_false(p.has_visible_hint(), "120 ticks (6 s) completes it")
+	assert_eq(p.line_state("first_band", "level_up"), HintPresenter.STATE_COMPLETE)
+
+
+func test_level_up_falls_back_to_two_only_without_a_level() -> void:
+	var p := _presenter()
+	assert_true(p.offer("first_band", "level_up"))
+	assert_true(p.visible_text().begins_with("You reached level 2."))
+
+
+func test_second_level_up_updates_the_line_in_place_while_it_is_up() -> void:
+	var p := _presenter()
+	assert_true(p.offer("first_band", "level_up", false, {"level": 2}))
+	p.advance(60)
+	assert_true(p.offer("first_band", "level_up", false, {"level": 3}))
+	assert_eq(p.visible_text(), "You reached level 3. Your health and power grew. There is no level cap.")
+	p.advance(59)
+	assert_true(p.has_visible_hint(), "the clock was not restarted by the update")
+	p.advance(1)
+	assert_false(p.has_visible_hint())
+
+
+func test_second_level_up_while_queued_updates_level_and_waits() -> void:
+	var p := _presenter()
+	assert_true(p.offer("first_band", "level_up", false, {"level": 2}))
+	p.advance(30)
+	assert_true(p.offer("first_loot", "drop"))
+	assert_false(p.offer("first_band", "level_up", false, {"level": 3}), "queued, not shown over the loot hint")
+	assert_eq(p.active_beat_id, "first_loot")
+	p.complete()
+	assert_eq(p.active_beat_id, "first_band", "it comes back")
+	assert_eq(p.active_line_id, "level_up")
+	assert_true(p.visible_text().begins_with("You reached level 3."))
+	p.advance(89)
+	assert_true(p.has_visible_hint(), "only the 30 ticks shown before count; the clock paused while replaced")
+	p.advance(1)
+	assert_false(p.has_visible_hint())
+
+
+func test_level_up_dismiss_is_terminal_with_no_reoffer() -> void:
+	var p := _presenter()
+	assert_true(p.offer("first_band", "level_up", false, {"level": 2}))
+	p.dismiss()
+	assert_eq(p.line_state("first_band", "level_up"), HintPresenter.STATE_SKIPPED)
+	assert_false(p.offer("first_band", "level_up", false, {"level": 3}))
+	assert_false(p.has_visible_hint())
+
+
+func test_level_up_complete_is_terminal_with_no_reoffer() -> void:
+	var p := _presenter()
+	assert_true(p.offer("first_band", "level_up", false, {"level": 2}))
+	p.advance(120)
+	assert_false(p.offer("first_band", "level_up", false, {"level": 3}))
+	assert_false(p.has_visible_hint())
+	assert_eq(p.line_state("first_band", "level_up"), HintPresenter.STATE_COMPLETE)
+
+
+func test_only_lines_with_a_clock_complete_on_advance() -> void:
+	var p := _presenter()
+	assert_true(p.offer("hearth_spawn"))
+	p.advance(10000)
+	assert_true(p.has_visible_hint(), "lines without complete_after_ticks wait for GE-2")
+	assert_eq(int(_def().line("first_band", "level_up")["complete_after_ticks"]), 120)

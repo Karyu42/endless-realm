@@ -2,13 +2,19 @@ class_name HintPresenter
 extends RefCounted
 ## Non-blocking onboarding hint presenter (onboarding.md GE-1).
 ## Copy comes from data/onboarding.json. Beat triggers themselves are GE-2;
-## this object only accepts offers, completions, dismiss and "Hide hints".
-## Persistence of the per-character record is SE-2; state here is in memory.
+## this object only accepts offers, completions, dismiss, "Hide hints" and a
+## clock tick. Persistence of the per-character record is SE-2; state here is
+## in memory.
 
 const STATE_UNSEEN := OnboardingDef.STATE_UNSEEN
 const STATE_SHOWN := OnboardingDef.STATE_SHOWN
 const STATE_COMPLETE := OnboardingDef.STATE_COMPLETE
 const STATE_SKIPPED := OnboardingDef.STATE_SKIPPED
+
+## Beat 6's second trigger: first time within this many tiles of the Gate.
+const GATE_APPROACH_RANGE := 4.0
+const GATE_BEAT := "gate"
+const GATE_APPROACH_LINE := "pre_cross"
 
 signal hint_changed
 
@@ -21,10 +27,20 @@ var hide_hints: bool = false
 ## The visible beat and line, or empty when nothing is up.
 var active_beat_id: String = ""
 var active_line_id: String = ""
-## Optional format values for lines that carry a placeholder ({fee}, {level}).
-var active_vars: Dictionary = {}
-## beat_id -> unseen|shown|complete|skipped. Line-level state is line_key.
+## Set by the caller (OB-GE-2). Called as (beat_id: String, line_id: String)
+## and returns true if that line's completion condition has already happened.
+## Used when a replaced hint comes back: if it is already done it is marked
+## complete with no prompt (onboarding §2, "Already done").
+var completion_check: Callable = Callable()
+## line_key -> state (unseen|shown|complete|skipped), and beat_id -> state.
 var _state: Dictionary = {}
+## line_key -> format values ({fee}, {level}); updated in place by later offers.
+var _line_vars: Dictionary = {}
+## line_key -> ticks the line has been visible (for complete_after_ticks).
+var _line_age: Dictionary = {}
+## Line keys in the order each line first became `shown`; the oldest line that
+## is still `shown` comes back first when the replacing hint ends.
+var _shown_order: Array[String] = []
 
 
 func _init(pack: OnboardingDef = null) -> void:
@@ -59,7 +75,7 @@ func visible_text() -> String:
 	if not has_visible_hint() or def == null:
 		return ""
 	var raw := def.text(active_beat_id, active_line_id, android)
-	return _apply_vars(raw, active_vars)
+	return _apply_vars(raw, _line_vars.get(_line_key(active_beat_id, active_line_id), {}))
 
 
 func active_line_unskippable() -> bool:
@@ -70,8 +86,39 @@ func active_line_unskippable() -> bool:
 
 ## Offer a line. Returns true if it is now visible. already_done marks the
 ## line (and the beat, when every line is terminal) complete with no prompt,
-## per onboarding §2.
+## per onboarding §2. Offering a line that is already `shown` (visible or
+## replaced and waiting) does not show it again: it only updates the format
+## values in place, so a second level-up changes {level} on the same line.
 func offer(beat_id: String, line_id: String = "", already_done: bool = false, vars: Dictionary = {}) -> bool:
+	return _offer(beat_id, line_id, already_done, vars, false)
+
+
+## Beat 6's second trigger (onboarding §3): the character's first approach
+## within 4 tiles of the Gate offers the Gate hint even when beats 1-5 are
+## still open. Returns true if the hint is now visible. Later calls do nothing
+## once the line has been shown, completed or skipped. already_crossed marks it
+## complete with no prompt. OB-GE-2 calls this.
+func offer_gate_approach(already_crossed: bool = false) -> bool:
+	if line_state(GATE_BEAT, GATE_APPROACH_LINE) != STATE_UNSEEN:
+		return false
+	return _offer(GATE_BEAT, GATE_APPROACH_LINE, already_crossed, {}, true)
+
+
+## Position form of offer_gate_approach: fires only when the player is within
+## GATE_APPROACH_RANGE tiles of the Gate landmark in the Hearth layout.
+func offer_gate_approach_near(player_pos: Vector2, layout: HearthLayout, already_crossed: bool = false) -> bool:
+	if layout == null or not layout.is_valid():
+		return false
+	var gate: Dictionary = layout.landmark("gate")
+	if gate.is_empty():
+		return false
+	var gate_pos: Vector2 = gate["pos"]
+	if player_pos.distance_to(gate_pos) > GATE_APPROACH_RANGE:
+		return false
+	return offer_gate_approach(already_crossed)
+
+
+func _offer(beat_id: String, line_id: String, already_done: bool, vars: Dictionary, ignore_order: bool) -> bool:
 	if not is_ready():
 		return false
 	var beat: Dictionary = def.beat(beat_id)
@@ -82,17 +129,25 @@ func offer(beat_id: String, line_id: String = "", already_done: bool = false, va
 	var line: Dictionary = def.line(beat_id, line_id)
 	if line.is_empty():
 		return false
+	var key := _line_key(beat_id, line_id)
 	var unskippable: bool = bool(line.get("unskippable", false))
 	var after_skip: bool = bool(line.get("shows_after_skip", false))
 	if _line_is_terminal(beat_id, line_id) and not after_skip:
 		return false
 	if _line_is_terminal(beat_id, line_id) and after_skip and line_state(beat_id, line_id) == STATE_COMPLETE:
 		return false
+	if line_state(beat_id, line_id) == STATE_SHOWN:
+		# Already up, or replaced and waiting to come back: update in place.
+		if not vars.is_empty():
+			_line_vars[key] = vars.duplicate()
+			if beat_id == active_beat_id and line_id == active_line_id:
+				hint_changed.emit()
+		if already_done:
+			_complete_line(beat_id, line_id)
+		return beat_id == active_beat_id and line_id == active_line_id
 	if already_done:
 		_set_line(beat_id, line_id, STATE_COMPLETE)
 		_refresh_beat(beat_id)
-		if active_beat_id == beat_id and active_line_id == line_id:
-			_clear_visible()
 		hint_changed.emit()
 		return false
 	if hide_hints and not unskippable:
@@ -100,17 +155,11 @@ func offer(beat_id: String, line_id: String = "", already_done: bool = false, va
 		_refresh_beat(beat_id)
 		hint_changed.emit()
 		return false
-	if String(beat["kind"]) == "ordered" and not _ordered_prereqs_met(beat):
+	if not ignore_order and String(beat["kind"]) == "ordered" and not _ordered_prereqs_met(beat):
 		return false
 	# One hint at a time: a later offer replaces the visible line. The
-	# displaced line stays "shown" and is not auto-completed (GE-2 can re-offer
-	# or complete it).
-	active_beat_id = beat_id
-	active_line_id = line_id
-	active_vars = vars.duplicate()
-	_set_line(beat_id, line_id, STATE_SHOWN)
-	if state_of(beat_id) == STATE_UNSEEN or state_of(beat_id) == STATE_SKIPPED and after_skip:
-		_state[beat_id] = STATE_SHOWN
+	# displaced line stays `shown`; it comes back when this one ends.
+	_present(beat_id, line_id, vars)
 	hint_changed.emit()
 	return true
 
@@ -126,11 +175,7 @@ func complete(beat_id: String = "", line_id: String = "") -> void:
 		if beat.is_empty():
 			return
 		line_id = String((beat["lines"][0] as Dictionary)["id"])
-	_set_line(beat_id, line_id, STATE_COMPLETE)
-	_refresh_beat(beat_id)
-	if active_beat_id == beat_id and active_line_id == line_id:
-		_clear_visible()
-	hint_changed.emit()
+	_complete_line(beat_id, line_id)
 
 
 func dismiss() -> void:
@@ -138,10 +183,28 @@ func dismiss() -> void:
 		return
 	if active_line_unskippable():
 		return
-	_set_line(active_beat_id, active_line_id, STATE_SKIPPED)
-	_refresh_beat(active_beat_id)
-	_clear_visible()
+	var bid := active_beat_id
+	var lid := active_line_id
+	_set_line(bid, lid, STATE_SKIPPED)
+	_refresh_beat(bid)
+	_end_visible()
 	hint_changed.emit()
+
+
+## Advance the hint clock by sim ticks. A visible line with
+## `complete_after_ticks` completes once it has been visible that long.
+func advance(ticks: int) -> void:
+	if ticks <= 0 or not has_visible_hint() or not is_ready():
+		return
+	var line: Dictionary = def.line(active_beat_id, active_line_id)
+	var limit: int = int(line.get("complete_after_ticks", 0))
+	if limit <= 0:
+		return
+	var key := _line_key(active_beat_id, active_line_id)
+	var age: int = int(_line_age.get(key, 0)) + ticks
+	_line_age[key] = age
+	if age >= limit:
+		_complete_line(active_beat_id, active_line_id)
 
 
 ## Persistent "Hide hints": skip every remaining skippable line and beat.
@@ -161,7 +224,7 @@ func hide_all_hints() -> void:
 			_set_line(bid, lid, STATE_SKIPPED)
 		_refresh_beat(bid)
 	if has_visible_hint() and not active_line_unskippable():
-		_clear_visible()
+		_end_visible()
 	hint_changed.emit()
 
 
@@ -169,6 +232,61 @@ func hide_all_hints() -> void:
 ## board action. Callers in GE-2 must not add one either.
 func blocks_world() -> bool:
 	return false
+
+
+func _complete_line(beat_id: String, line_id: String) -> void:
+	_set_line(beat_id, line_id, STATE_COMPLETE)
+	_refresh_beat(beat_id)
+	if active_beat_id == beat_id and active_line_id == line_id:
+		_end_visible()
+	hint_changed.emit()
+
+
+func _present(beat_id: String, line_id: String, vars: Dictionary) -> void:
+	var key := _line_key(beat_id, line_id)
+	active_beat_id = beat_id
+	active_line_id = line_id
+	if not vars.is_empty() or not _line_vars.has(key):
+		_line_vars[key] = vars.duplicate()
+	var was_shown: bool = line_state(beat_id, line_id) == STATE_SHOWN
+	_set_line(beat_id, line_id, STATE_SHOWN)
+	if not was_shown and not _shown_order.has(key):
+		_shown_order.append(key)
+	var bs := state_of(beat_id)
+	if bs == STATE_UNSEEN or bs == STATE_SKIPPED:
+		_state[beat_id] = STATE_SHOWN
+
+
+## The visible hint ended (completed or dismissed): bring back the oldest line
+## that is still `shown`. If its completion has already happened it is marked
+## complete with no prompt and the next one is tried.
+func _end_visible() -> void:
+	active_beat_id = ""
+	active_line_id = ""
+	_reoffer_oldest_shown()
+
+
+func _reoffer_oldest_shown() -> void:
+	var guard: int = _shown_order.size() + 1
+	while guard > 0:
+		guard -= 1
+		var pick := ""
+		for key in _shown_order:
+			if String(_state.get(key, STATE_UNSEEN)) == STATE_SHOWN:
+				pick = key
+				break
+		if pick == "":
+			return
+		var parts := pick.split("/")
+		var bid := String(parts[0])
+		var lid := String(parts[1])
+		if completion_check.is_valid() and bool(completion_check.call(bid, lid)):
+			_set_line(bid, lid, STATE_COMPLETE)
+			_refresh_beat(bid)
+			continue
+		active_beat_id = bid
+		active_line_id = lid
+		return
 
 
 func _ordered_prereqs_met(beat: Dictionary) -> bool:
@@ -226,21 +344,16 @@ func _refresh_beat(beat_id: String) -> void:
 		_state[beat_id] = STATE_SHOWN
 
 
-func _clear_visible() -> void:
-	active_beat_id = ""
-	active_line_id = ""
-	active_vars = {}
-
-
 func _line_key(beat_id: String, line_id: String) -> String:
 	return "%s/%s" % [beat_id, line_id]
 
 
 func _apply_vars(raw: String, vars: Dictionary) -> String:
 	var out := raw
-	if not vars.has("level"):
-		vars = vars.duplicate()
-		vars["level"] = 2
-	for key in vars.keys():
-		out = out.replace("{%s}" % String(key), str(vars[key]))
+	var use: Dictionary = vars.duplicate()
+	# {level} is the new Lp passed by the offer; 2 is only a fallback.
+	if not use.has("level"):
+		use["level"] = 2
+	for key in use.keys():
+		out = out.replace("{%s}" % String(key), str(use[key]))
 	return out

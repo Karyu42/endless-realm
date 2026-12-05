@@ -80,6 +80,7 @@ static func from_json(d: Dictionary) -> OnboardingDef:
 				"android": android,
 				"unskippable": bool(line.get("unskippable", false)),
 				"shows_after_skip": bool(line.get("shows_after_skip", false)),
+				"complete_after_ticks": int(line.get("complete_after_ticks", 0)),
 			})
 		var beat := {
 			"id": bid,

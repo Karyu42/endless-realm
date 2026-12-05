@@ -102,7 +102,8 @@
         },
         {
           "id": "level_up",
-          "desktop": "You reached level {level}. Your health and power grew. There is no level cap."
+          "desktop": "You reached level {level}. Your health and power grew. There is no level cap.",
+          "complete_after_ticks": 120
         }
       ]
     },
