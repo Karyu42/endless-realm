@@ -470,6 +470,43 @@ func test_instance_row_shows_a_non_empty_display_name() -> void:
 	assert_eq(InstanceRowFormat.format(missing, _ui).find("The Hearth"), -1)
 
 
+func test_instance_row_hides_counts_when_capacity_or_admitted_is_absent() -> void:
+	var listing = PB.InstanceList.new()
+	var info = listing.add_instances()
+	info.set_instance(1)
+	info.set_base_level(10)
+	info.set_display_name("The Hearth")
+	var rows: Array = SnapshotDecode.instances_from_list(listing)
+	assert_eq(rows.size(), 1)
+	assert_false(rows[0].has("capacity"))
+	assert_false(rows[0].has("admitted_count"))
+	var hidden: String = InstanceRowFormat.format(rows[0], _ui)
+	assert_eq(hidden.find("The Hearth"), 0)
+	assert_string_contains(hidden, "E10")
+	assert_eq(hidden.find("/"), -1, "no invented count when both fields are absent")
+	# display_name stays literal; an empty name is not invented.
+	assert_eq(String(rows[0]["display_name"]), "The Hearth")
+	var nameless: Dictionary = (rows[0] as Dictionary).duplicate()
+	nameless["display_name"] = ""
+	assert_eq(InstanceRowFormat.format(nameless, _ui).find("The Hearth"), -1)
+
+	info.set_capacity(16)
+	info.set_admitted_count(3)
+	rows = SnapshotDecode.instances_from_list(listing)
+	var shown: String = InstanceRowFormat.format(rows[0], _ui)
+	assert_eq(shown.find("The Hearth"), 0)
+	assert_string_contains(shown, "The Hearth  E10  3/16")
+
+	info.set_admitted_count(0)
+	rows = SnapshotDecode.instances_from_list(listing)
+	assert_string_contains(InstanceRowFormat.format(rows[0], _ui), "0/16")
+
+	var stripped: Dictionary = (rows[0] as Dictionary).duplicate()
+	stripped.erase("capacity")
+	stripped.erase("admitted_count")
+	assert_eq(InstanceRowFormat.format(stripped, _ui).find("/"), -1)
+
+
 func test_client_world_source_copies_zone_fields() -> void:
 	var client := LobbyClient.new()
 	var s = PB.Snapshot.new()
