@@ -3226,6 +3226,29 @@ func _maybe_lift_empty_arena(sim_tick: int) -> void:
 		_reset_abandoned_boss_fight(sim_tick)
 	elif _boss_n_peak > 0:
 		_boss_n_peak = 0
+		_clear_boss_projectiles()
+
+
+## Removes what the boss and its adds have in flight (bullets, hazards, beams,
+## echoes, walls and running pattern jobs). Other sources are left alone and the
+## fight state is not touched.
+func _clear_boss_projectiles() -> void:
+	var ids := {}
+	for e in _enemies:
+		if e.is_boss() or e.summoned:
+			ids[e.id] = true
+	var write: int = 0
+	for b in _pattern_bullets:
+		if not ids.has(b.source_id):
+			_pattern_bullets[write] = b
+			write += 1
+	_pattern_bullets.resize(write)
+	for id in ids:
+		_cancel_jobs_from(id)
+		_cancel_beams_from(id)
+		_cancel_echoes_from(id)
+		_cancel_walls_from(id)
+		_cancel_hazards_from(id)
 
 
 func _reset_abandoned_boss_fight(sim_tick: int) -> void:
