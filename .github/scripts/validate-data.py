@@ -482,6 +482,130 @@ def check_dungeon_doc(doc, stem, enemy_ids):
     return msgs
 
 
+# --- overworld.md §6/§7 (G-OW2): wilds.json ---
+# overworld.md lists these enemies in wilds.json before their rows exist in enemies.json. Each is
+# waiting on the claim named here. An id in this set may be unresolved; any other roster or elite
+# id must resolve (§7 test 5). Remove an id once its row lands: it then resolves like the rest.
+WILDS_ENEMY_IDS_PENDING = frozenset({
+    # G-OW1 (client/ow-enemies, #158)
+    "brine_skitter", "undertow_hulk", "briarhorn_stag", "gravelamp_sexton",
+    # dungeon-2 GE-6 (client/orrery-trash, #155)
+    "lumen_eel", "mirror_cantor", "gearclaw_crab", "spyglass_sentry", "glasswater_seer",
+    # content §2.2 Verdant enemies and the Matron: no enemies.json rows yet (they need the charge,
+    # kite and dive AI of content §3)
+    "mossback_boar", "reedling_slinger", "thornwing_harrier", "mirebell_matron",
+})
+
+
+def wilds_ring_level(r):
+    """content §2.1: e(r) = clamp(20 - floor(r / 6), 1, 20)."""
+    return max(1, min(20, 20 - int(r // 6)))
+
+
+def check_wilds_doc(doc, enemy_ranks, pending=frozenset(), where="wilds.json"):
+    """Messages for wilds.json: ring geometry, roster weights, enemy ids, and elite lairs."""
+    msgs = []
+    reach = doc.get("reach") or {}
+    radius = float(reach.get("radius", 0.0))
+    gate = reach.get("gate") or {}
+    gx, gy = float(gate.get("x", 0.0)), float(gate.get("y", 0.0))
+    free = float(gate.get("spawn_free_radius", 0.0))
+    arrival = gate.get("arrival") or [0.0, 0.0]
+    if len(arrival) == 2 and (arrival[0] ** 2 + arrival[1] ** 2) ** 0.5 >= radius:
+        msgs.append(f"{where}: reach.gate.arrival {arrival} is not inside the Reach (radius {radius})")
+    scale = reach.get("population_scale") or []
+    for i, row in enumerate(scale):
+        want_first = i == 0
+        if want_first and row.get("from_players") != 0:
+            msgs.append(f"{where}: reach.population_scale[0].from_players must be 0")
+        if i > 0 and (
+            row.get("from_players", 0) <= scale[i - 1].get("from_players", 0)
+            or row.get("mult", 0) <= scale[i - 1].get("mult", 0)
+        ):
+            msgs.append(f"{where}: reach.population_scale[{i}] must rise in from_players and mult")
+
+    def resolves(eid):
+        return eid in enemy_ranks or eid in pending
+
+    biomes = doc.get("biomes") or []
+    parities = sorted(b.get("reach_parity") for b in biomes)
+    if parities != [0, 1]:
+        msgs.append(f"{where}: biomes must cover reach_parity 0 and 1 once each, got {parities}")
+    shapes = []
+    ring_by_number = {}
+    for b in biomes:
+        bid = b.get("id", "?")
+        rings = b.get("rings") or []
+        if [r.get("ring") for r in rings] != [1, 2, 3, 4]:
+            msgs.append(f"{where}: biome {bid!r} rings must be numbered 1, 2, 3, 4 in order")
+        shapes.append([(r.get("r_min"), r.get("r_max"), r.get("population")) for r in rings])
+        prev_min = radius
+        for r in rings:
+            n = r.get("ring")
+            ring_by_number.setdefault(n, r)
+            if r.get("r_max") != prev_min:
+                msgs.append(
+                    f"{where}: biome {bid!r} ring {n} r_max {r.get('r_max')} must meet the ring "
+                    f"outside it at {prev_min}"
+                )
+            prev_min = r.get("r_min", 0.0)
+            roster = r.get("roster") or []
+            total = sum(int(m.get("w", 0)) for m in roster)
+            if total != 100:
+                msgs.append(f"{where}: biome {bid!r} ring {n} roster weights sum to {total}, expected 100")
+            ids = [m.get("enemy_id") for m in roster]
+            if len(set(ids)) != len(ids):
+                msgs.append(f"{where}: biome {bid!r} ring {n} roster lists an enemy twice")
+            for m in roster:
+                eid = m.get("enemy_id")
+                if not resolves(eid):
+                    msgs.append(f"{where}: biome {bid!r} ring {n} enemy_id {eid!r} is not in enemies.json")
+                elif eid in enemy_ranks and enemy_ranks[eid] != "normal":
+                    msgs.append(
+                        f"{where}: biome {bid!r} ring {n} enemy_id {eid!r} is {enemy_ranks[eid]}, "
+                        "rosters hold normal enemies (elites use lairs)"
+                    )
+        if rings and rings[-1].get("r_min") != 0.0:
+            msgs.append(f"{where}: biome {bid!r} innermost ring must start at r_min 0")
+    if len({json.dumps(x) for x in shapes}) > 1:
+        msgs.append(f"{where}: every biome must use the same ring radii and populations")
+
+    seen_elites = set()
+    for e in doc.get("elites") or []:
+        eid = e.get("enemy_id")
+        if eid in seen_elites:
+            msgs.append(f"{where}: elite {eid!r} is listed twice")
+        seen_elites.add(eid)
+        if not resolves(eid):
+            msgs.append(f"{where}: elite enemy_id {eid!r} is not in enemies.json")
+        elif eid in enemy_ranks and enemy_ranks[eid] != "elite":
+            msgs.append(f"{where}: elite enemy_id {eid!r} has rank {enemy_ranks[eid]!r}, expected 'elite'")
+        ring = ring_by_number.get(e.get("ring"))
+        if ring is None:
+            msgs.append(f"{where}: elite {eid!r} names ring {e.get('ring')}, which does not exist")
+            continue
+        lairs = e.get("lairs") or []
+        if int(e.get("alive", 0)) > len(lairs):
+            msgs.append(f"{where}: elite {eid!r} has alive {e.get('alive')} but only {len(lairs)} lairs")
+        import math
+        for i, lair in enumerate(lairs):
+            r = float(lair.get("r", 0.0))
+            a = math.radians(float(lair.get("angle_deg", 0.0)))
+            # Half-open rings; the outermost ring also owns r == radius (content §2.1).
+            top_ok = r <= ring["r_max"] if ring["r_max"] == radius else r < ring["r_max"]
+            if not (ring["r_min"] <= r and top_ok):
+                msgs.append(
+                    f"{where}: elite {eid!r} lair [{i}] r {r} is outside ring {e.get('ring')} "
+                    f"({ring['r_min']} to {ring['r_max']})"
+                )
+            x, y = r * math.cos(a), r * math.sin(a)  # angle 0 = +X, clockwise; +Y is down
+            if math.hypot(x - gx, y - gy) < free:
+                msgs.append(
+                    f"{where}: elite {eid!r} lair [{i}] is within {free} tiles of the gate"
+                )
+    return msgs
+
+
 # --- classes-2.md §9 (C2-G1): weapons.json against classes.json and loot.json ---
 def check_weapons_doc(weapons_doc, classes_doc, loot_doc, where="weapons.json"):
     """Messages for weapons.json: ids, owning class, and agreement with classes.json and loot.json."""
@@ -651,6 +775,30 @@ if enemy_ids:
         for m in check_sealed_relocate(doc, stem):
             err(m)
 
+# wilds.json (overworld.md §7 tests 5 and 6).
+wilds_path = root / "wilds.json"
+if wilds_path.exists() and enemy_ids:
+    _ranks = {
+        str(e.get("id")): str(e.get("rank", "normal"))
+        for e in enemies_doc.get("enemies") or []
+        if isinstance(e, dict) and e.get("id")
+    }
+    _wilds = json.loads(wilds_path.read_text(encoding="utf-8"))
+    for m in check_wilds_doc(_wilds, _ranks, WILDS_ENEMY_IDS_PENDING):
+        err(m)
+    _used = {
+        m.get("enemy_id")
+        for b in _wilds.get("biomes") or []
+        for r in b.get("rings") or []
+        for m in r.get("roster") or []
+    } | {e.get("enemy_id") for e in _wilds.get("elites") or []}
+    _waiting = sorted(i for i in _used if i not in _ranks)
+    if _waiting:
+        print(f"note: wilds.json enemy ids not in enemies.json yet (allowed, pending): {', '.join(_waiting)}")
+    _stale = sorted(i for i in WILDS_ENEMY_IDS_PENDING if i not in _used)
+    if _stale:
+        err(f"WILDS_ENEMY_IDS_PENDING lists ids wilds.json does not use: {', '.join(_stale)}")
+
 # The checks themselves must flag bad input.
 if check_pattern_types([{"id": "x", "type": "swirl"}]) == []:
     err("check_pattern_types accepted an unknown pattern type")
@@ -688,6 +836,57 @@ if check_dungeon_doc({"id": "a", "rooms": [{"id": "r", "spawns": [{"enemy_id": "
     err("check_dungeon_doc rejected a known enemy id")
 if check_dungeon_doc({"id": "b", "rooms": []}, "a", {"e"}) == []:
     err("check_dungeon_doc accepted an id that differs from the file name")
+
+def _wilds_ok():
+    return json.loads(json.dumps(json.loads((root / "wilds.json").read_text(encoding="utf-8"))))
+
+
+if wilds_path.exists():
+    _r = {"x": "normal"}
+    _w = _wilds_ok()
+    _elite_ids = {e.get("enemy_id") for e in _wilds_ok()["elites"]}
+    _all = {
+        str(e.get("id")): str(e.get("rank", "normal"))
+        for e in (enemies_doc.get("enemies") if "enemies_doc" in globals() else None) or []
+        if isinstance(e, dict) and e.get("id")
+    }
+    _all.update({i: ("elite" if i in _elite_ids else "normal") for i in WILDS_ENEMY_IDS_PENDING})
+    if check_wilds_doc(_w, _all) != []:
+        err("check_wilds_doc rejected the shipped wilds.json with every id known")
+    _w = _wilds_ok()
+    _w["biomes"][0]["rings"][0]["roster"][0]["w"] = 59
+    if not any("sum to 99" in m for m in check_wilds_doc(_w, _all)):
+        err("check_wilds_doc accepted roster weights that do not sum to 100")
+    _w = _wilds_ok()
+    _w["biomes"][0]["rings"][0]["roster"][0]["enemy_id"] = "zz"
+    if not any("'zz'" in m for m in check_wilds_doc(_w, _all)):
+        err("check_wilds_doc accepted an unknown roster enemy id")
+    _w = _wilds_ok()
+    _w["elites"][0]["enemy_id"] = "zz"
+    if not any("'zz'" in m for m in check_wilds_doc(_w, _all)):
+        err("check_wilds_doc accepted an unknown elite enemy id")
+    _w = _wilds_ok()
+    _w["elites"][0]["lairs"][0]["r"] = 40.0
+    if not any("outside ring" in m for m in check_wilds_doc(_w, _all)):
+        err("check_wilds_doc accepted a lair outside its ring")
+    _w = _wilds_ok()
+    _w["elites"][0]["ring"] = 1
+    _w["elites"][0]["lairs"][0] = {"r": 118.0, "angle_deg": 90}
+    if not any("gate" in m for m in check_wilds_doc(_w, _all)):
+        err("check_wilds_doc accepted a lair next to the gate")
+    _w = _wilds_ok()
+    _w["biomes"][1]["rings"][1]["r_max"] = 91.0
+    if not any("must meet" in m for m in check_wilds_doc(_w, _all)):
+        err("check_wilds_doc accepted rings that do not meet")
+    _w = _wilds_ok()
+    if not any("rosters hold normal" in m for m in check_wilds_doc(_w, {**_all, "burrmite": "elite"})):
+        err("check_wilds_doc accepted an elite in a roster")
+    _w = _wilds_ok()
+    if not any("expected 'elite'" in m for m in check_wilds_doc(_w, {**_all, "briarhorn_stag": "normal"})):
+        err("check_wilds_doc accepted a non-elite as an elite")
+    if not any("not in enemies.json" in m for m in check_wilds_doc(_wilds_ok(), {"burrmite": "normal"})):
+        err("check_wilds_doc accepted ids that are neither known nor pending")
+
 
 _SEALED_DOC = {
     "id": "a",

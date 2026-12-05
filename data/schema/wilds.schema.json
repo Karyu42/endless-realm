@@ -1,0 +1,319 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://endless-realm.local/schema/wilds.schema.json",
+  "title": "Endless Realm overworld Reaches: rings, biomes, population and elite lairs (overworld.md \u00a76, claim G-OW2)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "reach",
+    "biomes",
+    "elites"
+  ],
+  "properties": {
+    "reach": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "e_per_reach",
+        "e_max",
+        "gate",
+        "radius",
+        "idle_close_ticks",
+        "join_floor",
+        "population_scale",
+        "surplus_despawn_ticks",
+        "respawn_ticks",
+        "respawn_min_player_distance",
+        "pack_radius",
+        "min_enemy_spacing"
+      ],
+      "properties": {
+        "e_per_reach": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Levels added per Reach (E(k, r) = e_per_reach * k + e(r))."
+        },
+        "e_max": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Upper clamp for E."
+        },
+        "gate": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "x",
+            "y",
+            "arrival",
+            "spawn_free_radius"
+          ],
+          "properties": {
+            "x": {
+              "type": "number"
+            },
+            "y": {
+              "type": "number"
+            },
+            "arrival": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 2,
+              "maxItems": 2,
+              "description": "[x, y] where a character arrives, inside the Reach."
+            },
+            "spawn_free_radius": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Nothing spawns within this many tiles of the gate."
+            }
+          }
+        },
+        "radius": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Radius of one Reach in tiles."
+        },
+        "idle_close_ticks": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Ticks a Reach with k >= 1 sleeps after its last character leaves."
+        },
+        "join_floor": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "numer",
+            "denom"
+          ],
+          "properties": {
+            "numer": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "denom": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "population_scale": {
+          "type": "array",
+          "minItems": 1,
+          "description": "f(n) steps: the last row whose from_players <= n gives the multiplier. Rows are ascending; the first starts at 0.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "from_players",
+              "mult"
+            ],
+            "properties": {
+              "from_players": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "mult": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          }
+        },
+        "surplus_despawn_ticks": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "respawn_ticks": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "respawn_min_player_distance": {
+          "type": "number",
+          "minimum": 0
+        },
+        "pack_radius": {
+          "type": "number",
+          "minimum": 0
+        },
+        "min_enemy_spacing": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "biomes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/biome"
+      }
+    },
+    "elites": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/elite"
+      }
+    }
+  },
+  "$defs": {
+    "biome": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "reach_parity",
+        "rings"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "reach_parity": {
+          "type": "integer",
+          "enum": [
+            0,
+            1
+          ],
+          "description": "The biome is used by Reaches k with k mod 2 equal to this."
+        },
+        "rings": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "items": {
+            "$ref": "#/$defs/ring"
+          }
+        }
+      }
+    },
+    "ring": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ring",
+        "name",
+        "r_min",
+        "r_max",
+        "population",
+        "roster"
+      ],
+      "properties": {
+        "ring": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "r_min": {
+          "type": "number",
+          "minimum": 0
+        },
+        "r_max": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "population": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Live normal enemies in the ring at f(n) = 1."
+        },
+        "roster": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "enemy_id",
+              "w"
+            ],
+            "properties": {
+              "enemy_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "w": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Spawn weight. A ring's weights sum to 100."
+              },
+              "pack": {
+                "type": "integer",
+                "minimum": 2,
+                "description": "Members spawned together; omitted for singles."
+              }
+            }
+          }
+        }
+      }
+    },
+    "elite": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enemy_id",
+        "ring",
+        "alive",
+        "respawn_ticks",
+        "lairs",
+        "announce"
+      ],
+      "properties": {
+        "enemy_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ring": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4
+        },
+        "alive": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Elites alive at a time, at that many of the lairs."
+        },
+        "respawn_ticks": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Ticks after the 5 s loot window ends."
+        },
+        "lairs": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "r",
+              "angle_deg"
+            ],
+            "properties": {
+              "r": {
+                "type": "number",
+                "minimum": 0
+              },
+              "angle_deg": {
+                "type": "number",
+                "minimum": 0,
+                "exclusiveMaximum": 360,
+                "description": "0 = +X, clockwise (+Y is down); the gate is at 90."
+              }
+            }
+          }
+        },
+        "announce": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  }
+}
