@@ -70,6 +70,18 @@ func class_def(id: String) -> ClassDef:
 	return classes.get(id, null) as ClassDef
 
 
+## Sorted ids of the classes a player may pick: every class not marked
+## `enabled: false` in classes.json.
+func pickable_class_ids() -> Array:
+	var ids: Array = []
+	for id in classes.keys():
+		var def: ClassDef = classes[id] as ClassDef
+		if def != null and def.enabled:
+			ids.append(String(id))
+	ids.sort()
+	return ids
+
+
 func ability(id: String) -> AbilityDef:
 	return abilities.get(id, null) as AbilityDef
 
