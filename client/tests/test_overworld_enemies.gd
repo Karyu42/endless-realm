@@ -389,6 +389,22 @@ func test_each_pattern_keeps_its_own_volley_count() -> void:
 	assert_eq(int(h.pattern_volleys.get("hulk_surge", 0)), h.volley_index)
 
 
+func test_sentinel_lantern_ring_turns_15_degrees_per_ring_volley() -> void:
+	# content §3: lantern_ring is rotated +15 deg from the last ring, so the
+	# fan volleys between rings do not count toward the rotation.
+	var ctx := _fight("gloomlantern_sentinel", 8.0)
+	var volleys := _collect_volleys(ctx, 6)
+	assert_eq(volleys.size(), 6)
+	var rings: Array = []
+	for v in volleys:
+		var shots: Array = v["bullets"]
+		if shots.size() > 0 and shots[0].pattern_id == "lantern_ring":
+			rings.append(shots[0].angle_rad)
+	assert_gte(rings.size(), 3)
+	for i in range(1, rings.size()):
+		assert_almost_eq(_angle_diff(rings[i], rings[i - 1]), deg_to_rad(15.0), 1e-9)
+
+
 func test_briarhorn_stag_hoofbeat_turns_15_degrees_per_ring_volley() -> void:
 	# Each pattern counts its own volleys: the 3rd, 6th and 9th volleys are the
 	# 1st, 2nd and 3rd rings, so they start at 0, 15 and 30 degrees.
