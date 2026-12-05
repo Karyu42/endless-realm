@@ -1,0 +1,29 @@
+{
+  "weapons": [
+    {
+      "id": "spindle_quoit",
+      "name": "Spindle Quoit",
+      "class_id": "spindlewright",
+      "type": "returning_disc",
+      "base_damage": 22,
+      "speed": 12.0,
+      "out_range": 6.0,
+      "size": "M",
+      "pierce": "all",
+      "max_hits_per_leg": 1,
+      "return_catch_radius": 0.5,
+      "max_life_ticks": 40
+    },
+    {
+      "id": "cinder_scythe",
+      "name": "Cinder Scythe",
+      "class_id": "kilnsworn",
+      "type": "arc_sweep",
+      "base_damage": 28,
+      "radius": 2.6,
+      "arc_deg": 100,
+      "line_of_sight": true,
+      "swing_visual_ticks": 3
+    }
+  ]
+}

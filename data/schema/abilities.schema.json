@@ -27,7 +27,12 @@
               "heal_radius_tiles": { "type": "number", "minimum": 0 },
               "heal_max_hp_frac": { "type": "number", "minimum": 0, "maximum": 1 },
               "blink_tiles": { "type": "number", "minimum": 0 },
-              "invuln_ticks": { "type": "integer", "minimum": 0 }
+              "invuln_ticks": { "type": "integer", "minimum": 0 },
+              "bullet_clear_radius_tiles": { "type": "number", "exclusiveMinimum": 0 },
+              "pool_range_tiles": { "type": "number", "exclusiveMinimum": 0 },
+              "pool_radius_tiles": { "type": "number", "exclusiveMinimum": 0 },
+              "slow_mult_normal": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+              "slow_mult_elite": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 }
             }
           },
           {
@@ -41,6 +46,16 @@
           {
             "if": { "type": "object", "properties": { "id": { "const": "slipstep" } }, "required": ["id"] },
             "then": { "required": ["blink_tiles", "invuln_ticks"] }
+          },
+          {
+            "if": { "type": "object", "properties": { "id": { "const": "hush_ring" } }, "required": ["id"] },
+            "then": { "required": ["bullet_clear_radius_tiles"] }
+          },
+          {
+            "if": { "type": "object", "properties": { "id": { "const": "slagpool" } }, "required": ["id"] },
+            "then": {
+              "required": ["pool_range_tiles", "pool_radius_tiles", "duration_ticks", "slow_mult_normal", "slow_mult_elite"]
+            }
           }
         ]
       }
