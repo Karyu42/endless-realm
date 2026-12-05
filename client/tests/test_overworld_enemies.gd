@@ -495,20 +495,19 @@ func test_sexton_second_embers_volley_locks_its_own_aim() -> void:
 			_angle_diff(emits[15 + i]["angle"], first + deg_to_rad(20.0) * float(i)), 0.0, 1e-9)
 
 
-func test_spirals_that_ask_to_re_aim_still_follow_the_target() -> void:
-	# wisp_spiral and warden_spiral keep their old behaviour through an explicit
-	# reaim flag; a spiral without it (sexton_embers) is locked.
-	assert_true(_pattern("wisp_spiral").reaim)
-	assert_true(_pattern("warden_spiral").reaim)
-	assert_false(_pattern("sexton_embers").reaim)
-	var emits := _spiral_emits_with_moving_target("cinderwisp", "wisp_spiral", 6.0, 200)
-	assert_gte(emits.size(), 4)
-	var steps_off_lock := 0
-	for i in range(1, emits.size()):
-		var locked_would_be: float = float(emits[0]["angle"]) + deg_to_rad(25.0) * float(i)
-		if absf(_angle_diff(emits[i]["angle"], locked_would_be)) > deg_to_rad(1.0):
-			steps_off_lock += 1
-	assert_gt(steps_off_lock, 0, "a re-aiming spiral does not hold its first angle")
+func test_every_spiral_locks_its_aim_when_the_volley_starts() -> void:
+	# Arm 0 points at the target on emit 0; every later emit adds the fixed
+	# per-emit step to that locked angle, even while the target moves.
+	for spec in [["cinderwisp", "wisp_spiral", 6.0, 25.0], ["gravelamp_sexton", "sexton_embers", 8.0, 20.0]]:
+		assert_false(_pattern(spec[1]).reaim, "%s carries no reaim flag" % spec[1])
+		var emits := _spiral_emits_with_moving_target(spec[0], spec[1], spec[2], 200)
+		assert_gte(emits.size(), 4, spec[1])
+		for i in range(1, emits.size()):
+			if int(emits[i]["tick"]) - int(emits[i - 1]["tick"]) > 10:
+				break # next volley starts and locks anew
+			assert_almost_eq(
+				_angle_diff(emits[i]["angle"], float(emits[0]["angle"]) + deg_to_rad(spec[3]) * float(i)), 0.0, 1e-9, spec[1])
+	assert_false(_pattern("warden_spiral").reaim)
 
 
 func test_gravelamp_sexton_embers_is_a_two_arm_spiral_for_three_seconds() -> void:
