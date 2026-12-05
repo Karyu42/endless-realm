@@ -29,6 +29,13 @@ func uint32() -> int:
 	return ((_lshr64(xorshifted, rot) & MASK32) | left) & MASK32
 
 
+## Uniform pick in 0 .. n-1 as uint32() % n, matching existing pattern rolls.
+func bounded(n: int) -> int:
+	if n <= 0:
+		return 0
+	return int(uint32() % (n as int))
+
+
 static func _add64(a: int, b: int) -> int:
 	# Signed wrap of two's complement is the same as uint64 wrap.
 	return a + b
