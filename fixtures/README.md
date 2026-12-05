@@ -102,6 +102,15 @@ is the emit index (0, 1, 2…): arm *i* fires at
 `angle_offset_per_repeat_deg` is applied to the child volley. Hazard patterns
 emit no bullets.
 
+## Tether
+
+`type: tether` (dungeon-2.md §3.5) draws with `pcg32_init(seed, 1)` then
+`uint32() % n` once for the first player in the living-in-arena list sorted
+by entity id, and once for the second player over the remaining eligible
+ids. With 3 or more living players the previous unordered pair is excluded
+from the second roll when that still leaves a candidate. Goldens are
+`fixtures/tethers/pairs.json`. This stream is separate from v1 ring-skip draws.
+
 ## Gear
 
 JSON in `fixtures/gear/`. This directory is **not** read by the PCG32 or

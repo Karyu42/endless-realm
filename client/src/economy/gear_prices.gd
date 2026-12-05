@@ -70,3 +70,32 @@ func vendor_glint(tier: int) -> int:
 ## Highest tier the vendor sells to a character of real level lp.
 func vendor_max_tier(lp: int, scaling: SimScaling) -> int:
 	return maxi(0, scaling.t_star(lp) + _gt.vendor_max_tier_offset)
+
+
+func batch_max() -> int:
+	return _gt.tier_up_batch_max if _gt.tier_up_batch_max > 0 else 1000
+
+
+## Sum of per-step costs for k steps from `from_tier`. Rejects a bad k
+## (or a climb past t_max) before any step is costed. Never forms from_tier+k
+## when that add would pass t_max or wrap.
+func batch_cost(from_tier: int, k: int) -> Dictionary:
+	if k < 1 or k > batch_max():
+		return {"ok": false, "error": "INVALID_STEPS", "dust": 0, "glint": 0, "new_tier": from_tier}
+	if from_tier < 0 or from_tier > _t_max:
+		return {"ok": false, "error": "INVALID_ITEM", "dust": 0, "glint": 0, "new_tier": from_tier}
+	if k > _t_max - from_tier:
+		return {"ok": false, "error": "TIER_MAX", "dust": 0, "glint": 0, "new_tier": from_tier}
+	var dust: int = 0
+	var glint: int = 0
+	for i in range(1, k + 1):
+		var into: int = from_tier + i
+		var d: int = tier_up_dust(into)
+		var g: int = tier_up_glint(into)
+		if d < 0 or g < 0:
+			return {"ok": false, "error": "INVALID_ITEM", "dust": 0, "glint": 0, "new_tier": from_tier}
+		if dust > Int64Math.MAX - d or glint > Int64Math.MAX - g:
+			return {"ok": false, "error": "INVALID_ITEM", "dust": 0, "glint": 0, "new_tier": from_tier}
+		dust += d
+		glint += g
+	return {"ok": true, "error": "", "dust": dust, "glint": glint, "new_tier": from_tier + k}
