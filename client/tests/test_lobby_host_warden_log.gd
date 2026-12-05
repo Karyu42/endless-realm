@@ -20,6 +20,22 @@ func _enable_debug(host: LobbyHost) -> void:
 	host.is_debug_build = func() -> bool: return true
 
 
+## Stand inside Warden's Sanctum on the official vault layout. The 6-room
+## pack spawns the boss here, not in Wick Kennels.
+func _sanctum_stand(dy: float = 0.0) -> Vector2:
+	var def: DungeonDef = DataCatalog.load_default().dungeon("hollowmere_vault")
+	var room := {}
+	if def != null:
+		for r in def.rooms:
+			if String(r.get("id", "")) == "warden_sanctum":
+				room = r
+				break
+	var origin: Array = room.get("origin", [0.0, 0.0])
+	var size: Array = room.get("size", [0.0, 0.0])
+	var cx := float(origin[0]) + float(size[0]) * 0.5
+	return Vector2(cx - 6.0, 6.0 + dy)
+
+
 func _parse(line: String) -> Dictionary:
 	var out := {}
 	var parts: PackedStringArray = line.split(" ")
@@ -132,7 +148,8 @@ func test_warden_log_lines_from_the_sim_and_collapse_notify() -> void:
 	assert_not_null(inst)
 	assert_true(inst.sim.warden_log_enabled(), "new dungeon sims get the sink")
 	var dest_id: int = inst.sim.alloc_player_id()
-	assert_true(inst.sim.add_player(dest_id, {"class_id": "thornguard", "x": 36.0, "y": 6.0}))
+	var stand := _sanctum_stand()
+	assert_true(inst.sim.add_player(dest_id, {"class_id": "thornguard", "x": stand.x, "y": stand.y}))
 	inst.sim.step()
 	var warden_id := 0
 	for e in inst.sim.snapshot().enemies:
@@ -178,9 +195,11 @@ func test_warden_log_full_fight_has_no_player_identity() -> void:
 	_host._create_loadtest_instance(0)
 	var inst: LobbyHost.HostInstance = _host._instance_by_portal["loadtest:0"]
 	var dest_id: int = inst.sim.alloc_player_id()
-	assert_true(inst.sim.add_player(dest_id, {"class_id": "thornguard", "x": 36.0, "y": 6.0}))
+	var stand := _sanctum_stand()
+	assert_true(inst.sim.add_player(dest_id, {"class_id": "thornguard", "x": stand.x, "y": stand.y}))
 	var dest2: int = inst.sim.alloc_player_id()
-	assert_true(inst.sim.add_player(dest2, {"class_id": "gleamwright", "x": 36.0, "y": 8.0}))
+	var stand2 := _sanctum_stand(2.0)
+	assert_true(inst.sim.add_player(dest2, {"class_id": "gleamwright", "x": stand2.x, "y": stand2.y}))
 	inst.sim.step()
 	var warden_id := 0
 	for e in inst.sim.snapshot().enemies:
