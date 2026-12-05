@@ -220,3 +220,81 @@ func test_vendor_offer_is_bounded_by_the_hosts_own_level() -> void:
 	assert_eq(_await_ledger(ws, 61), PB.LedgerCode.LEDGER_VENDOR_TIER)
 	assert_false(_host.ledger.session.items.has("v-%s-61" % _profile(pid)))
 	assert_eq(_host.ledger.character_level(_profile(pid)), 1)
+
+func test_vendor_limit_follows_the_hosts_recorded_level() -> void:
+	_host = _start_host(false)
+	var c: Dictionary = _connect()
+	var ws: WebSocketPeer = c["ws"]
+	var pid: int = int(c["pid"])
+	_fund(pid, 0, 100000)
+	_host.register_vendor_offer("offer-mid", "weapon", "thorn", 8)
+	var p: LobbyHost.HostPlayer = _host._find_player(pid)
+	# A fresh character is level 1, which is below this offer.
+	assert_eq(int(p.instance.sim.get_player(p.sim_id).level), 1)
+	var low = PB.ClientMessage.new()
+	low.new_vendor_buy().set_offer_id("offer-mid")
+	low.get_vendor_buy().set_request_id(71)
+	ws.put_packet(low.to_bytes())
+	assert_eq(_await_ledger(ws, 71), PB.LedgerCode.LEDGER_VENDOR_TIER)
+	# Raising the host's own character level raises the vendor limit.
+	# The request itself still has no level field.
+	p.instance.sim.get_player(p.sim_id).level = 50
+	var high = PB.ClientMessage.new()
+	high.new_vendor_buy().set_offer_id("offer-mid")
+	high.get_vendor_buy().set_request_id(72)
+	ws.put_packet(high.to_bytes())
+	assert_eq(_await_ledger(ws, 72), PB.LedgerCode.LEDGER_OK)
+	assert_eq(_host.ledger.character_level(_profile(pid)), 50)
+	assert_true(_host.ledger.session.items.has("v-%s-72" % _profile(pid)))
+
+
+func test_repeated_request_is_refused_outside_the_hearth() -> void:
+	_host = _start_host(false)
+	var c: Dictionary = _connect()
+	var ws: WebSocketPeer = c["ws"]
+	var pid: int = int(c["pid"])
+	var p: LobbyHost.HostPlayer = _host._find_player(pid)
+	_fund(pid, 1000, 1000)
+	assert_eq(_host.ledger.register_item("i1", _profile(pid), M, "weapon", "thorn", 0, true), LedgerStore.OK)
+	var first = PB.ClientMessage.new()
+	first.new_tier_up().set_item_uid("i1")
+	first.get_tier_up().set_steps(1)
+	first.get_tier_up().set_request_id(81)
+	ws.put_packet(first.to_bytes())
+	assert_eq(_await_ledger(ws, 81), PB.LedgerCode.LEDGER_OK)
+	assert_eq(_host.ledger.session.items["i1"]["tier"], 1)
+	# Leave the Hearth and send the same request again. The command is
+	# not allowed in this zone, even as a repeat of an earlier success.
+	p.gate_ready_tick = 0
+	_host._cross_zone_gate(p)
+	assert_true(p.instance.is_overworld(), "now outside the Hearth")
+	var again = PB.ClientMessage.new()
+	again.new_tier_up().set_item_uid("i1")
+	again.get_tier_up().set_steps(1)
+	again.get_tier_up().set_request_id(81)
+	ws.put_packet(again.to_bytes())
+	assert_eq(_await_ledger(ws, 81), PB.LedgerCode.LEDGER_COMMAND_NOT_ALLOWED)
+	assert_eq(_host.ledger.session.items["i1"]["tier"], 1, "no further change")
+
+
+func test_reused_request_id_across_commands_is_a_conflict() -> void:
+	_host = _start_host(false)
+	var c: Dictionary = _connect()
+	var ws: WebSocketPeer = c["ws"]
+	var pid: int = int(c["pid"])
+	_fund(pid, 1000, 1000)
+	assert_eq(_host.ledger.register_item("i1", _profile(pid), M, "weapon", "thorn", 0, true), LedgerStore.OK)
+	assert_eq(_host.ledger.register_item("i2", _profile(pid), M, "armor", "ward", 1, true), LedgerStore.OK)
+	var up = PB.ClientMessage.new()
+	up.new_tier_up().set_item_uid("i1")
+	up.get_tier_up().set_steps(1)
+	up.get_tier_up().set_request_id(91)
+	ws.put_packet(up.to_bytes())
+	assert_eq(_await_ledger(ws, 91), PB.LedgerCode.LEDGER_OK)
+	var salvage = PB.ClientMessage.new()
+	salvage.new_salvage().set_item_uid("i2")
+	salvage.get_salvage().set_request_id(91)
+	ws.put_packet(salvage.to_bytes())
+	assert_eq(_await_ledger(ws, 91), PB.LedgerCode.LEDGER_IDEMPOTENCY_CONFLICT)
+	assert_eq(_host.ledger.session.items["i2"]["state"], "LIVE")
+
