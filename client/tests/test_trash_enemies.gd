@@ -583,3 +583,151 @@ func test_deaggro_ends_a_tether_the_enemy_started() -> void:
 	sim.step()
 	assert_false(e.aggro)
 	assert_eq(sim.live_tethers().size(), 0)
+
+
+# --- the pack reset, item by item (GD ruling) ------------------------------------------------
+
+func _drop_aggro(sim: LocalSim, e: EnemyState) -> void:
+	_hold_player(sim, e.x + 40.0, e.y)
+	sim.step()
+	assert_false(e.aggro)
+
+
+func test_pack_reset_keeps_player_owned_effects() -> void:
+	var sim := _open_world_sim("lumen_eel", 30.0, 30.0, 35.0, 30.0)
+	var e: EnemyState = sim._enemies[0]
+	_step_eel_into_its_wake(sim, e, 2)
+	# Another enemy's bullets are not this encounter's.
+	sim.spawn_enemy("gearclaw_crab", 80.0, 80.0, 20)
+	var crab: EnemyState = sim._enemies[1]
+	sim._fire_pattern(crab, _catalog().pattern("crab_clack"), sim.tick(), 0.0, 0)
+	var crab_bullets: int = _bullets_of(sim, "crab_clack").size()
+	assert_gt(crab_bullets, 0)
+	# Player-owned: a shot in flight and ability state.
+	var pid: int = _pid(sim)
+	var player := sim.get_player(pid)
+	player.aim = PI
+	sim._spawn_projectile(player, sim.tick())
+	var shot: SimProjectile = sim.projectiles()[0]
+	var ability := sim._ability_of(pid)
+	ability.invuln_ticks = 30
+	ability.cooldown_ticks = 100
+	# Reset the Eel (nobody within its 12-tile range of the encounter).
+	player.x = e.x + 40.0
+	player.y = e.y
+	sim.step()
+	assert_false(e.aggro)
+	assert_eq(_bullets_of(sim, "eel_wake").size(), 0, "the encounter's own bullets are gone")
+	assert_true(sim.projectiles().has(shot), "the player's shot is untouched")
+	assert_false(shot.consumed)
+	assert_eq(ability.invuln_ticks, 29, "player ability state just keeps counting")
+	assert_eq(ability.cooldown_ticks, 99)
+	assert_eq(_bullets_of(sim, "crab_clack").size(), crab_bullets, "other enemies' bullets are untouched")
+
+
+func test_eel_stops_dashing_on_the_reset_tick() -> void:
+	var sim := _open_world_sim("lumen_eel", 30.0, 30.0, 35.0, 30.0)
+	var e: EnemyState = sim._enemies[0]
+	_step_eel_into_its_wake(sim, e, 1)
+	var before := Vector2(e.x, e.y)
+	_hold_player(sim, e.x + 40.0, e.y)
+	sim.step()
+	assert_false(e.aggro)
+	var moved: float = before.distance_to(Vector2(e.x, e.y))
+	# A dash tick moves 0.55 tiles; the walk home is at most 5.5 t/s = 0.275.
+	assert_lte(moved, 5.5 * SimConstants.TICK_DT + 1e-6, "no dash movement on the reset tick")
+	assert_almost_eq(e.seq_dash_dx, 0.0, 1e-9)
+	assert_almost_eq(e.seq_dash_dy, 0.0, 1e-9)
+
+
+func test_telegraph_is_cancelled_and_restarts_from_the_first_step() -> void:
+	var sim := _open_world_sim("lumen_eel", 30.0, 30.0, 35.0, 30.0)
+	var e: EnemyState = sim._enemies[0]
+	_step_to_aggro(sim, e)
+	for _i in range(60):
+		_hold_player(sim, e.x + 5.0, e.y)
+		sim.step()
+		if e.seq_index == 1 and e.seq_age >= 4:
+			break
+	assert_eq(e.seq_index, 1, "inside the telegraph")
+	_drop_aggro(sim, e)
+	assert_eq(e.seq_index, 0)
+	assert_eq(e.seq_age, 0)
+	# Re-aggro: the sequence starts over, so the telegraph takes its full 10 ticks again.
+	var guard := 0
+	while not e.aggro and guard < 10:
+		_hold_player(sim, e.x + 5.0, e.y)
+		sim.step()
+		guard += 1
+	assert_true(e.aggro)
+	# The aggro tick itself already ran the first telegraph tick.
+	var telegraph_ticks := 1 if e.seq_index == 1 else 0
+	for _i in range(30):
+		_hold_player(sim, e.x + 5.0, e.y)
+		sim.step()
+		if e.seq_index == 1:
+			telegraph_ticks += 1
+		elif telegraph_ticks > 0:
+			break
+	assert_eq(telegraph_ticks, 10, "a full telegraph after the reset, not the remainder of the old one")
+
+
+func test_pending_walls_and_cell_telegraphs_are_cancelled_by_the_reset() -> void:
+	var sim := _open_world_sim("lumen_eel", 30.0, 30.0, 35.0, 30.0)
+	var e: EnemyState = sim._enemies[0]
+	_step_to_aggro(sim, e)
+	sim._fire_pattern(e, _catalog().pattern("regent_walls"), sim.tick(), 0.0, 0)
+	sim._fire_pattern(e, _catalog().pattern("regent_tide"), sim.tick(), 0.0, 0)
+	assert_eq(sim.live_pending_walls().size(), 1)
+	assert_gt(sim.snapshot().hazards.size(), 0)
+	_drop_aggro(sim, e)
+	assert_eq(sim.live_pending_walls().size(), 0)
+	assert_eq(sim.snapshot().hazards.size(), 0)
+
+
+func test_leash_reset_clears_the_wake_too() -> void:
+	var sim := _open_world_sim("lumen_eel", 30.0, 30.0, 35.0, 30.0)
+	var e: EnemyState = sim._enemies[0]
+	_step_eel_into_its_wake(sim, e, 2)
+	# Pulled past the 16-tile leash with a player still inside the 12-tile de-aggro range.
+	e.x = e.home_x + 17.0
+	e.y = e.home_y
+	_hold_player(sim, e.x + 5.0, e.y)
+	sim.step()
+	assert_false(e.aggro, "leashed")
+	assert_eq(sim._pattern_jobs.size(), 0)
+	assert_eq(_bullets_of(sim, "eel_wake").size(), 0)
+	assert_eq(e.seq_index, 0)
+
+
+## First fire after aggro, in ticks counted from the tick aggro started.
+func _crab_first_fire_offset(sim: LocalSim, e: EnemyState) -> int:
+	var t0: int = -1
+	for _i in range(10):
+		_hold_player(sim, e.x + 6.0, e.y)
+		sim.step()
+		if e.aggro:
+			t0 = sim.tick() - 1
+			break
+	assert_gte(t0, 0)
+	for _i in range(100):
+		_hold_player(sim, e.x + 6.0, e.y)
+		sim.step()
+		if _bullets_of(sim, "crab_clack").size() > 0:
+			return sim.tick() - 1 - t0
+	return -1
+
+
+func test_timer_pattern_waits_a_full_interval_after_reaggro() -> void:
+	var sim := _open_world_sim("gearclaw_crab", 30.0, 30.0, 36.0, 30.0)
+	var e: EnemyState = sim._enemies[0]
+	var interval: int = e.def.fire_interval_ticks
+	var first: int = _crab_first_fire_offset(sim, e)
+	assert_gte(first, interval - 1, "the first aggro waits an interval")
+	assert_lte(first, interval + 1)
+	_drop_aggro(sim, e)
+	for _i in range(5):
+		_hold_player(sim, e.x + 40.0, e.y)
+		sim.step()
+	var again: int = _crab_first_fire_offset(sim, e)
+	assert_eq(again, first, "after re-aggro the timer waits the same full interval, with no instant fire")

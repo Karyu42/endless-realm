@@ -3407,6 +3407,7 @@ func _reset_wilds_encounter(e: EnemyState) -> void:
 	# n_peak reset is the Wilds rule only.
 	_clear_enemy_patterns(e)
 	_reset_sequence(e)
+	e.sidestep_left = 0
 	if _dungeon != null:
 		return
 	_apply_n_peak(e, 1)
