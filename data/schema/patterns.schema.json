@@ -113,7 +113,7 @@
               "type": "object",
               "properties": {
                 "type": {
-                  "const": "hazard"
+                  "const": "echo"
                 }
               },
               "required": [
@@ -122,11 +122,120 @@
             },
             "then": {
               "required": [
-                "shape",
-                "radius",
-                "placement",
-                "duration_ticks",
+                "delay_ticks",
+                "mode",
+                "child"
+              ],
+              "allOf": [
+                {
+                  "if": {
+                    "type": "object",
+                    "properties": {
+                      "mode": {
+                        "const": "points"
+                      }
+                    },
+                    "required": [
+                      "mode"
+                    ]
+                  },
+                  "then": {
+                    "required": [
+                      "points"
+                    ]
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "if": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "const": "wall"
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            "then": {
+              "required": [
+                "from_cycle",
+                "spacing",
+                "gap_width",
+                "gap_min",
+                "gap_max",
+                "gap_step",
+                "gap_shift_max",
+                "telegraph_ticks",
+                "speed",
+                "range",
+                "size",
+                "one_hit_per_target",
                 "damage_key"
+              ]
+            }
+          },
+          {
+            "if": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "const": "hazard"
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            "then": {
+              "allOf": [
+                {
+                  "required": [
+                    "shape",
+                    "placement",
+                    "duration_ticks",
+                    "damage_key"
+                  ]
+                },
+                {
+                  "if": {
+                    "properties": {
+                      "shape": {
+                        "const": "circle"
+                      }
+                    },
+                    "required": [
+                      "shape"
+                    ]
+                  },
+                  "then": {
+                    "required": [
+                      "radius"
+                    ]
+                  }
+                },
+                {
+                  "if": {
+                    "properties": {
+                      "shape": {
+                        "const": "cell"
+                      }
+                    },
+                    "required": [
+                      "shape"
+                    ]
+                  },
+                  "then": {
+                    "required": [
+                      "grid",
+                      "cell_size",
+                      "cells_per_wave"
+                    ]
+                  }
+                }
               ]
             }
           },
@@ -180,7 +289,9 @@
             "spiral",
             "burst",
             "hazard",
-            "beam"
+            "beam",
+            "echo",
+            "wall"
           ]
         },
         "count": {
@@ -301,7 +412,8 @@
         "shape": {
           "type": "string",
           "enum": [
-            "circle"
+            "circle",
+            "cell"
           ]
         },
         "radius": {
@@ -311,7 +423,8 @@
         "placement": {
           "type": "string",
           "enum": [
-            "under_targets"
+            "under_targets",
+            "grid_cells"
           ]
         },
         "max_targets": {
@@ -329,6 +442,37 @@
         "slow_pct": {
           "type": "number",
           "minimum": 0
+        },
+        "grid": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "cell_size": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "cells_per_wave": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "exclude_cells": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "max_edge_cells": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "no_repeat_prev": {
+          "type": "boolean"
         },
         "beams": {
           "type": "integer",
@@ -351,14 +495,72 @@
         },
         "alternate_dir": {
           "type": "boolean"
+        },
+        "delay_ticks": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "mirror_point",
+            "points"
+          ]
+        },
+        "points": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        "from_cycle": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "enum": [
+              "north",
+              "west"
+            ]
+          }
+        },
+        "spacing": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "gap_width": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "gap_min": {
+          "type": "number"
+        },
+        "gap_max": {
+          "type": "number"
+        },
+        "gap_step": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "gap_shift_max": {
+          "type": "number",
+          "minimum": 0
+        },
+        "one_hit_per_target": {
+          "type": "boolean"
         }
       }
     },
     "child_pattern": {
       "type": "object",
       "required": [
-        "type",
-        "trigger"
+        "type"
       ],
       "additionalProperties": false,
       "properties": {
@@ -494,7 +696,8 @@
         "shape": {
           "type": "string",
           "enum": [
-            "circle"
+            "circle",
+            "cell"
           ]
         },
         "radius": {
@@ -504,7 +707,8 @@
         "placement": {
           "type": "string",
           "enum": [
-            "under_targets"
+            "under_targets",
+            "grid_cells"
           ]
         },
         "max_targets": {
@@ -522,6 +726,37 @@
         "slow_pct": {
           "type": "number",
           "minimum": 0
+        },
+        "grid": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "cell_size": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "cells_per_wave": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "exclude_cells": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "max_edge_cells": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "no_repeat_prev": {
+          "type": "boolean"
         }
       }
     }

@@ -150,6 +150,10 @@
                   "sidestep_duration_ticks": {
                     "type": "integer",
                     "minimum": 1
+                  },
+                  "on_death_pattern": {
+                    "type": "string",
+                    "minLength": 1
                   }
                 }
               },

@@ -223,6 +223,80 @@
         "type": "chase_hover",
         "fire_interval_ticks": 40
       }
+    },
+    {
+      "id": "cinderwisp",
+      "name": "Cinderwisp",
+      "rank": "normal",
+      "base": {
+        "hp": 110,
+        "ward": 4,
+        "contact": 10,
+        "damage": {
+          "spiral": 10
+        }
+      },
+      "move_speed": 5.0,
+      "radius": 0.35,
+      "aggro_radius": 8.0,
+      "hover_radius": 4.0,
+      "leash": 16.0,
+      "strafe_switch_ticks": 40,
+      "ai": {
+        "type": "chase_hover",
+        "pattern": "wisp_spiral",
+        "fire_interval_ticks": 80
+      }
+    },
+    {
+      "id": "gloomlantern_sentinel",
+      "name": "Gloomlantern Sentinel",
+      "rank": "normal",
+      "base": {
+        "hp": 260,
+        "ward": 10,
+        "contact": 15,
+        "damage": {
+          "ring": 18,
+          "fan": 20
+        }
+      },
+      "move_speed": 1.2,
+      "radius": 0.6,
+      "aggro_radius": 10.0,
+      "deaggro_radius": 14.0,
+      "hover_radius": 5.0,
+      "leash": 16.0,
+      "strafe_switch_ticks": 40,
+      "ai": {
+        "type": "chase_hover",
+        "pattern": "lantern_ring",
+        "alt_pattern": "lantern_fan",
+        "alt_every_cycles": 2,
+        "fire_interval_ticks": 25
+      }
+    },
+    {
+      "id": "wickhound",
+      "name": "Wickhound",
+      "rank": "normal",
+      "base": {
+        "hp": 90,
+        "ward": 4,
+        "contact": 22,
+        "damage": {
+          "burst": 12
+        }
+      },
+      "move_speed": 6.0,
+      "radius": 0.4,
+      "aggro_radius": 8.0,
+      "hover_radius": 0.0,
+      "leash": 16.0,
+      "ai": {
+        "type": "chase_hover",
+        "on_death_pattern": "wick_burst"
+      }
     }
   ]
 }

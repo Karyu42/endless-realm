@@ -108,7 +108,7 @@ func test_packed_data_loads_hollowmere_vault() -> void:
 	var vault := catalog.dungeon("hollowmere_vault")
 	assert_not_null(vault, "hollowmere_vault must load from res://data/dungeons")
 	assert_eq(vault.base_level, 10)
-	assert_eq(vault.rooms.size(), 3)
+	assert_eq(vault.rooms.size(), 6)
 	assert_eq(int(vault.practice_yard_portal["practice_base_level"]), 1)
 	assert_eq(catalog.scaling.portal_m100_min, 50)
 	assert_eq(catalog.scaling.portal_m100_max, 150)

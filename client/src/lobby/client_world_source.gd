@@ -8,7 +8,7 @@ var catalog: DataCatalog
 var last_tick: int = 0
 
 var _decoded_from = null
-var _decoded_portals: Array[PortalSnapshot] = []
+var _decoded: WorldSnapshot = null
 
 
 func _init(p_client: LobbyClient, p_catalog: DataCatalog = null) -> void:
@@ -35,14 +35,15 @@ func tick() -> int:
 
 
 func snapshot() -> WorldSnapshot:
-	var snap := WorldSnapshot.new()
-	snap.tick = last_tick
 	if client == null or client.last_snapshot == null:
+		var snap := WorldSnapshot.new()
+		snap.tick = last_tick
 		return snap
-	if client.last_snapshot != _decoded_from:
+	if client.last_snapshot != _decoded_from or _decoded == null:
 		_decoded_from = client.last_snapshot
-		var built := WorldSnapshot.new()
-		SnapshotDecode.fill_world(built, client.last_snapshot, catalog)
-		_decoded_portals = built.portals
-	snap.portals = _decoded_portals.duplicate()
+		_decoded = WorldSnapshot.new()
+		SnapshotDecode.fill_world(_decoded, client.last_snapshot, catalog)
+	var snap := _decoded.duplicate_snapshot()
+	if snap.tick == 0:
+		snap.tick = last_tick
 	return snap

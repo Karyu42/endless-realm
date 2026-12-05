@@ -15,7 +15,7 @@ export PATH
 # Raw `docker compose up` still works: the compose file keeps `:-` defaults.
 COMPOSE   ?= docker compose --env-file tools/versions.env
 
-.PHONY: dev test proto proto-check run vet smoke wait-healthz client-test fixtures-parity data-validate sync-client-data check-client-data
+.PHONY: dev test proto proto-check run vet smoke wait-healthz client-test fixtures-parity data-validate sync-client-data check-client-data ledger-schema-check
 
 # Starts Postgres and the game server. Connect the Godot client to
 # ws://localhost:8080/ws (configure the address; do not hard-code localhost
@@ -108,11 +108,12 @@ data-validate:
 
 # Go and GDScript must agree on fixtures/pcg32, fixtures/patterns, and
 # fixtures/gear. Runs server/internal/sim tests (including the golden
-# fixtures) and the full GUT suite, which includes test_pcg32.gd,
-# test_pattern.gd, test_combat.gd, and test_gear_parity.gd.
+# PCG32 and pattern fixtures), server/internal/gear (gear parity runner),
+# and the full GUT suite, which includes test_pcg32.gd, test_pattern.gd,
+# test_combat.gd, and test_gear_parity.gd.
 # fixtures/gear/ is not loaded by the pattern or PCG32 globbers.
 fixtures-parity:
-	cd server && $(GO) test -race -count=1 ./internal/sim
+	cd server && $(GO) test -race -count=1 ./internal/sim ./internal/gear
 	@$(MAKE) client-test
 
 # Regenerates server/internal/protocol/v1/protocol.pb.go from proto/v1.
@@ -190,3 +191,6 @@ loadtest-godot:
 	python3 tools/loadtest/godot_host_loadtest.py --godot "$(GODOT)" \
 		--clients $(LOADTEST_CLIENTS) --duration $(LOADTEST_DURATION) \
 		--max-p99-ms $(LOADTEST_MAX_P99_MS) --max-skipped-ticks $(LOADTEST_MAX_SKIPPED_TICKS)
+
+ledger-schema-check:
+	python3 .github/scripts/check-ledger-schema.py

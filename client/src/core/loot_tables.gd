@@ -239,7 +239,8 @@ func _roll_tier(rng: PCG32, content_level: int, rank: String) -> int:
 				weights.append(int(entry.get("w", 0)))
 	var t_star: int = 0
 	if content_level > 0:
-		t_star = int(content_level / 5)
+		var e: int = Int64Math.cap_level(content_level)
+		t_star = int(e / 5)
 	var off: int = 0
 	if not weights.is_empty():
 		var i: int = _weighted(rng, weights)
@@ -264,7 +265,9 @@ func _weighted(rng: PCG32, weights: Array) -> int:
 
 func glint_for_kill(content_level: int, rank: String, scaling: SimScaling) -> int:
 	# vision §5: ceil(m(E)) per eligible player, boss ×30.
-	var g: int = int(ceil(scaling.m(content_level)))
+	# Integer: ceil(m100 / 100), so no float rounding can add a unit.
+	var m100: int = scaling.m100_of_level(content_level)
+	var g: int = (maxi(m100, 0) + 99) / 100
 	if rank == "boss":
-		g *= glint_kill_boss_mult
+		g = Int64Math.mul_sat(g, glint_kill_boss_mult)
 	return g
