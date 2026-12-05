@@ -17,9 +17,9 @@ Legend: **[v0.1]** is in the first playable slice. **[Later]** is a later-phase 
 ## 1. Core loop
 
 1. **[v0.1]** Spawn in **the Hearth**, a safe hub with a vendor, a stash and a portal board. Safe means no enemies and no damage to players from any source (§7.1).
-2. Step into **the Wilds**, a shared open zone in rings. Enemy level rises from the edge (level 1) toward the center (top ring = base level 20 in v0.1; ring count, widths and levels are in `content-v0.1.md`).
+2. Step into **the Wilds**, a shared open zone in rings. Enemy level rises from the edge (level 1) toward the center (top ring of Reach 0 = base level 20; Reaches replace the old v0.1 cap, see `overworld.md`; ring count, widths and levels are in `content-v0.1.md`).
 3. Dodge bullet patterns, kill enemies, and earn XP, Glint and gear drops.
-4. Find a **portal**, or open one with a **Vault Sigil**, to a dungeon instance (v0.1 has one dungeon, **the Hollowmere Vault**, with one boss, **the Tallow Warden**). The opener sets the level multiplier (§6).
+4. Find a **portal**, or open one with that dungeon's **Sigil**, to a dungeon instance. v0.1 has two dungeons: **the Hollowmere Vault**, with its boss **the Tallow Warden**, and **the Sunken Orrery**, with its boss **the Orrery Regent**. The opener sets the level multiplier (§6).
 5. Clear the dungeon for boss loot and Riftstone, then go back to the Hearth.
 6. Salvage, tier up and buy gear. Push to a higher level, ring or multiplier and repeat.
 
@@ -34,15 +34,33 @@ Each class has one weapon type and one ability that uses **Focus**. Movement spe
 | **Thornguard** | Close-range tank | Bramble Scattergun: 5-shot spread, range 4 | *Thorn Ward*: 50% damage cut for 3 s (40) | 200 | 12 | 4.5 | 2.0 |
 | **Gleamwright** | Mid-range support | Lumen Rod: piercing bolt, range 7 | *Kindle Pulse*: heals allies within 4 tiles for 25% max HP (60) | 140 | 6 | 5.0 | 2.5 |
 | **Driftrunner** | Long-range skirmisher | Gale Sling: fast twin bolts, range 9 | *Slipstep*: blink 4 tiles with 0.3 s of no damage (30) | 120 | 4 | 6.0 | 3.5 |
+| **Spindlewright** | Mid-range controller | Spindle Quoit: returning disc, range 6 | *Hush Ring*: removes enemy bullets within 3.5 tiles (50) | 130 | 8 | 5.0 | 2.0 |
+| **Kilnsworn** | Close-range brawler | Cinder Scythe: 100° arc, range 2.6 | *Slagpool*: pool that slows enemies for 4 s (35) | 130 | 6 | 5.5 | 3.0 |
 
-All three have 100 Focus with 5/s regen. Stride and Tempo are fixed per class. All gear together can add at most +10% to each (D6).
+All five have 100 Focus with 5/s regen. Stride and Tempo are fixed per class. All gear together can add at most +10% to each (D6). Any new class holds to these bands (`classes-2.md` §1):
+
+| Rule | Value |
+|---|---|
+| Base HP | 120–200 (× `m(Le)`) |
+| Base Ward | 4–12 (× `m(Le)`) |
+| Stride | 4.5–6.0 tiles/s. Fixed. Gear adds at most +10% in total (D6) |
+| Tempo | 2.0–3.5 volleys/s. Fixed. Gear adds at most +10% in total (D6) |
+| Focus | 100 max, 5/s regen |
+| Fire cadence | Content §1 "fire on press": `next_ready` in float64 seconds, `cd = 1 / (Tempo × (1 + tempoBonus))`, one volley per ready tick. No catch-up |
+| Weapon damage | `classBase × g(T)`, `classBase` a whole number, no rounding until the final hit (§3.2) |
+| Ability | Costs Focus, has a cooldown in whole ticks, and **does not scale with gear.** Its numbers are fixed, a share of max HP, or follow `m` |
+| Balance check | For non-tank classes, the gear-tiers §6.3 test (TTK / TTD against the reference enemy) stays in **0.43–0.47** at T0–T10, 25, 50, 100 and 1000. Solo damage time is **89–106 s** for the Warden (content §1.4) and **103–122 s** for the Orrery Regent (`dungeon-2.md` §4.2). Tank classes sit lower by design (the Thornguard is 0.254–0.274) |
+
+The Spindlewright and the Kilnsworn are specified in `classes-2.md`.
 
 **Ability rules:** Focus and a per-ability cooldown both apply.
 - **Thorn Ward:** 8 s cooldown. The 50% cut multiplies the final damage (after Ward mitigation and the §3.3 `D` factor). Recasting refreshes the duration and doesn't stack.
 - **Kindle Pulse:** 6 s cooldown. Heals the caster too. The heal is rounded half-up to a whole HP.
-- **Slipstep:** 3 s cooldown. It passes through enemies and bullets but not walls: the blink stops at the last free tile before a blocking tile. **[Later]** More classes, class unlocks and gear restricted to one class.
+- **Slipstep:** 3 s cooldown. It passes through enemies and bullets but not walls: the blink stops at the last free tile before a blocking tile.
+- **Hush Ring:** 10 s cooldown (200 ticks). On the cast tick it removes enemy bullets within 3.5 tiles of the caster. It does not remove beams, walls, tethers, hazards, pools or contact damage. Full rules are in `classes-2.md`.
+- **Slagpool:** 7 s cooldown (140 ticks). Places a 2.5-tile pool, active for 4 s, that slows normal enemies to 0.5× and elites to 0.75×. Bosses are not slowed. The pool does no damage. Full rules are in `classes-2.md`.
 
-Why: three classes cover tank, support and ranged DPS, which is the minimum for co-op to matter. Keeping it to three also keeps art and balance work small.
+**[Later]** Class unlocks and gear restricted to one class.
 
 ## 3. Endless levels and power scaling
 
@@ -212,18 +230,18 @@ The minimum tier is 0. Item drop chance per kill is 4% for normal enemies and 10
 
 | Currency (placeholder) | Sources | Sinks |
 |---|---|---|
-| **Glint** (common) | Every kill: `ceil(m(E))` per eligible player, boss ×30; selling gear: `10 × g(T)` | Vendor gear (`40 × g(T)` for tiers up to `T*(Lp) − 2`); tier-up fee; **Vault Sigil** (`150 × m(Lp)`, §6); stash pages (pages 1–2 free; the k-th page bought costs `500 × 2^(k−1)`: 500, 1,000, 2,000 …); respawn fee (§7) |
+| **Glint** (common) | Every kill: `ceil(m(E))` per eligible player, boss ×30; selling gear: `10 × g(T)` | Vendor gear (`40 × g(T)` for tiers up to `max(0, T*(Lp) − 2)`); tier-up fee; dungeon Sigils (`price_coef × m(Lp)`: Vault Sigil 150, Orrery Sigil 175, §5–§6); stash pages (pages 1–2 free; the k-th page bought costs `500 × 2^(k−1)`: 500, 1,000, 2,000 …); respawn fee (§7) |
 | **Echo Dust** (crafting) | Salvaging gear: `5 × g(T)` | Tier-up T→T+1: `20 × g(T+1)` Dust + `100 × g(T+1)` Glint (about 4 salvages per step) |
 | **Riftstone** (portal) | Dungeon boss: `round(4 × M²)` per eligible player (§6) | Portal deposit forfeited on a failed run (§6); charm re-roll (2); **[Later]** character slots, extra multiplier unlocks |
 
 **Ledger rule:** every currency movement goes through the double-entry ledger (§8.2). That includes kill grants, banking, the vendor, Sigil purchases, tier-ups, salvage, the respawn fee, portal deposits and refunds, and trade fees, not just trades.
 
-**Vault Sigil [v0.1]:** a consumable item (with its own `item_uid`) bought from the Hearth vendor.
-- **Price:** `150 × m(Lp)` Glint, computed as `(150 × (100 + 5 × (Lp − 1)) + 50) div 100`, at the buyer's real level (L1 → 150, L20 → 293, L100 → 893).
-- **Rules:** it is not tradeable in v0.1 and has no level binding, so it can be used at any later level. It is consumed at the Hearth portal board to open a Hollowmere Vault portal (§6).
+**Dungeon Sigils [v0.1]:** each dungeon has its own Sigil, a consumable item (with its own `item_uid`) bought from the Hearth vendor. The **Vault Sigil** opens the Hollowmere Vault; the **Orrery Sigil** opens the Sunken Orrery (`dungeon-2.md`).
+- **Price:** `price_coef × m(Lp)` Glint, computed as `(price_coef × (100 + 5 × (Lp − 1)) + 50) div 100`, at the buyer's real level. The Vault Sigil's `price_coef` is 150 (L1 → 150, L20 → 293, L100 → 893). The Orrery Sigil's is 175 (L1 → 175, L20 → 341, L100 → 1,041).
+- **Rules:** a Sigil is not tradeable in v0.1 and has no level binding, so it can be used at any later level. It is consumed at the Hearth portal board to open that Sigil's dungeon (§6).
 - **Binding and revert:** a Sigil is bound to its buyer. Sigils tombstoned when a hardcore buyer falls are restored by a §7.3 incident revert, like any other tombstoned item (same `item_uid` and location). A deletion is never reverted; see `content-v0.1.md` §0.3 (Vault Sigil binding, Incident revert).
 
-Level-dependent sources and sinks (kill Glint, selling, the vendor, tier-ups, the Sigil, the respawn fee) all scale with `g` or `m` at the same slope, so inflation stays flat at any level. Stash pages and the Riftstone sinks are deliberately flat one-off or utility costs. Vendor gear is always 2 tiers behind on-level, so drops and tier-ups stay the main way to progress.
+Level-dependent sources and sinks (kill Glint, selling, the vendor, tier-ups, the Sigil, the respawn fee) all scale with `g` or `m` at the same slope, so inflation stays flat at any level. Stash pages and the Riftstone sinks are deliberately flat one-off or utility costs. Vendor gear is sold up to `max(0, T*(Lp) − 2)`, so T0 is always for sale and drops and tier-ups stay the main way to progress.
 
 Glint, Echo Dust and Riftstone can be traded between players (§8). Hardcore characters have separate wallets (§7). The cosmetic-only currency **Prism** is **[Later]**: it ships with the cosmetic store, and the first playable has no paid cosmetics (`stack.md` decision 6). It is never tradeable (D8).
 
@@ -231,12 +249,12 @@ Glint, Echo Dust and Riftstone can be traded between players (§8). Hardcore cha
 
 Whoever opens a portal (a dungeon instance; a whole server instance or shard is **[Later]**, D5) sets **M**.
 
-**Opening a portal:** at the Hearth portal board, the opener consumes one **Vault Sigil** (§5), picks M and, if M > 1, pays the Riftstone deposit (below). The Sigil and deposit are taken in one transaction with the instance's creation. If anything fails, nothing is taken.
+**Opening a portal:** at the Hearth portal board, the opener picks the dungeon, consumes the matching **Sigil** (§5), picks M and, if M > 1, pays the Riftstone deposit (below). The Sigil and deposit are taken in one transaction with the instance's creation. If anything fails, nothing is taken.
 
 - **Wire format and validation:** M is sent as an integer number of hundredths, `M100`. The server accepts only `50 ≤ M100 ≤ 150` with `M100 % 5 == 0` and rejects anything else with `INVALID_MULTIPLIER` (acceptance tests: 0.45, 1.55 and 1.07 are rejected; 0.50, 1.05 and 1.50 are accepted). Values above 1.5 are **[Later]**: +0.25 per clear at your current max, up to a **hard cap of 3.0** (D2).
-- **Base level B:** the higher of the dungeon's base level (Hollowmere Vault: 10) and the opener's **real** level `Lp` at the moment the portal is created. B is fixed for the instance. The vault stays relevant forever.
+- **Base level B:** the higher of the dungeon's base level (Hollowmere Vault: 10; Sunken Orrery: 20) and the opener's **real** level `Lp` at the moment the portal is created. B is fixed for the instance. The dungeon stays relevant forever.
 - **Content level:** `E = max(1, (B × M100 + 50) div 100)`, which is round half-up in exact integer math (B = 15, M = 0.50 → 7.5 → **8**).
-- **Found portals (Wilds):** an elite in the Wilds has a 10% chance to leave a Hollowmere portal. It always has **M = 1.00** and no deposit. B is the higher of the dungeon's base level and that elite's level, and there is no opener. A found portal follows the same lifetime rules as an opened one.
+- **Found portals (Wilds):** portal chance is set per elite. The Mirebell Matron has a 10% chance to leave a Hollowmere Vault portal; the Glasswater Seer has a 15% chance to leave a Sunken Orrery portal (`dungeon-2.md`). A found portal always has **M = 1.00** and no deposit. B is the higher of the dungeon's base level and that elite's level, and there is no opener. A found portal follows the same lifetime rules as an opened one.
 - **What M scales:** enemy level E (so HP, damage and Ward through `m(E)`), kill XP through `killXP(E)`, drop tier through `T*(E)`, Glint through `m(E)`, extra boss rolls and Riftstone. Bullet patterns and speeds do **not** change. **[Later]** Pattern density modifiers at high M.
 - **Rewards:**
   - Each eligible player gets `floor((M100 − 100) / 25)` extra boss item rolls when M > 1 (M 1.20 → 0, 1.25 → 1, 1.50 → 2).
@@ -280,13 +298,13 @@ Whoever opens a portal (a dungeon instance; a whole server instance or shard is 
    Holding fire alone doesn't count. Holding fire with a fixed aim and no movement is idle; holding one direction while actually moving is active. (#65 implements an earlier per-input-frame check; a GE follow-up is needed to match this rule.)
 8. **Lifetimes:**
    - The entrance stays open 120 s after creation, or until its creation-time capacity has been admitted (rule 5).
-   - An instance lasts at most 30 min. At that point it collapses and players are moved to the Hearth, which banks their loot (§7). Collapse ends any linger in that instance at once (§7.3). The practice vault (content-v0.1 §2.5) is exempt from the 30 min collapse.
+   - An instance lasts at most 30 min. At that point it collapses. Living players, including a living body that is lingering, are moved to the Hearth, which banks their loot (§7). A dead character in the death wait leaves the instance but is not placed in the Hearth until the original `death_tick + 60` (§7.2); a collapse never shortens that wait. Collapse ends any linger in that instance at once (§7.3). The practice vault (content-v0.1 §2.5) is exempt from the 30 min collapse.
    - An instance closes 60 s after it empties.
    - A deposit (above) is forfeited if the instance closes without a boss kill, except when it is lost to a server fault (§7.3).
 9. **Re-entry after death (Standard):** a Standard player who died keeps their party slot and can rejoin the same live instance from the Hearth portal board, up to 2 times per instance. The 120 s entrance limit doesn't apply to rejoining. They can enter the instance during a fight but not the sealed arena (rule 6a). Hardcore deaths are final.
 10. **Rate limits:** one open portal per player, with a 60 s cooldown that starts when the portal is opened.
 11. **Entering and leaving (Godot host):**
-   - **Leaving:** a player leaves an instance only by its exit portal, by death, by the return to the Hearth after linger (§7.3), by instance collapse (rule 8), which moves them to the Hearth, or by a different-class join after linger (content-v0.1 §1, class lock), which also moves them to the Hearth. The proto `LeaveInstance` command is refused.
+   - **Leaving:** a player leaves an instance only by its exit portal, by death, by the return to the Hearth after linger (§7.3), by instance collapse (rule 8), which moves living players to the Hearth (a dead character in the death wait leaves per §7.2), or by a different-class join after linger (content-v0.1 §1, class lock), which also moves them to the Hearth. The proto `LeaveInstance` command is refused.
    - **Entering:** a player enters an instance only at its entrance portal (including the Hearth portal board for rule 9 re-entry). Joining an instance by id (proto `JoinInstance`) is disabled.
    - **Dungeon list (`ListInstances`, informational only, #91):** each dungeon's capacity and admitted count are public. The admitted count is the number of unique characters ever admitted to that instance, on every door type, persistent ones (the practice vault) included; it is not current occupancy. (Not yet implemented in v0.1 code.) Only the live player count is per-viewer: it is shown only to players who were admitted to that dungeon.
    - The entrance rules above (rules 2, 5, 6a, 8 and 9), the #55 host routing, and the practice-vault rules (content-v0.1 §2.5) apply to every entry and exit.
@@ -305,7 +323,7 @@ Each character is created as **Standard** or **Hardcore**. The mode is fixed for
   - **Fresh join:** full max HP. Focus and cooldown follow the content-v0.1 §1 join-state rules, so a first join this host session starts ready. A fresh join is a Hearth entry, so its banking event is a no-op.
   - **Standard respawn (§7.2):** full HP, full Focus and all cooldowns ready. Fresh joins, Standard respawns and incident reverts whose character hasn't respawned yet (§7.3) are the arrivals at full HP.
   - **Practice-vault death (content-v0.1 §2.5):** the character arrives with its practice entry state, and no respawn fee is taken.
-  - **Living arrivals:** a dungeon exit portal, instance collapse (§6.1 rule 8; a body lingering at collapse moves to the Hearth as a living arrival and banks once, on reconnect), or the reconnect of a character that survived linger (§7.3). These keep the character's current HP, Focus and cooldown, adjusted only for elapsed time per the content-v0.1 §1 join-state rules. A character that survives linger while disconnected is placed in the Hearth when it reconnects, not at linger expiry.
+  - **Living arrivals:** a dungeon exit portal, instance collapse (§6.1 rule 8; a living body lingering at collapse moves to the Hearth as a living arrival and banks once, on reconnect), or the reconnect of a character that survived linger (§7.3). These keep the character's current HP, Focus and cooldown, adjusted only for elapsed time per the content-v0.1 §1 join-state rules. A character that survives linger while disconnected is placed in the Hearth when it reconnects, not at linger expiry. A dead character in the death wait is not a Hearth arrival at collapse (§7.2).
   - **Different-class join:** arrives with `HP = min(current HP, new class max HP)`, per content-v0.1 §1.
 
   The Hearth connects to the Wilds by a two-way walk-through gate on the Wilds' south edge (content-v0.1 §2.1). Each Hearth arrival is exactly one banking event, and banking is idempotent.
@@ -318,7 +336,7 @@ At the death event, before any respawn, the server applies steps 1–3 in order,
 4. The character stays dead until it respawns. Respawn is automatic, with no button, at `death_tick + 60` in host sim time (**60 ticks**, 3 s at `TICK_HZ` 20). The timer runs whether or not the player is connected. (Not yet implemented in v0.1 code.) It respawns in the Hearth with full HP, full Focus and all cooldowns ready. Level and XP are kept. The respawn's banking event (§7.1) is then a no-op.
 
 - **Join or reconnect while dead:** any join or reconnect of a dead character, whatever the path (token rejoin included), respawns it in the Hearth with full HP, full Focus and cooldowns ready. A reconnect before `death_tick + 60` waits for the remaining ticks; a reconnect after it respawns at once. It never appears in the Wilds or an instance at full HP. No second fee is taken.
-- **Collapse during the death wait:** an instance collapse (§6.1 rule 8) doesn't change it. The character stays dead and gets the normal Standard respawn at `death_tick + 60`.
+- **Collapse during the death wait:** a collapse never shortens the death wait. A dead character in a collapsing instance leaves it and stays dead, with no position anywhere: not in the Hearth, not spawned, and not visible. It can't move, fire, use abilities, trade or use the gate, and its client keeps the death screen and timer. At the original `death_tick + 60` it arrives in the Hearth as a normal Standard respawn: full HP, full Focus, cooldowns ready, and the normal fee. Offline, reconnect and incident-revert rules are unchanged. A living body that is lingering at collapse still becomes a Hearth arrival right away (§7.3).
 - **Practice vault exception:** this section applies to Standard deaths outside the practice vault. A death in the practice vault (content-v0.1 §2.5) is not a Standard respawn: the character arrives in the Hearth with its practice entry state, and no respawn fee is taken.
 - **Re-entry:** rule 9 re-entry (§6.1) still works from the Hearth portal board after that respawn.
 
@@ -331,7 +349,7 @@ At the death event, before any respawn, the server applies steps 1–3 in order,
   - **Link lost:** the client sends a heartbeat every 1 s. The link counts as lost on a socket close, or after **5 s** with no packet.
   - **Linger:** for the next **5 s** the character stays in the world. It stops moving, can't fire or use abilities, takes damage normally and can die.
   - **After linger:** if it survives, the character is removed from the instance. On reconnect it appears in the Hearth, and its pending loot banks then, once (§7.1), not at linger expiry. A character whose linger has ended is placed in the Hearth on reconnect, or is dead. A body removed from the world can't die.
-  - **Collapse:** an instance collapse (§6.1 rule 8) ends any linger in that instance at once. The body moves to the Hearth as a living arrival and banks once, on reconnect (§7.1).
+  - **Collapse:** an instance collapse (§6.1 rule 8) ends any linger in that instance at once. A living body that is lingering at collapse becomes a Hearth arrival right away and banks once, on reconnect (§7.1). A dead character in the death wait follows §7.2: a collapse never shortens that wait.
   - **Lobby slot:** a lingering body stays in the world, still takes damage and can die. It holds its lobby slot until its 5 s linger ends, or until it dies during linger, not until a later reconnect. The linger then resolves normally: death if it died, otherwise the after-linger outcome above. No linger can be evicted. A join into a full lobby is refused with the existing packed lobby-full copy (`lobby_full` in `data/lobby_ui.json`, #72), and no lingering body is evicted to make room.
   - **Logout:** a voluntary logout or quit outside the Hearth uses the same 5 s linger. A logout inside the Hearth is instant.
   - **Incident windows:** these protect players from server faults. (Not yet implemented in v0.1 code.)
@@ -344,7 +362,7 @@ At the death event, before any respawn, the server applies steps 1–3 in order,
       - A manual window has no cap and ends when the host admin closes it, with a required reason.
     - **Instance lost to a fault:**
       - Players are placed in the Hearth on reconnect, and their pending loot **banks normally**, so it is not forfeited.
-      - The opener gets back the Riftstone deposit and a freshly minted Vault Sigil (new `item_uid`, reason `INCIDENT_REFUND`).
+      - The opener gets back the Riftstone deposit and a freshly minted Sigil of the same kind (new `item_uid`, reason `INCIDENT_REFUND`).
       - Ground drops nobody picked up are tombstoned `EXPIRED`, with no further compensation in v0.1.
     - **Reverts:** deaths inside a window are reverted. A revert restores economy, items and life status only, never HP or position.
       - If the character hasn't respawned yet, the pending `death_tick + 60` respawn wait is cancelled. The revert's Hearth arrival replaces it: the character comes back in the Hearth at full HP, full Focus and cooldowns ready, with no fee, as a Hearth arrival with a normal banking event (§7.1), and the fee already taken is refunded.

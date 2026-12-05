@@ -7,7 +7,13 @@ This is one session's worth of measuring and tuning for the Tallow Warden. It ad
 ## 1. Session setup
 
 - **Content:** the official Hollowmere Vault at `E = 10`, `M = 1.00` (found portal, so no deposit). Players have on-level gear (`T = T*(10)`) and `Lp ≥ 10`. The practice vault is not used (it is `E = 1`).
-- **Dev-only host flag `--playtest-vault`:** off by default and never in release exports. It opens the official 6-room Hollowmere Vault at `E = 10`, `M100 = 100`, without a portal or Sigil. It gives testers a preset of `Lp = 10` and `T*(10)` gear in every slot. The preset is session-only: no ledger writes, banking, trades or persistence.
+- **Dev-only host flag `--playtest-vault`:** not yet implemented in v0.1 code. Off by default, never in release exports, and it cannot be enabled from a client. It opens the official 6-room Hollowmere Vault at `E = 10`, `M100 = 100`, without a portal or Sigil. Rooms 4–6 (Censer Gallery, Wax Chapel, Warden's Sanctum) arrive with PR #120. Until that PR lands, the packed layout is still 3 rooms (Antechamber, Drip Hall, Wick Kennels), and this flag uses the existing layout. It gives testers a preset of `Lp = 10` and `T*(10)` gear in every slot. The preset is session-only: no ledger writes, banking, trades or persistence.
+- **`--warden-log`:** debug builds only, off by default, writes to host stdout only and is never sent to clients. It cannot be enabled from a client. It includes the full playtest §2 fight fields and identifies players only by slot and class, with no player ids, names, tokens, lobby ids or IPs.
+- **Official packed layout (PR #120):** rooms run west to east, joined by 3-tile corridors. Spawns use themed stands. The Warden and the exit sit at the sanctum centre (109.5, 10.5). Four 2×2 pillars sit off the door lane, at (104, 2), (115, 2), (104, 17) and (115, 17).
+- **v0.1 AI:** only `chase_hover`, `rooted` and `boss` are used. There is no orbit or lunge AI in v0.1.
+  - Cinderwisp: `chase_hover` 4, with `wisp_spiral` every 80 ticks and its first shot at tick 80.
+  - Gloomlantern: `chase_hover` 5, with aggro 10.
+  - Wickhound: `chase_hover` 0, with `wick_burst` on death.
 - **Runs** (a run is one seal-to-end attempt of room 6):
 
 | Group | `n_peak` | Players | Attempts | Required? |
@@ -26,7 +32,7 @@ This is one session's worth of measuring and tuning for the Tallow Warden. It ad
 
 At the time of writing, `origin/main` has no boss-fight telemetry (only host start-up lines such as `HOST_READY`). The lines below are the **minimal set** the checklist needs. Until they exist, run the session with a stopwatch and a screen recording and record the results by hand (the template in section 6 still applies).
 
-**Format:** one line per event on the host's log (stdout), `WARDEN_<EVENT> key=value ...`, tick-stamped, enabled by `--warden-log` (host-only, slot and class only, off by default). Players are identified by **slot** (`s0`, `s1`, ...) and class only, never by character or account id. Nothing is sent to clients.
+**Format:** one line per event on the host's log (stdout), `WARDEN_<EVENT> key=value ...`, tick-stamped. `--warden-log` is debug builds only, off by default, writes to host stdout only and is never sent to clients. It cannot be enabled from a client. It includes the full field set in this section and identifies players only by **slot** (`s0`, `s1`, ...) and class, with no player ids, names, tokens, lobby ids or IPs.
 
 | Line | Fields | Emitted when | Feeds |
 |---|---|---|---|
@@ -65,7 +71,7 @@ The bands for `n ≥ 2` are this doc's reading of the spec (the solo band's −6
 - **Measure:** `WARDEN_FIGHT_START`, `WARDEN_PHASE`, `WARDEN_FIGHT_END`. Phase length is the gap between consecutive `WARDEN_PHASE` ticks. Use only clears. For wipes, record the phase reached.
 - **Target:** damage time per the table above (spec 89–106 s solo). Each of `p1`, `p2`, `p3` is **28–38% of damage time**. The thresholds are 66% and 33% of scaled max HP, so a roughly even split is expected, but a phase with lower DPS uptime (for example `p3`, where the boss is anchored and bullets are dense) will run long.
 - **Knob (order 1):** `enemies.json` → `tallow_warden.base.hp` (spec 5500). This moves all three phases together.
-- **Range:** 4400–6600 (±20%). Retune `base.hp` only against the median of all three classes. A single class that is off by more than 10% of the median goes to Design (class DPS, content §1.4), not to `base.hp`.
+- **Range:** 4400–6600 (±20%). Retune `base.hp` only when every class's damage time stays within 10% of that class's own Warden solo target in `classes-2.md` §7.2 (Thornguard 88.6 s, Gleamwright 104.9 s, Driftrunner 90.4 s, Spindlewright 101.7 s, Kilnsworn 101.3 s). A class that is off by more than 10% of its own target goes to Design (class DPS, content §1.4 and `classes-2.md`), not to `base.hp`.
 - **Phase-split knob (order 2):** `phases[p1].hp_above` (0.66) and `phases[p2].hp_above` (0.33). Only touch them if the split is outside 28–38% after `base.hp` is right. Range ±0.05. Keep `p1.hp_above > p2.hp_above`.
 
 ### 3.2 Damage taken per phase
@@ -176,7 +182,7 @@ The bands for `n ≥ 2` are this doc's reading of the spec (the solo band's −6
 - **Measure:** `WARDEN_FIGHT_END.outcome`, per slot class.
 - **Target (proposed):**
   - At least **50%** of attempts 2 and up clear, for each class, among testers who are comfortable with the game.
-  - Damage time per class is in the solo band (89–106 s) and within 10% of the median of the three classes.
+  - Damage time per class is within 10% of that class's own Warden solo target in `classes-2.md` §7.2 (Thornguard 88.6 s, Gleamwright 104.9 s, Driftrunner 90.4 s, Spindlewright 101.7 s, Kilnsworn 101.3 s).
   - No class needs the enrage window (3.7) to win.
   - Thornguard has to stand inside 2–3 tiles of a boss with a 1.2-tile radius, and contact damage is 40. If Thornguard's clear rate is more than 25 points below the others, report it to Design as a class balance item, not as a Warden knob.
 - **Knobs:** none of its own. Use the knobs in 3.1–3.3 in the order in section 4, and re-check this row last.

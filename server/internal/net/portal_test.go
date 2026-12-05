@@ -118,6 +118,26 @@ func TestReservedInstanceCommandsNotAllowed(t *testing.T) {
 	}
 }
 
+func TestChangeClassNotAllowedOnHarness(t *testing.T) {
+	ctx, cancel := testCtx(t)
+	defer cancel()
+	clk := clock.NewFake(time.Unix(1, 0))
+	hs, inst, _ := startTestServer(t, clk, 1, 100)
+	runCtx, stop := context.WithCancel(ctx)
+	defer stop()
+	go inst.Run(runCtx)
+	clk.BlockUntilWaiters(1)
+
+	conn := handshakeConn(t, ctx, hs.URL)
+	writeClient(t, ctx, conn, &protocolv1.ClientMessage{
+		Payload: &protocolv1.ClientMessage_ChangeClass{ChangeClass: &protocolv1.ChangeClass{ClassId: "thornguard"}},
+	})
+	msg := readIgnoringSnapshots(t, ctx, conn)
+	if e := msg.GetError(); e == nil || e.GetCode() != protocolv1.ErrorCode_COMMAND_NOT_ALLOWED {
+		t.Fatalf("want COMMAND_NOT_ALLOWED, got %#v", msg.Payload)
+	}
+}
+
 func TestMetricsEndpoint(t *testing.T) {
 	ctx, cancel := testCtx(t)
 	defer cancel()

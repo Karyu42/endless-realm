@@ -90,7 +90,8 @@ const (
 	// The player does not meet the requirements to join this instance.
 	ErrorCode_JOIN_REFUSED ErrorCode = 7
 	// A reserved command this server deliberately does not execute
-	// (OpenPortal, JoinInstance, LeaveInstance; vision §6.1 rule 11).
+	// (OpenPortal, JoinInstance, LeaveInstance; vision §6.1 rule 11),
+	// or a class change the player's current zone does not allow.
 	ErrorCode_COMMAND_NOT_ALLOWED ErrorCode = 8
 )
 
@@ -463,8 +464,17 @@ type Snapshot struct {
 	// Entrances in `portals` this receiving player may still re-enter even
 	// when `closed` (an earlier admission); the only per-viewer portal data.
 	AdmittedPortalIds []uint64 `protobuf:"varint,5,rep,packed,name=admitted_portal_ids,json=admittedPortalIds,proto3" json:"admitted_portal_ids,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// LocalSim zone id when the host has set one. The Hearth is "hearth".
+	// When that id is empty, the host sends "wilds" for the overworld and
+	// the packed dungeon id for a dungeon instance.
+	ZoneId string `protobuf:"bytes,6,opt,name=zone_id,json=zoneId,proto3" json:"zone_id,omitempty"`
+	// True only for the Hearth. Shared for every viewer of this instance.
+	IsTown bool `protobuf:"varint,7,opt,name=is_town,json=isTown,proto3" json:"is_town,omitempty"`
+	// The receiving player's own Hearth-gate deadline tick; 0 when that
+	// character may cross again. Per viewer only; never another player's.
+	GateReadyTick uint32 `protobuf:"varint,8,opt,name=gate_ready_tick,json=gateReadyTick,proto3" json:"gate_ready_tick,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Snapshot) Reset() {
@@ -530,6 +540,27 @@ func (x *Snapshot) GetAdmittedPortalIds() []uint64 {
 		return x.AdmittedPortalIds
 	}
 	return nil
+}
+
+func (x *Snapshot) GetZoneId() string {
+	if x != nil {
+		return x.ZoneId
+	}
+	return ""
+}
+
+func (x *Snapshot) GetIsTown() bool {
+	if x != nil {
+		return x.IsTown
+	}
+	return false
+}
+
+func (x *Snapshot) GetGateReadyTick() uint32 {
+	if x != nil {
+		return x.GateReadyTick
+	}
+	return 0
 }
 
 type PortalState struct {
@@ -974,6 +1005,53 @@ func (*LeaveInstance) Descriptor() ([]byte, []int) {
 	return file_v1_protocol_proto_rawDescGZIP(), []int{10}
 }
 
+// Request a class change for the sending player. The host applies it only
+// when the sim allows a class change in that player's current zone;
+// otherwise it answers with COMMAND_NOT_ALLOWED. Repeats may be ignored.
+type ChangeClass struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ClassId       string                 `protobuf:"bytes,1,opt,name=class_id,json=classId,proto3" json:"class_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ChangeClass) Reset() {
+	*x = ChangeClass{}
+	mi := &file_v1_protocol_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ChangeClass) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ChangeClass) ProtoMessage() {}
+
+func (x *ChangeClass) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_protocol_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ChangeClass.ProtoReflect.Descriptor instead.
+func (*ChangeClass) Descriptor() ([]byte, []int) {
+	return file_v1_protocol_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *ChangeClass) GetClassId() string {
+	if x != nil {
+		return x.ClassId
+	}
+	return ""
+}
+
 // Informational listing (InstanceList). Never an admission check: entry is
 // decided by the host at the entrance portal.
 type ListInstances struct {
@@ -984,7 +1062,7 @@ type ListInstances struct {
 
 func (x *ListInstances) Reset() {
 	*x = ListInstances{}
-	mi := &file_v1_protocol_proto_msgTypes[11]
+	mi := &file_v1_protocol_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -996,7 +1074,7 @@ func (x *ListInstances) String() string {
 func (*ListInstances) ProtoMessage() {}
 
 func (x *ListInstances) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_protocol_proto_msgTypes[11]
+	mi := &file_v1_protocol_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1009,7 +1087,7 @@ func (x *ListInstances) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListInstances.ProtoReflect.Descriptor instead.
 func (*ListInstances) Descriptor() ([]byte, []int) {
-	return file_v1_protocol_proto_rawDescGZIP(), []int{11}
+	return file_v1_protocol_proto_rawDescGZIP(), []int{12}
 }
 
 // Hearth board listing: dungeons that can be opened, plus live open entrances.
@@ -1023,7 +1101,7 @@ type ListBoardPortals struct {
 
 func (x *ListBoardPortals) Reset() {
 	*x = ListBoardPortals{}
-	mi := &file_v1_protocol_proto_msgTypes[12]
+	mi := &file_v1_protocol_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1035,7 +1113,7 @@ func (x *ListBoardPortals) String() string {
 func (*ListBoardPortals) ProtoMessage() {}
 
 func (x *ListBoardPortals) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_protocol_proto_msgTypes[12]
+	mi := &file_v1_protocol_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1048,7 +1126,7 @@ func (x *ListBoardPortals) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListBoardPortals.ProtoReflect.Descriptor instead.
 func (*ListBoardPortals) Descriptor() ([]byte, []int) {
-	return file_v1_protocol_proto_rawDescGZIP(), []int{12}
+	return file_v1_protocol_proto_rawDescGZIP(), []int{13}
 }
 
 // Open a portal at the Hearth board. The reserved OpenPortal command stays
@@ -1063,7 +1141,7 @@ type OpenBoardPortal struct {
 
 func (x *OpenBoardPortal) Reset() {
 	*x = OpenBoardPortal{}
-	mi := &file_v1_protocol_proto_msgTypes[13]
+	mi := &file_v1_protocol_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1075,7 +1153,7 @@ func (x *OpenBoardPortal) String() string {
 func (*OpenBoardPortal) ProtoMessage() {}
 
 func (x *OpenBoardPortal) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_protocol_proto_msgTypes[13]
+	mi := &file_v1_protocol_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1088,7 +1166,7 @@ func (x *OpenBoardPortal) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenBoardPortal.ProtoReflect.Descriptor instead.
 func (*OpenBoardPortal) Descriptor() ([]byte, []int) {
-	return file_v1_protocol_proto_rawDescGZIP(), []int{13}
+	return file_v1_protocol_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *OpenBoardPortal) GetDungeonId() string {
@@ -1114,7 +1192,7 @@ type BoardPortalChoice struct {
 
 func (x *BoardPortalChoice) Reset() {
 	*x = BoardPortalChoice{}
-	mi := &file_v1_protocol_proto_msgTypes[14]
+	mi := &file_v1_protocol_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1126,7 +1204,7 @@ func (x *BoardPortalChoice) String() string {
 func (*BoardPortalChoice) ProtoMessage() {}
 
 func (x *BoardPortalChoice) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_protocol_proto_msgTypes[14]
+	mi := &file_v1_protocol_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1139,7 +1217,7 @@ func (x *BoardPortalChoice) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BoardPortalChoice.ProtoReflect.Descriptor instead.
 func (*BoardPortalChoice) Descriptor() ([]byte, []int) {
-	return file_v1_protocol_proto_rawDescGZIP(), []int{14}
+	return file_v1_protocol_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *BoardPortalChoice) GetDungeonId() string {
@@ -1168,7 +1246,7 @@ type BoardPortalEntry struct {
 
 func (x *BoardPortalEntry) Reset() {
 	*x = BoardPortalEntry{}
-	mi := &file_v1_protocol_proto_msgTypes[15]
+	mi := &file_v1_protocol_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1180,7 +1258,7 @@ func (x *BoardPortalEntry) String() string {
 func (*BoardPortalEntry) ProtoMessage() {}
 
 func (x *BoardPortalEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_protocol_proto_msgTypes[15]
+	mi := &file_v1_protocol_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1193,7 +1271,7 @@ func (x *BoardPortalEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BoardPortalEntry.ProtoReflect.Descriptor instead.
 func (*BoardPortalEntry) Descriptor() ([]byte, []int) {
-	return file_v1_protocol_proto_rawDescGZIP(), []int{15}
+	return file_v1_protocol_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *BoardPortalEntry) GetPortalId() uint64 {
@@ -1283,7 +1361,7 @@ type BoardPortalList struct {
 
 func (x *BoardPortalList) Reset() {
 	*x = BoardPortalList{}
-	mi := &file_v1_protocol_proto_msgTypes[16]
+	mi := &file_v1_protocol_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1295,7 +1373,7 @@ func (x *BoardPortalList) String() string {
 func (*BoardPortalList) ProtoMessage() {}
 
 func (x *BoardPortalList) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_protocol_proto_msgTypes[16]
+	mi := &file_v1_protocol_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1308,7 +1386,7 @@ func (x *BoardPortalList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BoardPortalList.ProtoReflect.Descriptor instead.
 func (*BoardPortalList) Descriptor() ([]byte, []int) {
-	return file_v1_protocol_proto_rawDescGZIP(), []int{16}
+	return file_v1_protocol_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *BoardPortalList) GetDungeons() []*BoardPortalChoice {
@@ -1336,7 +1414,7 @@ type OpenBoardPortalOk struct {
 
 func (x *OpenBoardPortalOk) Reset() {
 	*x = OpenBoardPortalOk{}
-	mi := &file_v1_protocol_proto_msgTypes[17]
+	mi := &file_v1_protocol_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1348,7 +1426,7 @@ func (x *OpenBoardPortalOk) String() string {
 func (*OpenBoardPortalOk) ProtoMessage() {}
 
 func (x *OpenBoardPortalOk) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_protocol_proto_msgTypes[17]
+	mi := &file_v1_protocol_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1361,7 +1439,7 @@ func (x *OpenBoardPortalOk) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenBoardPortalOk.ProtoReflect.Descriptor instead.
 func (*OpenBoardPortalOk) Descriptor() ([]byte, []int) {
-	return file_v1_protocol_proto_rawDescGZIP(), []int{17}
+	return file_v1_protocol_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *OpenBoardPortalOk) GetPortalId() uint64 {
@@ -1400,14 +1478,19 @@ type InstanceInfo struct {
 	Capacity      uint32 `protobuf:"varint,7,opt,name=capacity,proto3" json:"capacity,omitempty"`
 	AdmittedCount uint32 `protobuf:"varint,8,opt,name=admitted_count,json=admittedCount,proto3" json:"admitted_count,omitempty"`
 	// Same meaning as PortalState.closed for the entrance behind it.
-	Closed        bool `protobuf:"varint,9,opt,name=closed,proto3" json:"closed,omitempty"`
+	Closed bool `protobuf:"varint,9,opt,name=closed,proto3" json:"closed,omitempty"`
+	// "The Hearth" for the Hearth; unset for other worlds unless a name exists.
+	DisplayName string `protobuf:"bytes,10,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
+	// Packed dungeon id of a dungeon instance (for example "hollowmere_vault");
+	// unset for the overworld. Public to every viewer who can see the row.
+	DungeonId     string `protobuf:"bytes,11,opt,name=dungeon_id,json=dungeonId,proto3" json:"dungeon_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *InstanceInfo) Reset() {
 	*x = InstanceInfo{}
-	mi := &file_v1_protocol_proto_msgTypes[18]
+	mi := &file_v1_protocol_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1419,7 +1502,7 @@ func (x *InstanceInfo) String() string {
 func (*InstanceInfo) ProtoMessage() {}
 
 func (x *InstanceInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_protocol_proto_msgTypes[18]
+	mi := &file_v1_protocol_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1432,7 +1515,7 @@ func (x *InstanceInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InstanceInfo.ProtoReflect.Descriptor instead.
 func (*InstanceInfo) Descriptor() ([]byte, []int) {
-	return file_v1_protocol_proto_rawDescGZIP(), []int{18}
+	return file_v1_protocol_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *InstanceInfo) GetInstance() uint64 {
@@ -1498,6 +1581,20 @@ func (x *InstanceInfo) GetClosed() bool {
 	return false
 }
 
+func (x *InstanceInfo) GetDisplayName() string {
+	if x != nil {
+		return x.DisplayName
+	}
+	return ""
+}
+
+func (x *InstanceInfo) GetDungeonId() string {
+	if x != nil {
+		return x.DungeonId
+	}
+	return ""
+}
+
 type OpenPortalOk struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Instance      uint64                 `protobuf:"varint,1,opt,name=instance,proto3" json:"instance,omitempty"`
@@ -1509,7 +1606,7 @@ type OpenPortalOk struct {
 
 func (x *OpenPortalOk) Reset() {
 	*x = OpenPortalOk{}
-	mi := &file_v1_protocol_proto_msgTypes[19]
+	mi := &file_v1_protocol_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1521,7 +1618,7 @@ func (x *OpenPortalOk) String() string {
 func (*OpenPortalOk) ProtoMessage() {}
 
 func (x *OpenPortalOk) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_protocol_proto_msgTypes[19]
+	mi := &file_v1_protocol_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1534,7 +1631,7 @@ func (x *OpenPortalOk) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenPortalOk.ProtoReflect.Descriptor instead.
 func (*OpenPortalOk) Descriptor() ([]byte, []int) {
-	return file_v1_protocol_proto_rawDescGZIP(), []int{19}
+	return file_v1_protocol_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *OpenPortalOk) GetInstance() uint64 {
@@ -1569,7 +1666,7 @@ type JoinInstanceOk struct {
 
 func (x *JoinInstanceOk) Reset() {
 	*x = JoinInstanceOk{}
-	mi := &file_v1_protocol_proto_msgTypes[20]
+	mi := &file_v1_protocol_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1581,7 +1678,7 @@ func (x *JoinInstanceOk) String() string {
 func (*JoinInstanceOk) ProtoMessage() {}
 
 func (x *JoinInstanceOk) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_protocol_proto_msgTypes[20]
+	mi := &file_v1_protocol_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1594,7 +1691,7 @@ func (x *JoinInstanceOk) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use JoinInstanceOk.ProtoReflect.Descriptor instead.
 func (*JoinInstanceOk) Descriptor() ([]byte, []int) {
-	return file_v1_protocol_proto_rawDescGZIP(), []int{20}
+	return file_v1_protocol_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *JoinInstanceOk) GetInstance() uint64 {
@@ -1627,7 +1724,7 @@ type InstanceList struct {
 
 func (x *InstanceList) Reset() {
 	*x = InstanceList{}
-	mi := &file_v1_protocol_proto_msgTypes[21]
+	mi := &file_v1_protocol_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1639,7 +1736,7 @@ func (x *InstanceList) String() string {
 func (*InstanceList) ProtoMessage() {}
 
 func (x *InstanceList) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_protocol_proto_msgTypes[21]
+	mi := &file_v1_protocol_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1652,7 +1749,7 @@ func (x *InstanceList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InstanceList.ProtoReflect.Descriptor instead.
 func (*InstanceList) Descriptor() ([]byte, []int) {
-	return file_v1_protocol_proto_rawDescGZIP(), []int{21}
+	return file_v1_protocol_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *InstanceList) GetInstances() []*InstanceInfo {
@@ -1672,7 +1769,7 @@ type ErrorReply struct {
 
 func (x *ErrorReply) Reset() {
 	*x = ErrorReply{}
-	mi := &file_v1_protocol_proto_msgTypes[22]
+	mi := &file_v1_protocol_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1684,7 +1781,7 @@ func (x *ErrorReply) String() string {
 func (*ErrorReply) ProtoMessage() {}
 
 func (x *ErrorReply) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_protocol_proto_msgTypes[22]
+	mi := &file_v1_protocol_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1697,7 +1794,7 @@ func (x *ErrorReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ErrorReply.ProtoReflect.Descriptor instead.
 func (*ErrorReply) Descriptor() ([]byte, []int) {
-	return file_v1_protocol_proto_rawDescGZIP(), []int{22}
+	return file_v1_protocol_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *ErrorReply) GetCode() ErrorCode {
@@ -1727,6 +1824,7 @@ type ClientMessage struct {
 	//	*ClientMessage_JoinInstance
 	//	*ClientMessage_ListInstances
 	//	*ClientMessage_LeaveInstance
+	//	*ClientMessage_ChangeClass
 	//	*ClientMessage_ListBoardPortals
 	//	*ClientMessage_OpenBoardPortal
 	Payload       isClientMessage_Payload `protobuf_oneof:"payload"`
@@ -1736,7 +1834,7 @@ type ClientMessage struct {
 
 func (x *ClientMessage) Reset() {
 	*x = ClientMessage{}
-	mi := &file_v1_protocol_proto_msgTypes[23]
+	mi := &file_v1_protocol_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1748,7 +1846,7 @@ func (x *ClientMessage) String() string {
 func (*ClientMessage) ProtoMessage() {}
 
 func (x *ClientMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_protocol_proto_msgTypes[23]
+	mi := &file_v1_protocol_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1761,7 +1859,7 @@ func (x *ClientMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClientMessage.ProtoReflect.Descriptor instead.
 func (*ClientMessage) Descriptor() ([]byte, []int) {
-	return file_v1_protocol_proto_rawDescGZIP(), []int{23}
+	return file_v1_protocol_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *ClientMessage) GetPayload() isClientMessage_Payload {
@@ -1825,6 +1923,15 @@ func (x *ClientMessage) GetLeaveInstance() *LeaveInstance {
 	return nil
 }
 
+func (x *ClientMessage) GetChangeClass() *ChangeClass {
+	if x != nil {
+		if x, ok := x.Payload.(*ClientMessage_ChangeClass); ok {
+			return x.ChangeClass
+		}
+	}
+	return nil
+}
+
 func (x *ClientMessage) GetListBoardPortals() *ListBoardPortals {
 	if x != nil {
 		if x, ok := x.Payload.(*ClientMessage_ListBoardPortals); ok {
@@ -1871,6 +1978,10 @@ type ClientMessage_LeaveInstance struct {
 	LeaveInstance *LeaveInstance `protobuf:"bytes,6,opt,name=leave_instance,json=leaveInstance,proto3,oneof"`
 }
 
+type ClientMessage_ChangeClass struct {
+	ChangeClass *ChangeClass `protobuf:"bytes,7,opt,name=change_class,json=changeClass,proto3,oneof"`
+}
+
 type ClientMessage_ListBoardPortals struct {
 	ListBoardPortals *ListBoardPortals `protobuf:"bytes,12,opt,name=list_board_portals,json=listBoardPortals,proto3,oneof"`
 }
@@ -1890,6 +2001,8 @@ func (*ClientMessage_JoinInstance) isClientMessage_Payload() {}
 func (*ClientMessage_ListInstances) isClientMessage_Payload() {}
 
 func (*ClientMessage_LeaveInstance) isClientMessage_Payload() {}
+
+func (*ClientMessage_ChangeClass) isClientMessage_Payload() {}
 
 func (*ClientMessage_ListBoardPortals) isClientMessage_Payload() {}
 
@@ -1917,7 +2030,7 @@ type ServerMessage struct {
 
 func (x *ServerMessage) Reset() {
 	*x = ServerMessage{}
-	mi := &file_v1_protocol_proto_msgTypes[24]
+	mi := &file_v1_protocol_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1929,7 +2042,7 @@ func (x *ServerMessage) String() string {
 func (*ServerMessage) ProtoMessage() {}
 
 func (x *ServerMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_protocol_proto_msgTypes[24]
+	mi := &file_v1_protocol_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1942,7 +2055,7 @@ func (x *ServerMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServerMessage.ProtoReflect.Descriptor instead.
 func (*ServerMessage) Descriptor() ([]byte, []int) {
-	return file_v1_protocol_proto_rawDescGZIP(), []int{24}
+	return file_v1_protocol_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *ServerMessage) GetPayload() isServerMessage_Payload {
@@ -2121,13 +2234,16 @@ const file_v1_protocol_proto_rawDesc = "" +
 	"\x03aim\x18\x04 \x01(\x02R\x03aim\x12\x1b\n" +
 	"\tfire_held\x18\x05 \x01(\bR\bfireHeld\x12,\n" +
 	"\x12interact_target_id\x18\x06 \x01(\x04R\x10interactTargetId\x12'\n" +
-	"\x0fability_pressed\x18\a \x01(\bR\x0eabilityPressed\"\xdc\x01\n" +
+	"\x0fability_pressed\x18\a \x01(\bR\x0eabilityPressed\"\xb6\x02\n" +
 	"\bSnapshot\x12\x12\n" +
 	"\x04tick\x18\x01 \x01(\rR\x04tick\x120\n" +
 	"\aplayers\x18\x02 \x03(\v2\x16.endless.v1.PlayerStubR\aplayers\x12'\n" +
 	"\x04bags\x18\x03 \x03(\v2\x13.endless.v1.LootBagR\x04bags\x121\n" +
 	"\aportals\x18\x04 \x03(\v2\x17.endless.v1.PortalStateR\aportals\x12.\n" +
-	"\x13admitted_portal_ids\x18\x05 \x03(\x04R\x11admittedPortalIds\"\xda\x03\n" +
+	"\x13admitted_portal_ids\x18\x05 \x03(\x04R\x11admittedPortalIds\x12\x17\n" +
+	"\azone_id\x18\x06 \x01(\tR\x06zoneId\x12\x17\n" +
+	"\ais_town\x18\a \x01(\bR\x06isTown\x12&\n" +
+	"\x0fgate_ready_tick\x18\b \x01(\rR\rgateReadyTick\"\xda\x03\n" +
 	"\vPortalState\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x04R\x02id\x12\f\n" +
 	"\x01x\x18\x02 \x01(\x02R\x01x\x12\f\n" +
@@ -2169,7 +2285,9 @@ const file_v1_protocol_proto_rawDesc = "" +
 	"\x04m100\x18\x01 \x01(\rR\x04m100\"*\n" +
 	"\fJoinInstance\x12\x1a\n" +
 	"\binstance\x18\x01 \x01(\x04R\binstance\"\x0f\n" +
-	"\rLeaveInstance\"\x0f\n" +
+	"\rLeaveInstance\"(\n" +
+	"\vChangeClass\x12\x19\n" +
+	"\bclass_id\x18\x01 \x01(\tR\aclassId\"\x0f\n" +
 	"\rListInstances\"\x12\n" +
 	"\x10ListBoardPortals\"D\n" +
 	"\x0fOpenBoardPortal\x12\x1d\n" +
@@ -2202,7 +2320,7 @@ const file_v1_protocol_proto_rawDesc = "" +
 	"\tportal_id\x18\x01 \x01(\x04R\bportalId\x12\x1d\n" +
 	"\n" +
 	"dungeon_id\x18\x02 \x01(\tR\tdungeonId\x12\x12\n" +
-	"\x04m100\x18\x03 \x01(\rR\x04m100\"\x8e\x02\n" +
+	"\x04m100\x18\x03 \x01(\rR\x04m100\"\xd0\x02\n" +
 	"\fInstanceInfo\x12\x1a\n" +
 	"\binstance\x18\x01 \x01(\x04R\binstance\x12\x12\n" +
 	"\x04m100\x18\x02 \x01(\rR\x04m100\x12\x12\n" +
@@ -2214,7 +2332,11 @@ const file_v1_protocol_proto_rawDesc = "" +
 	"base_level\x18\x06 \x01(\rR\tbaseLevel\x12\x1a\n" +
 	"\bcapacity\x18\a \x01(\rR\bcapacity\x12%\n" +
 	"\x0eadmitted_count\x18\b \x01(\rR\radmittedCount\x12\x16\n" +
-	"\x06closed\x18\t \x01(\bR\x06closed\"R\n" +
+	"\x06closed\x18\t \x01(\bR\x06closed\x12!\n" +
+	"\fdisplay_name\x18\n" +
+	" \x01(\tR\vdisplayName\x12\x1d\n" +
+	"\n" +
+	"dungeon_id\x18\v \x01(\tR\tdungeonId\"R\n" +
 	"\fOpenPortalOk\x12\x1a\n" +
 	"\binstance\x18\x01 \x01(\x04R\binstance\x12\x12\n" +
 	"\x04m100\x18\x02 \x01(\rR\x04m100\x12\x12\n" +
@@ -2228,7 +2350,7 @@ const file_v1_protocol_proto_rawDesc = "" +
 	"\n" +
 	"ErrorReply\x12)\n" +
 	"\x04code\x18\x01 \x01(\x0e2\x15.endless.v1.ErrorCodeR\x04code\x12\x16\n" +
-	"\x06reason\x18\x02 \x01(\tR\x06reason\"\x92\x04\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\"\xd0\x04\n" +
 	"\rClientMessage\x12)\n" +
 	"\x05hello\x18\x01 \x01(\v2\x11.endless.v1.HelloH\x00R\x05hello\x12.\n" +
 	"\x05input\x18\x02 \x01(\v2\x16.endless.v1.InputFrameH\x00R\x05input\x129\n" +
@@ -2236,7 +2358,8 @@ const file_v1_protocol_proto_rawDesc = "" +
 	"openPortal\x12?\n" +
 	"\rjoin_instance\x18\x04 \x01(\v2\x18.endless.v1.JoinInstanceH\x00R\fjoinInstance\x12B\n" +
 	"\x0elist_instances\x18\x05 \x01(\v2\x19.endless.v1.ListInstancesH\x00R\rlistInstances\x12B\n" +
-	"\x0eleave_instance\x18\x06 \x01(\v2\x19.endless.v1.LeaveInstanceH\x00R\rleaveInstance\x12L\n" +
+	"\x0eleave_instance\x18\x06 \x01(\v2\x19.endless.v1.LeaveInstanceH\x00R\rleaveInstance\x12<\n" +
+	"\fchange_class\x18\a \x01(\v2\x17.endless.v1.ChangeClassH\x00R\vchangeClass\x12L\n" +
 	"\x12list_board_portals\x18\f \x01(\v2\x1c.endless.v1.ListBoardPortalsH\x00R\x10listBoardPortals\x12I\n" +
 	"\x11open_board_portal\x18\r \x01(\v2\x1b.endless.v1.OpenBoardPortalH\x00R\x0fopenBoardPortalB\t\n" +
 	"\apayload\"\xc5\x04\n" +
@@ -2282,7 +2405,7 @@ func file_v1_protocol_proto_rawDescGZIP() []byte {
 }
 
 var file_v1_protocol_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_v1_protocol_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
+var file_v1_protocol_proto_msgTypes = make([]protoimpl.MessageInfo, 26)
 var file_v1_protocol_proto_goTypes = []any{
 	(PortalKind)(0),           // 0: endless.v1.PortalKind
 	(ErrorCode)(0),            // 1: endless.v1.ErrorCode
@@ -2297,52 +2420,54 @@ var file_v1_protocol_proto_goTypes = []any{
 	(*OpenPortal)(nil),        // 10: endless.v1.OpenPortal
 	(*JoinInstance)(nil),      // 11: endless.v1.JoinInstance
 	(*LeaveInstance)(nil),     // 12: endless.v1.LeaveInstance
-	(*ListInstances)(nil),     // 13: endless.v1.ListInstances
-	(*ListBoardPortals)(nil),  // 14: endless.v1.ListBoardPortals
-	(*OpenBoardPortal)(nil),   // 15: endless.v1.OpenBoardPortal
-	(*BoardPortalChoice)(nil), // 16: endless.v1.BoardPortalChoice
-	(*BoardPortalEntry)(nil),  // 17: endless.v1.BoardPortalEntry
-	(*BoardPortalList)(nil),   // 18: endless.v1.BoardPortalList
-	(*OpenBoardPortalOk)(nil), // 19: endless.v1.OpenBoardPortalOk
-	(*InstanceInfo)(nil),      // 20: endless.v1.InstanceInfo
-	(*OpenPortalOk)(nil),      // 21: endless.v1.OpenPortalOk
-	(*JoinInstanceOk)(nil),    // 22: endless.v1.JoinInstanceOk
-	(*InstanceList)(nil),      // 23: endless.v1.InstanceList
-	(*ErrorReply)(nil),        // 24: endless.v1.ErrorReply
-	(*ClientMessage)(nil),     // 25: endless.v1.ClientMessage
-	(*ServerMessage)(nil),     // 26: endless.v1.ServerMessage
+	(*ChangeClass)(nil),       // 13: endless.v1.ChangeClass
+	(*ListInstances)(nil),     // 14: endless.v1.ListInstances
+	(*ListBoardPortals)(nil),  // 15: endless.v1.ListBoardPortals
+	(*OpenBoardPortal)(nil),   // 16: endless.v1.OpenBoardPortal
+	(*BoardPortalChoice)(nil), // 17: endless.v1.BoardPortalChoice
+	(*BoardPortalEntry)(nil),  // 18: endless.v1.BoardPortalEntry
+	(*BoardPortalList)(nil),   // 19: endless.v1.BoardPortalList
+	(*OpenBoardPortalOk)(nil), // 20: endless.v1.OpenBoardPortalOk
+	(*InstanceInfo)(nil),      // 21: endless.v1.InstanceInfo
+	(*OpenPortalOk)(nil),      // 22: endless.v1.OpenPortalOk
+	(*JoinInstanceOk)(nil),    // 23: endless.v1.JoinInstanceOk
+	(*InstanceList)(nil),      // 24: endless.v1.InstanceList
+	(*ErrorReply)(nil),        // 25: endless.v1.ErrorReply
+	(*ClientMessage)(nil),     // 26: endless.v1.ClientMessage
+	(*ServerMessage)(nil),     // 27: endless.v1.ServerMessage
 }
 var file_v1_protocol_proto_depIdxs = []int32{
 	9,  // 0: endless.v1.Snapshot.players:type_name -> endless.v1.PlayerStub
 	8,  // 1: endless.v1.Snapshot.bags:type_name -> endless.v1.LootBag
 	7,  // 2: endless.v1.Snapshot.portals:type_name -> endless.v1.PortalState
 	0,  // 3: endless.v1.PortalState.kind:type_name -> endless.v1.PortalKind
-	16, // 4: endless.v1.BoardPortalList.dungeons:type_name -> endless.v1.BoardPortalChoice
-	17, // 5: endless.v1.BoardPortalList.portals:type_name -> endless.v1.BoardPortalEntry
-	20, // 6: endless.v1.InstanceList.instances:type_name -> endless.v1.InstanceInfo
+	17, // 4: endless.v1.BoardPortalList.dungeons:type_name -> endless.v1.BoardPortalChoice
+	18, // 5: endless.v1.BoardPortalList.portals:type_name -> endless.v1.BoardPortalEntry
+	21, // 6: endless.v1.InstanceList.instances:type_name -> endless.v1.InstanceInfo
 	1,  // 7: endless.v1.ErrorReply.code:type_name -> endless.v1.ErrorCode
 	2,  // 8: endless.v1.ClientMessage.hello:type_name -> endless.v1.Hello
 	5,  // 9: endless.v1.ClientMessage.input:type_name -> endless.v1.InputFrame
 	10, // 10: endless.v1.ClientMessage.open_portal:type_name -> endless.v1.OpenPortal
 	11, // 11: endless.v1.ClientMessage.join_instance:type_name -> endless.v1.JoinInstance
-	13, // 12: endless.v1.ClientMessage.list_instances:type_name -> endless.v1.ListInstances
+	14, // 12: endless.v1.ClientMessage.list_instances:type_name -> endless.v1.ListInstances
 	12, // 13: endless.v1.ClientMessage.leave_instance:type_name -> endless.v1.LeaveInstance
-	14, // 14: endless.v1.ClientMessage.list_board_portals:type_name -> endless.v1.ListBoardPortals
-	15, // 15: endless.v1.ClientMessage.open_board_portal:type_name -> endless.v1.OpenBoardPortal
-	3,  // 16: endless.v1.ServerMessage.welcome:type_name -> endless.v1.Welcome
-	4,  // 17: endless.v1.ServerMessage.reject:type_name -> endless.v1.Reject
-	6,  // 18: endless.v1.ServerMessage.snapshot:type_name -> endless.v1.Snapshot
-	21, // 19: endless.v1.ServerMessage.open_portal_ok:type_name -> endless.v1.OpenPortalOk
-	22, // 20: endless.v1.ServerMessage.join_instance_ok:type_name -> endless.v1.JoinInstanceOk
-	23, // 21: endless.v1.ServerMessage.instance_list:type_name -> endless.v1.InstanceList
-	24, // 22: endless.v1.ServerMessage.error:type_name -> endless.v1.ErrorReply
-	18, // 23: endless.v1.ServerMessage.board_portal_list:type_name -> endless.v1.BoardPortalList
-	19, // 24: endless.v1.ServerMessage.open_board_portal_ok:type_name -> endless.v1.OpenBoardPortalOk
-	25, // [25:25] is the sub-list for method output_type
-	25, // [25:25] is the sub-list for method input_type
-	25, // [25:25] is the sub-list for extension type_name
-	25, // [25:25] is the sub-list for extension extendee
-	0,  // [0:25] is the sub-list for field type_name
+	13, // 14: endless.v1.ClientMessage.change_class:type_name -> endless.v1.ChangeClass
+	15, // 15: endless.v1.ClientMessage.list_board_portals:type_name -> endless.v1.ListBoardPortals
+	16, // 16: endless.v1.ClientMessage.open_board_portal:type_name -> endless.v1.OpenBoardPortal
+	3,  // 17: endless.v1.ServerMessage.welcome:type_name -> endless.v1.Welcome
+	4,  // 18: endless.v1.ServerMessage.reject:type_name -> endless.v1.Reject
+	6,  // 19: endless.v1.ServerMessage.snapshot:type_name -> endless.v1.Snapshot
+	22, // 20: endless.v1.ServerMessage.open_portal_ok:type_name -> endless.v1.OpenPortalOk
+	23, // 21: endless.v1.ServerMessage.join_instance_ok:type_name -> endless.v1.JoinInstanceOk
+	24, // 22: endless.v1.ServerMessage.instance_list:type_name -> endless.v1.InstanceList
+	25, // 23: endless.v1.ServerMessage.error:type_name -> endless.v1.ErrorReply
+	19, // 24: endless.v1.ServerMessage.board_portal_list:type_name -> endless.v1.BoardPortalList
+	20, // 25: endless.v1.ServerMessage.open_board_portal_ok:type_name -> endless.v1.OpenBoardPortalOk
+	26, // [26:26] is the sub-list for method output_type
+	26, // [26:26] is the sub-list for method input_type
+	26, // [26:26] is the sub-list for extension type_name
+	26, // [26:26] is the sub-list for extension extendee
+	0,  // [0:26] is the sub-list for field type_name
 }
 
 func init() { file_v1_protocol_proto_init() }
@@ -2350,17 +2475,18 @@ func file_v1_protocol_proto_init() {
 	if File_v1_protocol_proto != nil {
 		return
 	}
-	file_v1_protocol_proto_msgTypes[23].OneofWrappers = []any{
+	file_v1_protocol_proto_msgTypes[24].OneofWrappers = []any{
 		(*ClientMessage_Hello)(nil),
 		(*ClientMessage_Input)(nil),
 		(*ClientMessage_OpenPortal)(nil),
 		(*ClientMessage_JoinInstance)(nil),
 		(*ClientMessage_ListInstances)(nil),
 		(*ClientMessage_LeaveInstance)(nil),
+		(*ClientMessage_ChangeClass)(nil),
 		(*ClientMessage_ListBoardPortals)(nil),
 		(*ClientMessage_OpenBoardPortal)(nil),
 	}
-	file_v1_protocol_proto_msgTypes[24].OneofWrappers = []any{
+	file_v1_protocol_proto_msgTypes[25].OneofWrappers = []any{
 		(*ServerMessage_Welcome)(nil),
 		(*ServerMessage_Reject)(nil),
 		(*ServerMessage_Snapshot)(nil),
@@ -2377,7 +2503,7 @@ func file_v1_protocol_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_v1_protocol_proto_rawDesc), len(file_v1_protocol_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   25,
+			NumMessages:   26,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

@@ -9,6 +9,7 @@
     "assume_dpi": 96,
     "message_max_width_mm": 72.0
   },
+  "class_change_pending_ticks": 30,
   "strings": {
     "imports_ok": "Imports OK",
     "imports_no_offline": "No Offline",
@@ -51,7 +52,9 @@
     "gate_to_hearth": "E to enter the Hearth",
     "gate_to_wilds": "E to enter the Wilds",
     "gate_neutral": "E to use the gate",
-    "class_change_hint": "Class changes are available here"
+    "gate_cooldown": "Gate ready in %.1fs",
+    "class_change_hint": "Class changes are available here",
+    "class_change_refused": "You can only change class in the Hearth."
   },
   "import_messages": {
     "IMPORT_RESULT_OK": "Character imported.",

@@ -13,6 +13,27 @@ func _pid(sim: LocalSim) -> int:
 	return ids[0]
 
 
+func _vault_def() -> DungeonDef:
+	return _catalog().dungeon("hollowmere_vault")
+
+
+func _room(id: String) -> Dictionary:
+	for room in _vault_def().rooms:
+		if String(room.get("id", "")) == id:
+			return room
+	return {}
+
+
+func _sanctum_stand() -> Vector2:
+	# Inside Warden's Sanctum, west of the Warden, on the door-lane y.
+	# The official 6-room vault puts the boss here, not in Wick Kennels.
+	var room: Dictionary = _room("warden_sanctum")
+	var origin: Array = room.get("origin", [0.0, 0.0])
+	var size: Array = room.get("size", [0.0, 0.0])
+	var cx := float(origin[0]) + float(size[0]) * 0.5
+	return Vector2(cx - 6.0, 6.0)
+
+
 func _vault(content_level: int = 1, m100: int = 100) -> LocalSim:
 	var catalog := _catalog()
 	var def := catalog.dungeon("hollowmere_vault")
@@ -21,11 +42,13 @@ func _vault(content_level: int = 1, m100: int = 100) -> LocalSim:
 	var pid := _pid(sim)
 	sim.configure_dungeon(def, 42, m100, content_level, content_level, pid, content_level, def.grants_persistent)
 	var p := sim.get_player(pid)
-	p.x = 36.0
-	p.y = 6.0
+	var stand := _sanctum_stand()
+	p.x = stand.x
+	p.y = stand.y
 	p.prev_x = p.x
 	p.prev_y = p.y
 	p.class_id = "thornguard"
+	# Activate Warden's Sanctum so the Warden spawns.
 	sim.step()
 	return sim
 
@@ -130,7 +153,8 @@ func test_scripted_fight_emits_each_event_with_section_two_fields() -> void:
 	var sim := _vault()
 	var pid := _pid(sim)
 	var pid2: int = sim.alloc_player_id()
-	sim.place_player(pid2, 36.0, 8.0)
+	var stand := _sanctum_stand()
+	sim.place_player(pid2, stand.x, stand.y + 2.0)
 	sim.get_player(pid2).class_id = "gleamwright"
 	sim.step()
 	var lines: Array = _enable(sim)
@@ -386,3 +410,145 @@ func test_wipe_and_collapse_end_the_fight() -> void:
 	# A second notify after the fight has ended is a no-op.
 	sim2.notify_warden_collapse()
 	assert_eq(_of(lines2, "WARDEN_FIGHT_END").size(), 1)
+
+
+func test_disabled_log_bookkeeping_is_unchanged_during_a_scripted_fight() -> void:
+	var sim := _vault()
+	assert_false(sim.warden_log_enabled())
+	var before: Dictionary = sim.warden_log_bookkeeping()
+	_scripted_fight(sim)
+	var after: Dictionary = sim.warden_log_bookkeeping()
+	var before_flags: Array = before.get("hazard_log_flags", [])
+	var after_flags: Array = after.get("hazard_log_flags", [])
+	before.erase("hazard_log_flags")
+	after.erase("hazard_log_flags")
+	assert_eq(after, before, "log bookkeeping must not change while the log is off")
+	for flags in after_flags:
+		assert_false(bool(flags.get("log_active_emitted", false)))
+		assert_false(bool(flags.get("log_expired_emitted", false)))
+	# Existing flags from the start of the fight (none) also stayed false.
+	for flags in before_flags:
+		assert_false(bool(flags.get("log_active_emitted", false)))
+		assert_false(bool(flags.get("log_expired_emitted", false)))
+
+
+func test_combat_trace_is_identical_with_the_log_on_and_off() -> void:
+	var off_trace: Array = _scripted_combat_trace(false)
+	var on_trace: Array = _scripted_combat_trace(true)
+	assert_gt(off_trace.size(), 0)
+	assert_eq(off_trace, on_trace, "HP, positions and outcomes must match with the log on and off")
+
+
+func _scripted_combat_trace(log_on: bool) -> Array:
+	var sim := _vault()
+	if log_on:
+		_enable(sim)
+	var frames: Array = []
+	frames.append(_combat_frame(sim))
+	_scripted_fight(sim, frames)
+	return frames
+
+
+func _scripted_fight(sim: LocalSim, frames = null) -> void:
+	var pid := _pid(sim)
+	var w := _warden(sim)
+	assert_not_null(w)
+	sim.hurt_enemy(w.id, 200, pid)
+	_record_frame(sim, frames)
+	for _i in range(40):
+		_keep(sim, pid)
+		sim.step()
+		_record_frame(sim, frames)
+	var live := sim.get_enemy(w.id)
+	if live != null:
+		var t66: int = _threshold(sim, 0.66)
+		sim.hurt_enemy(w.id, maxi(live.hp - t66, 1), pid)
+		_record_frame(sim, frames)
+	for _j in range(80):
+		_keep(sim, pid)
+		sim.step()
+		_record_frame(sim, frames)
+	live = sim.get_enemy(w.id)
+	if live != null:
+		var t33: int = _threshold(sim, 0.33)
+		if live.hp > t33:
+			sim.hurt_enemy(w.id, maxi(live.hp - t33, 1), pid)
+			_record_frame(sim, frames)
+	for _k in range(100):
+		_keep(sim, pid)
+		sim.step()
+		_record_frame(sim, frames)
+		if sim.get_enemy(w.id) != null and sim.get_enemy(w.id).phase_id() == "p3":
+			break
+	for _g in range(80):
+		_keep(sim, pid)
+		sim.step()
+		_record_frame(sim, frames)
+
+
+func _keep(sim: LocalSim, pid: int) -> void:
+	var p := sim.get_player(pid)
+	if p != null:
+		p.hp = maxi(p.hp, 2000)
+
+
+func _record_frame(sim: LocalSim, frames) -> void:
+	if frames == null:
+		return
+	frames.append(_combat_frame(sim))
+
+
+func _combat_frame(sim: LocalSim) -> String:
+	var snap := sim.snapshot()
+	var parts: PackedStringArray = PackedStringArray()
+	parts.append("t=%d" % snap.tick)
+	parts.append("seal=%s:%d" % [str(snap.arena_sealed), snap.seal_tick])
+	var players: Array[PlayerSnapshot] = snap.players.duplicate()
+	players.sort_custom(func(a: PlayerSnapshot, b: PlayerSnapshot) -> bool:
+		return a.id < b.id
+	)
+	for p in players:
+		parts.append("p%d:%.4f,%.4f,hp=%d,aim=%.5f" % [p.id, p.x, p.y, p.hp, p.aim])
+	var enemies: Array[EnemySnapshot] = snap.enemies.duplicate()
+	enemies.sort_custom(func(a: EnemySnapshot, b: EnemySnapshot) -> bool:
+		return a.id < b.id
+	)
+	for e in enemies:
+		parts.append(
+			"e%d:%s:%.4f,%.4f,hp=%d,ph=%s,al=%s,inv=%s,aim=%.5f"
+			% [e.id, e.def_id, e.x, e.y, e.hp, e.phase_id, str(e.alive), str(e.invulnerable), e.aim]
+		)
+	var bullets: Array[PatternBullet] = snap.pattern_bullets.duplicate()
+	bullets.sort_custom(func(a: PatternBullet, b: PatternBullet) -> bool:
+		return a.id < b.id
+	)
+	for b in bullets:
+		parts.append(
+			"b%d:%s:o=%.4f,%.4f,ang=%.5f,sp=%.4f,st=%d,ix=%d,c=%s"
+			% [b.id, b.pattern_id, b.origin_x, b.origin_y, b.angle_rad, b.speed, b.spawn_tick, b.index, str(b.consumed)]
+		)
+	var hazards: Array[HazardState] = snap.hazards.duplicate()
+	hazards.sort_custom(func(a: HazardState, b: HazardState) -> bool:
+		return a.id < b.id
+	)
+	for h in hazards:
+		parts.append(
+			"h%d:%.4f,%.4f,r=%.4f,tg=%d,dur=%d,int=%d,sl=%.3f,k=%s,src=%d,st=%d,tgt=%d,fh=%d"
+			% [
+				h.id, h.x, h.y, h.radius, h.telegraph_ticks, h.duration_ticks,
+				h.tick_interval_ticks, h.slow_pct, h.damage_key, h.source_id,
+				h.spawn_tick, h.target_id, h.first_hit_tick,
+			]
+		)
+	var detailed := "|".join(parts)
+	# Keep the compared line short; include a hash of the full combat fields.
+	return "t=%d|sealed=%s|players=%d|enemies=%d|bullets=%d|hazards=%d|h=%d" % [
+		snap.tick,
+		str(snap.arena_sealed),
+		players.size(),
+		enemies.size(),
+		bullets.size(),
+		hazards.size(),
+		detailed.hash(),
+	]
+

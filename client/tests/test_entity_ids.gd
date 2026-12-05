@@ -214,14 +214,25 @@ func test_internal_tracking_stays_bounded_after_many_cycles() -> void:
 	vault.set_lobby_settings(LobbySettings.new())
 	var vpid: int = vault.player_ids()[0]
 	vault.configure_dungeon(def, 42, 100, 1, 1, vpid, 1, def.grants_persistent)
+	var sanctum: Dictionary = {}
+	for room in def.rooms:
+		if String(room.get("id", "")) == "warden_sanctum":
+			sanctum = room
+			break
+	var ox: float = float(sanctum["origin"][0])
+	var oy: float = float(sanctum["origin"][1])
+	var sx: float = float(sanctum["size"][0])
+	var sy: float = float(sanctum["size"][1])
+	var cx: float = ox + sx * 0.5
+	var cy: float = oy + sy * 0.5
 	var vp := vault.get_player(vpid)
-	vp.x = 36.0
-	vp.y = 6.0
+	vp.x = cx
+	vp.y = cy
 	vp.prev_x = vp.x
 	vp.prev_y = vp.y
 	# A partner stays in the arena so a mid-fight leave does not reset it.
 	var partner: int = vault.alloc_player_id()
-	assert_true(vault.add_player(partner, {"x": 36.0, "y": 6.5}))
+	assert_true(vault.add_player(partner, {"x": cx, "y": cy + 0.5}))
 	vault.step()
 	var warden: EnemyState = null
 	for e in vault._enemies:
@@ -240,11 +251,11 @@ func test_internal_tracking_stays_bounded_after_many_cycles() -> void:
 		stay.hp = maxi(stay.hp, 200)
 	assert_gt(int(vault._boss_damage_by.get(vpid, 0)), 0, "mid-fight leave keeps credit")
 	assert_gt(int(vault._boss_near_ticks.get(vpid, 0)), 0)
-	assert_true(vault.add_player(vpid, {"x": 36.0, "y": 6.0}))
+	assert_true(vault.add_player(vpid, {"x": cx, "y": cy}))
 	vault.step()
 	vp = vault.get_player(vpid)
-	vp.x = 36.0
-	vp.y = 6.0
+	vp.x = cx
+	vp.y = cy
 	vault.hurt_enemy(warden.id, vault.get_enemy(warden.id).hp, vpid)
 	vault.step()
 	assert_true(vault.boss_defeated())

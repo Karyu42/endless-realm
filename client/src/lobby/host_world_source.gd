@@ -39,4 +39,31 @@ func snapshot() -> WorldSnapshot:
 	if host == null:
 		return WorldSnapshot.new()
 	var view: WorldSnapshot = host.world_view(local_player_id)
-	return view if view != null else WorldSnapshot.new()
+	if view == null:
+		return WorldSnapshot.new()
+	var viewer = _local_player()
+	if viewer != null:
+		apply_viewer_gate(view, host.tick, int(viewer.gate_ready_tick))
+		view.player_class_id = String(viewer.class_id)
+	else:
+		apply_viewer_gate(view, host.tick, 0)
+	return view
+
+
+func _local_player():
+	if host == null:
+		return null
+	for p in host.players:
+		if p != null and p.id == local_player_id:
+			return p
+	return null
+
+
+## gate_ready_tick is an absolute deadline; 0 means ready. Compare with tick.
+static func apply_viewer_gate(snap: WorldSnapshot, tick: int, deadline: int) -> void:
+	if snap == null:
+		return
+	if deadline <= 0 or tick >= deadline:
+		snap.gate_ready_tick = 0
+	else:
+		snap.gate_ready_tick = deadline

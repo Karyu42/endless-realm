@@ -1,0 +1,141 @@
+{
+  "id": "sunken_orrery",
+  "name": "the Sunken Orrery",
+  "base_level": 20,
+  "grants_persistent": true,
+  "rooms": [
+    {
+      "id": "drydock_landing",
+      "name": "Drydock Landing",
+      "origin": [
+        0.0,
+        8.0
+      ],
+      "size": [
+        12.0,
+        12.0
+      ],
+      "arrival": [
+        6.0,
+        14.0
+      ]
+    },
+    {
+      "id": "lens_gallery",
+      "name": "Lens Gallery",
+      "origin": [
+        15.0,
+        8.0
+      ],
+      "size": [
+        20.0,
+        12.0
+      ]
+    },
+    {
+      "id": "gear_vault",
+      "name": "Gear Vault",
+      "origin": [
+        38.0,
+        6.0
+      ],
+      "size": [
+        16.0,
+        16.0
+      ]
+    },
+    {
+      "id": "flooded_stacks",
+      "name": "Flooded Stacks",
+      "origin": [
+        57.0,
+        7.0
+      ],
+      "size": [
+        22.0,
+        14.0
+      ]
+    },
+    {
+      "id": "chart_room",
+      "name": "Chart Room",
+      "origin": [
+        82.0,
+        5.0
+      ],
+      "size": [
+        18.0,
+        18.0
+      ]
+    },
+    {
+      "id": "orrery_chamber",
+      "name": "Orrery Chamber",
+      "origin": [
+        103.0,
+        0.5
+      ],
+      "size": [
+        27.0,
+        27.0
+      ],
+      "exit_portal": {
+        "x": 116.5,
+        "y": 14.0,
+        "radius": 0.75
+      }
+    }
+  ],
+  "corridors": [
+    {
+      "origin": [
+        12.0,
+        12.5
+      ],
+      "size": [
+        3.0,
+        3.0
+      ]
+    },
+    {
+      "origin": [
+        35.0,
+        12.5
+      ],
+      "size": [
+        3.0,
+        3.0
+      ]
+    },
+    {
+      "origin": [
+        54.0,
+        12.5
+      ],
+      "size": [
+        3.0,
+        3.0
+      ]
+    },
+    {
+      "origin": [
+        79.0,
+        12.5
+      ],
+      "size": [
+        3.0,
+        3.0
+      ]
+    },
+    {
+      "origin": [
+        100.0,
+        12.5
+      ],
+      "size": [
+        3.0,
+        3.0
+      ]
+    }
+  ]
+}

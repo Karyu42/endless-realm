@@ -1,0 +1,56 @@
+{
+  "notes": "Golden echo origins and angles from docs/design/dungeon-2.md \u00a78 tests 15 and 16.",
+  "cases": [
+    {
+      "name": "regent_echo_fan_mirror_point",
+      "pattern_id": "regent_echo_fan",
+      "source": [
+        18.5,
+        13.5
+      ],
+      "center": [
+        13.5,
+        13.5
+      ],
+      "delay_ticks": 30,
+      "echo_origin": [
+        8.5,
+        13.5
+      ],
+      "spread_deg": 24,
+      "count": 3
+    },
+    {
+      "name": "cantor_echo_room_center",
+      "pattern_id": "cantor_echo",
+      "delay_ticks": 20
+    },
+    {
+      "name": "regent_lens_fan_points",
+      "pattern_id": "regent_lens_fan",
+      "center": [
+        13.5,
+        13.5
+      ],
+      "delay_ticks": 40,
+      "echo_origins": [
+        [
+          2.5,
+          2.5
+        ],
+        [
+          24.5,
+          2.5
+        ],
+        [
+          2.5,
+          24.5
+        ],
+        [
+          24.5,
+          24.5
+        ]
+      ]
+    }
+  ]
+}
