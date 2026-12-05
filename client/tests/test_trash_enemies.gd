@@ -1,0 +1,300 @@
+extends GutTest
+## Orrery trash (dungeon-2 §2, §6.1, §9; tests 5 and 6) and the `sequence` AI and
+## `line_drop` pattern those rows use.
+
+const ROOM_COUNTS := {
+	"lens_gallery": 7,
+	"gear_vault": 6,
+	"flooded_stacks": 8,
+	"chart_room": 11,
+}
+
+
+func _catalog() -> DataCatalog:
+	return DataCatalog.load_default()
+
+
+func _pid(sim: LocalSim) -> int:
+	var ids := sim.player_ids()
+	assert_gt(ids.size(), 0)
+	return ids[0]
+
+
+func _arena_def() -> DungeonDef:
+	# Test-only 60 x 60 room, not an official pack file.
+	return DungeonDef.from_json({
+		"id": "trash_arena",
+		"name": "Trash Arena",
+		"base_level": 20,
+		"grants_persistent": false,
+		"rooms": [
+			{"id": "arena", "name": "Arena", "origin": [0.0, 0.0], "size": [60.0, 60.0], "arrival": [30.0, 30.0]},
+		],
+		"corridors": [],
+	})
+
+
+func _sim_with(enemy_id: String, ex: float, ey: float, px: float, py: float) -> LocalSim:
+	var cat := _catalog()
+	var sim := LocalSim.new(SimConfig.new(), px, py, cat)
+	sim.set_lobby_settings(LobbySettings.new())
+	var p := sim.get_player(_pid(sim))
+	sim.configure_dungeon(_arena_def(), 42, 100, 20, 20, _pid(sim), 20, false)
+	p.hp = 1000000
+	p.x = px
+	p.y = py
+	p.prev_x = px
+	p.prev_y = py
+	sim.spawn_enemy(enemy_id, ex, ey, 20)
+	return sim
+
+
+func _hold_player(sim: LocalSim, px: float, py: float) -> void:
+	var p := sim.get_player(_pid(sim))
+	p.hp = 1000000
+	p.x = px
+	p.y = py
+
+
+## Steps until the enemy is aggro'd; returns the sim tick of that step.
+func _step_to_aggro(sim: LocalSim, e: EnemyState) -> int:
+	for _i in range(60):
+		sim.step()
+		if e.aggro:
+			return sim.tick() - 1
+	return -1
+
+
+# --- data rows ----------------------------------------------------------------
+
+func test_trash_rows_match_the_design_table() -> void:
+	var cat := _catalog()
+	var want := {
+		"gearclaw_crab": [200, 14, 24, 3.0, 0.5, 8.0, 12.0, "chase_hover"],
+		"lumen_eel": [80, 2, 20, 5.5, 0.35, 8.0, 12.0, "sequence"],
+		"spyglass_sentry": [240, 10, 0, 0.0, 0.55, 10.0, 14.0, "rooted"],
+		"mirror_cantor": [150, 6, 10, 2.0, 0.45, 8.0, 12.0, "chase_hover"],
+		"glasswater_seer": [1500, 16, 30, 1.5, 0.9, 12.0, 20.0, "sequence"],
+	}
+	for id in want:
+		var d: EnemyDef = cat.enemy(id)
+		assert_not_null(d, id)
+		if d == null:
+			continue
+		var w: Array = want[id]
+		assert_eq(d.base_hp, w[0], "%s hp" % id)
+		assert_eq(d.base_ward, w[1], "%s ward" % id)
+		assert_eq(d.contact_damage, w[2], "%s contact" % id)
+		assert_almost_eq(d.move_speed, float(w[3]), 1e-6, "%s speed" % id)
+		assert_almost_eq(d.radius, float(w[4]), 1e-6, "%s radius" % id)
+		assert_almost_eq(d.aggro_radius, float(w[5]), 1e-6, "%s aggro" % id)
+		assert_almost_eq(d.deaggro_radius, float(w[6]), 1e-6, "%s deaggro" % id)
+		assert_eq(d.ai_type, w[7], "%s ai" % id)
+
+
+func test_every_trash_pattern_resolves_with_its_damage_key() -> void:
+	var cat := _catalog()
+	for id in ["gearclaw_crab", "lumen_eel", "spyglass_sentry", "mirror_cantor", "glasswater_seer"]:
+		var d: EnemyDef = cat.enemy(id)
+		assert_gt(d.pattern_ids().size(), 0, id)
+		for pid in d.pattern_ids():
+			var pat := cat.pattern(pid)
+			assert_not_null(pat, "%s -> %s" % [id, pid])
+			if pat == null:
+				continue
+			for key in _damage_keys_of(pat):
+				assert_true(d.damage.has(key), "%s has damage key %s for %s" % [id, key, pid])
+
+
+func _damage_keys_of(pat: PatternDef) -> Array[String]:
+	var out: Array[String] = []
+	if pat.damage_key != "":
+		out.append(pat.damage_key)
+	if pat.child != null and pat.child.damage_key != "":
+		out.append(pat.child.damage_key)
+	return out
+
+
+func test_seer_uses_its_final_patterns_and_the_sweep_and_fan_exist() -> void:
+	var cat := _catalog()
+	var seer: EnemyDef = cat.enemy("glasswater_seer")
+	assert_eq(seer.pattern_ids(), PackedStringArray(["seer_sweep", "seer_echo_fan"]))
+	assert_false(seer.pattern_ids().has("chase_hover"))
+	assert_eq(seer.ai_type, "sequence", "the stub chase_hover is gone")
+	assert_true(seer.no_leash, "§6.1: the Seer does not leash")
+	assert_eq(cat.pattern("seer_sweep").type, "beam")
+	assert_eq(cat.pattern("seer_echo_fan").type, "echo")
+
+
+# --- HP goldens (tests 5 and 6) ------------------------------------------------
+
+func _hp(id: String, level: int, n: int) -> int:
+	var cat := _catalog()
+	var d: EnemyDef = cat.enemy(id)
+	var kind: String = d.party_scaling if d.party_scaling != "" else "normal"
+	return cat.scaling.encounter_hp(d.base_hp, level, n, kind)
+
+
+func test_trash_hp_goldens_at_e20() -> void:
+	var rows := {
+		"gearclaw_crab": [390, 2028, 2145, 6942],
+		"lumen_eel": [156, 811, 858, 2777],
+		"spyglass_sentry": [468, 2434, 2574, 8330],
+		"mirror_cantor": [293, 1521, 1609, 5207],
+	}
+	for id in rows:
+		var got: Array = [_hp(id, 20, 1), _hp(id, 20, 8), _hp(id, 20, 9), _hp(id, 20, 50)]
+		assert_eq(got, rows[id], id)
+
+
+func test_seer_hp_goldens() -> void:
+	assert_eq(_hp("glasswater_seer", 16, 1), 2625)
+	assert_eq(_hp("glasswater_seer", 18, 1), 2775)
+	assert_eq(_hp("glasswater_seer", 20, 1), 2925)
+
+
+# --- room spawns ----------------------------------------------------------------
+
+func test_room_spawns_match_the_room_table() -> void:
+	var cat := _catalog()
+	var def: DungeonDef = cat.dungeon("sunken_orrery")
+	var want := {
+		"lens_gallery": {"mirror_cantor": 3, "lumen_eel": 4},
+		"gear_vault": {"gearclaw_crab": 4, "spyglass_sentry": 2},
+		"flooded_stacks": {"lumen_eel": 6, "mirror_cantor": 2},
+		"chart_room": {"gearclaw_crab": 3, "spyglass_sentry": 2, "mirror_cantor": 2, "lumen_eel": 4},
+	}
+	var seen: Dictionary = {}
+	for room in def.rooms:
+		var rid: String = String(room.get("id", ""))
+		var counts: Dictionary = {}
+		var total: int = 0
+		var origin: Array = room["origin"]
+		var size: Array = room["size"]
+		for s in room.get("spawns", []):
+			var eid: String = String(s["enemy_id"])
+			assert_not_null(cat.enemy(eid), "%s spawns a known enemy %s" % [rid, eid])
+			counts[eid] = int(counts.get(eid, 0)) + 1
+			total += 1
+			assert_true(float(s["x"]) > float(origin[0]) and float(s["x"]) < float(origin[0]) + float(size[0]), "%s x in room" % rid)
+			assert_true(float(s["y"]) > float(origin[1]) and float(s["y"]) < float(origin[1]) + float(size[1]), "%s y in room" % rid)
+		if ROOM_COUNTS.has(rid):
+			seen[rid] = true
+			assert_eq(total, ROOM_COUNTS[rid], "%s spawn count" % rid)
+			assert_eq(counts, want[rid], "%s composition" % rid)
+		else:
+			assert_eq(total, 0, "%s has no trash spawns here" % rid)
+	assert_eq(seen.size(), ROOM_COUNTS.size())
+
+
+# --- line_drop --------------------------------------------------------------------
+
+func test_eel_wake_geometry() -> void:
+	var cat := _catalog()
+	var pat := cat.pattern("eel_wake")
+	assert_eq(pat.type, "line_drop")
+	assert_eq(pat.emits, 5)
+	assert_eq(pat.emit_interval_ticks, 2)
+	assert_eq(pat.angles_rel_heading, [150.0, -150.0] as Array[float])
+	var bullets := pat.emit(1, 10.0, 12.0, deg_to_rad(90.0), 0)
+	assert_eq(bullets.size(), 2)
+	var got: Array[float] = []
+	for b in bullets:
+		assert_almost_eq(b.origin_x, 10.0, 1e-6)
+		assert_almost_eq(b.origin_y, 12.0, 1e-6)
+		got.append(fposmod(rad_to_deg(b.angle_rad), 360.0))
+	got.sort()
+	# 90 + 150 = 240 and 90 - 150 = -60 = 300.
+	assert_almost_eq(got[0], 240.0, 1e-4)
+	assert_almost_eq(got[1], 300.0, 1e-4)
+
+
+# --- the Seer's sequence --------------------------------------------------------------
+
+func _record_seer_fires(sim: LocalSim, e: EnemyState, ticks: int) -> Dictionary:
+	var fires: Dictionary = {}
+	for _i in range(ticks):
+		_hold_player(sim, e.x + 6.0, e.y)
+		sim.step()
+		var t: int = sim.tick() - 1
+		for beam in sim.live_beams():
+			if beam.spawn_tick == t:
+				fires[t] = "seer_sweep"
+		for b in sim.snapshot().pattern_bullets:
+			if b.pattern_id == "seer_echo_fan" and b.spawn_tick == t:
+				fires[t] = "seer_echo_fan"
+	return fires
+
+
+func test_seer_fires_on_a_fixed_260_tick_loop() -> void:
+	var sim := _sim_with("glasswater_seer", 30.0, 30.0, 36.0, 30.0)
+	var e: EnemyState = sim._enemies[0]
+	var t0: int = _step_to_aggro(sim, e)
+	assert_gte(t0, 0, "the Seer wakes with the player 6 tiles away")
+	var fires := _record_seer_fires(sim, e, 330)
+	# Fire ticks are measured from the tick the Seer wakes: 40 / 140 / 190, then the loop restarts.
+	var rel: Dictionary = {}
+	for t in fires:
+		rel[int(t) - t0] = fires[t]
+	assert_eq(rel.get(40, ""), "seer_sweep")
+	assert_eq(rel.get(140, ""), "seer_echo_fan")
+	assert_eq(rel.get(190, ""), "seer_echo_fan")
+	assert_eq(rel.get(300, ""), "seer_sweep", "260 ticks (13 s) after the first sweep")
+	assert_eq(rel.size(), 4, "nothing else fires in that window: %s" % str(rel))
+
+
+func test_seer_holds_five_to_seven_tiles_and_does_not_leash() -> void:
+	var sim := _sim_with("glasswater_seer", 30.0, 30.0, 33.0, 30.0)
+	var e: EnemyState = sim._enemies[0]
+	_step_to_aggro(sim, e)
+	for _i in range(60):
+		_hold_player(sim, 33.0, 30.0)
+		sim.step()
+	var d: float = Vector2(e.x - 33.0, e.y - 30.0).length()
+	assert_gte(d, 4.9, "backs off to the 5 tile edge")
+	# A player 18 tiles from the lair is inside deaggro 20, so the Seer stays on.
+	var far := _sim_with("glasswater_seer", 20.0, 30.0, 38.0, 30.0)
+	var fe: EnemyState = far._enemies[0]
+	for _i in range(200):
+		_hold_player(far, 38.0, 30.0)
+		far.step()
+		if fe.aggro:
+			break
+	assert_false(fe.aggro, "38 is 18 tiles away; the Seer's aggro is 12")
+	var near := _sim_with("glasswater_seer", 20.0, 30.0, 30.0, 30.0)
+	var ne: EnemyState = near._enemies[0]
+	_step_to_aggro(near, ne)
+	for _i in range(400):
+		_hold_player(near, ne.x + 19.0, ne.y)
+		near.step()
+	assert_true(ne.aggro, "a player 19 tiles away, past the leash 16, keeps it awake (no_leash)")
+
+
+# --- the Eel's lane --------------------------------------------------------------------
+
+func test_eel_telegraphs_dashes_drops_a_wake_and_wanders() -> void:
+	var sim := _sim_with("lumen_eel", 30.0, 30.0, 35.0, 30.0)
+	var e: EnemyState = sim._enemies[0]
+	var t0: int = _step_to_aggro(sim, e)
+	assert_gte(t0, 0)
+	var start_x: float = e.x
+	var wake_ticks: Dictionary = {}
+	var x_at: Dictionary = {}
+	for _i in range(60):
+		_hold_player(sim, 35.0, 30.0)
+		sim.step()
+		var t: int = sim.tick() - 1
+		x_at[t - t0] = e.x
+		for b in sim.snapshot().pattern_bullets:
+			if b.pattern_id == "eel_wake":
+				wake_ticks[b.spawn_tick - t0] = true
+	# 10 tick telegraph: no movement, no wake.
+	for k in range(0, 10):
+		assert_almost_eq(float(x_at[k]), start_x, 1e-6, "telegraph tick %d" % k)
+	assert_false(wake_ticks.keys().any(func(k): return k < 10), "no wake during the telegraph")
+	# 10 ticks of 11 tiles / s along the locked +x lane.
+	assert_almost_eq(float(x_at[19]) - start_x, 5.5, 0.02, "dash covers 5.5 tiles")
+	var wake_keys: Array = wake_ticks.keys()
+	wake_keys.sort()
+	assert_eq(wake_keys, [10, 12, 14, 16, 18], "5 drops, every 2 ticks, from the dash start")
+	assert_gt(absf(float(x_at[20]) - float(x_at[19])) + absf(e.y - 30.0), 0.0, "wander starts after the dash")

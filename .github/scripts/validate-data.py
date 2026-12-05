@@ -388,6 +388,9 @@ PATTERN_TYPE_FIELDS = {
     "burst": _PATTERN_BASE_FIELDS | {
         "child", "interval_ticks", "repeats", "reaim", "angle_offset_per_repeat_deg",
     },
+    "line_drop": _PATTERN_BASE_FIELDS | _PATTERN_SHOT_FIELDS | {
+        "angles_rel_heading_deg", "emit_interval_ticks", "emits",
+    },
     "hazard": _PATTERN_BASE_FIELDS | {
         "damage_key", "duration_ticks", "max_targets", "placement", "radius", "shape",
         "slow_pct", "telegraph_ticks", "tick_interval_ticks",

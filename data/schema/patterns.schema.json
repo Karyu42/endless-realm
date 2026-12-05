@@ -205,6 +205,31 @@
               "type": "object",
               "properties": {
                 "type": {
+                  "const": "line_drop"
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            "then": {
+              "required": [
+                "emit_interval_ticks",
+                "emits",
+                "angles_rel_heading_deg",
+                "aim",
+                "speed",
+                "range",
+                "size",
+                "damage_key"
+              ]
+            }
+          },
+          {
+            "if": {
+              "type": "object",
+              "properties": {
+                "type": {
                   "enum": [
                     "fan",
                     "ring"
@@ -252,7 +277,8 @@
             "hazard",
             "beam",
             "echo",
-            "wall"
+            "wall",
+            "line_drop"
           ]
         },
         "count": {
@@ -482,6 +508,17 @@
         },
         "one_hit_per_target": {
           "type": "boolean"
+        },
+        "emits": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "angles_rel_heading_deg": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "number"
+          }
         }
       }
     },

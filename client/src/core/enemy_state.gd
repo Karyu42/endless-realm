@@ -47,6 +47,13 @@ var sidestep_left: int = 0
 var sidestep_dx: float = 0.0
 var sidestep_dy: float = 0.0
 var loop_once_fired: Dictionary = {}
+## Sequence AI (ai.type "sequence"): current step, ticks spent in it, and the
+## dash lane locked at the end of a telegraph.
+var seq_index: int = 0
+var seq_age: int = 0
+var seq_dash_dx: float = 0.0
+var seq_dash_dy: float = 0.0
+var seq_fire_done: bool = false
 
 
 func radius() -> float:

@@ -1041,6 +1041,7 @@ func _step_one_enemy(e: EnemyState, sim_tick: int) -> void:
 	# The target is the nearest living player in aggro range, re-picked every 1 s.
 	if e.aggro and not was_aggro:
 		e.fire_cooldown = e.def.fire_interval_ticks
+		_reset_sequence(e)
 		e.target_id = nearest_id
 		e.target_repick_tick = sim_tick + TARGET_REPICK_TICKS
 		if e.def.sidestep_interval_ticks > 0:
@@ -1068,7 +1069,12 @@ func _step_one_enemy(e: EnemyState, sim_tick: int) -> void:
 	var my: float = 0.0
 	var rooted: bool = e.def.is_rooted()
 	var speed: float = 0.0 if rooted else e.def.wander_speed
-	if e.aggro:
+	if e.aggro and e.def.is_sequence():
+		var mv: Vector3 = _tick_sequence(e, sim_tick, dx, dy, dist)
+		mx = mv.x
+		my = mv.y
+		speed = mv.z
+	elif e.aggro:
 		if not rooted:
 			speed = e.def.move_speed
 			if dist > e.def.hover_radius and dist > SimConstants.MOVE_EPS:
@@ -1113,6 +1119,128 @@ func _step_one_enemy(e: EnemyState, sim_tick: int) -> void:
 		var r: float = e.radius()
 		e.x = clampf(e.x, _bound_min_x + r, _bound_max_x - r)
 		e.y = clampf(e.y, _bound_min_y + r, _bound_max_y - r)
+
+
+func _reset_sequence(e: EnemyState) -> void:
+	e.seq_index = 0
+	e.seq_age = 0
+	e.seq_dash_dx = 0.0
+	e.seq_dash_dy = 0.0
+	e.seq_fire_done = false
+
+
+func _seq_advance(e: EnemyState) -> void:
+	e.seq_index = (e.seq_index + 1) % e.def.steps.size()
+	e.seq_age = 0
+
+
+## The band of a keep_range step with until "never": it applies in every
+## step that moves the source freely (the Seer's drift), not just its own turn.
+func _seq_background_range(e: EnemyState) -> Vector2:
+	for step in e.def.steps:
+		if String(step.get("action", "")) == "keep_range" and String(step.get("until", "")) == "never":
+			return Vector2(float(step.get("min", 0.0)), float(step.get("max", 0.0)))
+	return Vector2(-1.0, -1.0)
+
+
+func _seq_band_move(band: Vector2, dx: float, dy: float, dist: float) -> Vector2:
+	if dist <= SimConstants.MOVE_EPS:
+		return Vector2.ZERO
+	if dist < band.x:
+		return Vector2(-dx / dist, -dy / dist)
+	if dist > band.y:
+		return Vector2(dx / dist, dy / dist)
+	return Vector2.ZERO
+
+
+## One tick of an ai.type "sequence" enemy (dungeon-2 §9). Returns (mx, my, speed).
+## Steps run in order and loop. A step that takes no time (a fire, or a
+## keep_range that is already satisfied) hands over to the next on the same tick.
+func _tick_sequence(e: EnemyState, sim_tick: int, dx: float, dy: float, dist: float) -> Vector3:
+	var steps: Array[Dictionary] = e.def.steps
+	if steps.is_empty():
+		return Vector3.ZERO
+	if dist > SimConstants.MOVE_EPS:
+		e.aim = atan2(dy, dx)
+	var bg: Vector2 = _seq_background_range(e)
+	var guard: int = 0
+	while guard <= steps.size():
+		guard += 1
+		var step: Dictionary = steps[e.seq_index]
+		var action: String = String(step.get("action", ""))
+		var ticks: int = int(step.get("ticks", 0))
+		if action == "keep_range":
+			if String(step.get("until", "")) == "never":
+				_seq_advance(e)
+				continue
+			var band := Vector2(float(step.get("min", 0.0)), float(step.get("max", 0.0)))
+			if dist >= band.x and dist <= band.y:
+				_seq_advance(e)
+				continue
+			var mv: Vector2 = _seq_band_move(band, dx, dy, dist)
+			return Vector3(mv.x, mv.y, e.def.move_speed)
+		elif action == "wait":
+			if e.seq_age >= ticks:
+				_seq_advance(e)
+				continue
+			e.seq_age += 1
+			var drift: Vector2 = _seq_band_move(bg, dx, dy, dist) if bg.x >= 0.0 else Vector2.ZERO
+			return Vector3(drift.x, drift.y, e.def.move_speed)
+		elif action == "fire":
+			if e.seq_fire_done:
+				e.seq_fire_done = false
+			else:
+				_seq_fire(e, String(step.get("pattern", "")), sim_tick)
+			_seq_advance(e)
+			continue
+		elif action == "telegraph":
+			if e.seq_age >= ticks:
+				# The lane is locked where the target is when the telegraph ends.
+				if dist > SimConstants.MOVE_EPS:
+					e.seq_dash_dx = dx / dist
+					e.seq_dash_dy = dy / dist
+				else:
+					e.seq_dash_dx = cos(e.aim)
+					e.seq_dash_dy = sin(e.aim)
+				_seq_advance(e)
+				continue
+			e.seq_age += 1
+			return Vector3.ZERO
+		elif action == "dash":
+			if e.seq_age == 0:
+				e.aim = atan2(e.seq_dash_dy, e.seq_dash_dx)
+				# A fire right after a dash is the dash's own trail: start it with the dash.
+				var nxt: Dictionary = steps[(e.seq_index + 1) % steps.size()]
+				if String(nxt.get("action", "")) == "fire":
+					_seq_fire(e, String(nxt.get("pattern", "")), sim_tick)
+					e.seq_fire_done = true
+			if e.seq_age >= ticks:
+				_seq_advance(e)
+				continue
+			e.seq_age += 1
+			return Vector3(e.seq_dash_dx, e.seq_dash_dy, float(step.get("speed", 0.0)))
+		elif action == "wander":
+			if e.seq_age == 0:
+				var rng := PCG32.new(_mix_seed(_world_seed, e.id, sim_tick), 1)
+				e.wander_angle = (float(rng.uint32()) / 4294967296.0) * TAU
+			if e.seq_age >= ticks:
+				_seq_advance(e)
+				continue
+			e.seq_age += 1
+			return Vector3(cos(e.wander_angle), sin(e.wander_angle), e.def.wander_speed)
+		else:
+			_seq_advance(e)
+	return Vector3.ZERO
+
+
+func _seq_fire(e: EnemyState, pattern_id: String, sim_tick: int) -> void:
+	if pattern_id == "" or _catalog == null:
+		return
+	var def := _catalog.pattern(pattern_id)
+	if def == null:
+		return
+	_fire_pattern(e, def, sim_tick, e.aim, e.volley_index)
+	e.volley_index += 1
 
 
 func _emit_enemy_pattern(e: EnemyState, sim_tick: int) -> void:
@@ -3819,6 +3947,9 @@ func _fire_pattern(e: EnemyState, def: PatternDef, sim_tick: int, aim: float, vo
 	if def.type == "wall":
 		_spawn_wall(e, def, sim_tick, volley)
 		return
+	if def.type == "line_drop":
+		_start_line_drop_job(e, def, sim_tick, aim)
+		return
 	if def.type == "burst":
 		_start_burst_job(e, def, sim_tick, aim)
 		return
@@ -3853,6 +3984,24 @@ func _start_burst_job(e: EnemyState, def: PatternDef, sim_tick: int, aim: float)
 	job.reaim = def.reaim
 	job.aim = aim
 	job.interval = def.interval_ticks if def.interval_ticks > 0 else 1
+	job.live = true
+	_pattern_jobs.append(job)
+	_emit_job(job, e, sim_tick)
+
+
+func _start_line_drop_job(e: EnemyState, def: PatternDef, sim_tick: int, heading: float) -> void:
+	# A drop emits `emits` times, every emit_interval_ticks, from the source's
+	# position at that tick, at angles measured from the heading it had at the start.
+	var job := PatternJob.new()
+	job.source_id = e.id
+	job.def = def
+	job.start_tick = sim_tick
+	job.next_emit_tick = sim_tick
+	job.emit_index = 0
+	job.repeats_left = maxi(def.emits, 1)
+	job.reaim = false
+	job.aim = heading
+	job.interval = maxi(def.emit_interval_ticks, 1)
 	job.live = true
 	_pattern_jobs.append(job)
 	_emit_job(job, e, sim_tick)

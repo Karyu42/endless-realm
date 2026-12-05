@@ -238,6 +238,34 @@
       "trigger": "on_death"
     },
     {
+      "id": "crab_clack",
+      "type": "fan",
+      "count": 3,
+      "spread_deg": 30,
+      "aim": "aimed",
+      "speed": 8.0,
+      "range": 8.0,
+      "size": "M",
+      "damage_key": "clack",
+      "trigger": "timer"
+    },
+    {
+      "id": "eel_wake",
+      "type": "line_drop",
+      "emit_interval_ticks": 2,
+      "emits": 5,
+      "angles_rel_heading_deg": [
+        150,
+        -150
+      ],
+      "aim": "heading",
+      "speed": 3.0,
+      "range": 3.5,
+      "size": "S",
+      "damage_key": "wake",
+      "trigger": "ai_step"
+    },
+    {
       "id": "sentry_beam",
       "type": "beam",
       "beams": 1,
@@ -418,4 +446,5 @@
       "damage_key": "p2_wall",
       "trigger": "timer"
     }
-  ]}
+  ]
+}

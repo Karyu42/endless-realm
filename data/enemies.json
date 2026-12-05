@@ -272,6 +272,189 @@
         "type": "chase_hover",
         "on_death_pattern": "wick_burst"
       }
+    },
+    {
+      "id": "gearclaw_crab",
+      "name": "Gearclaw Crab",
+      "rank": "normal",
+      "base": {
+        "hp": 200,
+        "ward": 14,
+        "contact": 24,
+        "damage": {
+          "clack": 18
+        }
+      },
+      "move_speed": 3.0,
+      "radius": 0.5,
+      "aggro_radius": 8,
+      "deaggro_radius": 12,
+      "leash": 16,
+      "ai": {
+        "type": "chase_hover",
+        "pattern": "crab_clack",
+        "fire_interval_ticks": 36
+      },
+      "hover_radius": 4.0,
+      "strafe_switch_ticks": 40
+    },
+    {
+      "id": "lumen_eel",
+      "name": "Lumen Eel",
+      "rank": "normal",
+      "base": {
+        "hp": 80,
+        "ward": 2,
+        "contact": 20,
+        "damage": {
+          "wake": 12
+        }
+      },
+      "move_speed": 5.5,
+      "radius": 0.35,
+      "aggro_radius": 8,
+      "deaggro_radius": 12,
+      "leash": 16,
+      "ai": {
+        "type": "sequence",
+        "steps": [
+          {
+            "action": "keep_range",
+            "min": 4,
+            "max": 6,
+            "until": "ready"
+          },
+          {
+            "action": "telegraph",
+            "ticks": 10,
+            "fx": "lane"
+          },
+          {
+            "action": "dash",
+            "speed": 11,
+            "ticks": 10,
+            "target": "locked_pos",
+            "contact": true
+          },
+          {
+            "action": "fire",
+            "pattern": "eel_wake"
+          },
+          {
+            "action": "wander",
+            "ticks": 40
+          }
+        ]
+      }
+    },
+    {
+      "id": "spyglass_sentry",
+      "name": "Spyglass Sentry",
+      "rank": "normal",
+      "base": {
+        "hp": 240,
+        "ward": 10,
+        "contact": 0,
+        "damage": {
+          "beam": 22
+        }
+      },
+      "move_speed": 0,
+      "radius": 0.55,
+      "aggro_radius": 10,
+      "deaggro_radius": 14,
+      "leash": 16,
+      "ai": {
+        "type": "rooted",
+        "pattern": "sentry_beam",
+        "fire_interval_ticks": 60
+      }
+    },
+    {
+      "id": "mirror_cantor",
+      "name": "Mirror Cantor",
+      "rank": "normal",
+      "base": {
+        "hp": 150,
+        "ward": 6,
+        "contact": 10,
+        "damage": {
+          "bolt": 20
+        }
+      },
+      "move_speed": 2.0,
+      "radius": 0.45,
+      "aggro_radius": 8,
+      "deaggro_radius": 12,
+      "leash": 16,
+      "ai": {
+        "type": "chase_hover",
+        "pattern": "cantor_echo",
+        "fire_interval_ticks": 50,
+        "sidestep_tiles": 2,
+        "sidestep_interval_ticks": 60
+      },
+      "hover_radius": 7.0,
+      "strafe_switch_ticks": 40
+    },
+    {
+      "id": "glasswater_seer",
+      "name": "Glasswater Seer",
+      "rank": "elite",
+      "base": {
+        "hp": 1500,
+        "ward": 16,
+        "contact": 30,
+        "damage": {
+          "sweep": 20,
+          "echo": 22
+        }
+      },
+      "move_speed": 1.5,
+      "radius": 0.9,
+      "aggro_radius": 12,
+      "deaggro_radius": 20,
+      "no_leash": true,
+      "leash": 16,
+      "ai": {
+        "type": "sequence",
+        "steps": [
+          {
+            "action": "keep_range",
+            "min": 5,
+            "max": 7,
+            "until": "never"
+          },
+          {
+            "action": "wait",
+            "ticks": 40
+          },
+          {
+            "action": "fire",
+            "pattern": "seer_sweep"
+          },
+          {
+            "action": "wait",
+            "ticks": 100
+          },
+          {
+            "action": "fire",
+            "pattern": "seer_echo_fan"
+          },
+          {
+            "action": "wait",
+            "ticks": 50
+          },
+          {
+            "action": "fire",
+            "pattern": "seer_echo_fan"
+          },
+          {
+            "action": "wait",
+            "ticks": 70
+          }
+        ]
+      }
     }
   ]
 }
