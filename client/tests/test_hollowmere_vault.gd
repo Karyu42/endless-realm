@@ -75,6 +75,34 @@ func _idle(sim: LocalSim, ticks: int) -> void:
 		sim.step()
 
 
+func _stand(sim: LocalSim, id: int, x: float, y: float) -> void:
+	var p := sim.get_player(id)
+	p.x = x
+	p.y = y
+	p.prev_x = p.x
+	p.prev_y = p.y
+	p.hp = maxi(p.hp, 9999)
+
+
+func _first_trash_id(sim: LocalSim) -> int:
+	for e in sim.snapshot().enemies:
+		if e.alive and e.def_id != "tallow_warden":
+			return e.id
+	return 0
+
+
+func _keep_one_trash(sim: LocalSim) -> int:
+	var kept: int = _first_trash_id(sim)
+	assert_gt(kept, 0)
+	var pid: int = _pid(sim)
+	for e in sim.snapshot().enemies:
+		if e.alive and e.def_id != "tallow_warden" and e.id != kept:
+			sim.hurt_enemy(e.id, e.hp, pid)
+	sim.step()
+	assert_eq(_living_ids(sim).size(), 1)
+	return kept
+
+
 func test_official_six_rooms_load() -> void:
 	var def := _def()
 	assert_eq(def.base_level, 10)
@@ -333,6 +361,165 @@ func test_unspawned_kennel_wave_stays_unspawned_across_a_room_reset() -> void:
 	_idle(sim, LocalSim.ROOM_RESET_IDLE_TICKS)
 	_enter(sim, "wick_kennels")
 	assert_eq(_living_ids(sim).size(), 0, "a cleared room does not respawn")
+
+
+
+func test_reset_vault_room_reactivates_from_in_range_players_outside_bounds() -> void:
+	var sim := _configure(1)
+	_enter(sim, "drip_hall")
+	assert_eq(sim.room_n_peak("drip_hall"), 1)
+	_retreat_to_antechamber(sim)
+	_idle(sim, LocalSim.ROOM_RESET_IDLE_TICKS)
+	assert_eq(sim.room_n_peak("drip_hall"), 0)
+	assert_false(sim.room_cleared("drip_hall"))
+	var pinned: EnemyState = sim.get_enemy(_first_trash_id(sim))
+	assert_not_null(pinned)
+	# Pin one survivor near the west doorway so the first corridor is in range.
+	pinned.x = 16.0
+	pinned.y = 6.0
+	pinned.prev_x = pinned.x
+	pinned.prev_y = pinned.y
+	var room := _room("drip_hall")
+	var def := _def()
+	var spots: Array[Vector2] = [
+		Vector2(13.0, 5.5),
+		Vector2(13.5, 6.0),
+		Vector2(14.0, 6.5),
+		Vector2(14.5, 6.0),
+	]
+	var ids: Array[int] = [_pid(sim)]
+	for _i in range(3):
+		ids.append(sim.alloc_player_id())
+	for i in range(4):
+		var at: Vector2 = spots[i]
+		assert_false(def.room_contains(room, at.x, at.y), "corridor spots stay outside the room")
+		if sim.get_player(ids[i]) == null:
+			sim.place_player(ids[i], at.x, at.y)
+		else:
+			_stand(sim, ids[i], at.x, at.y)
+	sim.step()
+	assert_false(sim.room_cleared("drip_hall"))
+	assert_eq(sim.room_n_peak("drip_hall"), 4)
+	for e in sim.snapshot().enemies:
+		if e.alive and e.def_id != "tallow_warden":
+			assert_eq(sim.get_enemy(e.id).n_peak, 4)
+
+
+func test_abandoned_vault_room_resets_on_the_idle_boundary() -> void:
+	var sim := _configure(1)
+	_enter(sim, "drip_hall")
+	var target: int = _first_trash_id(sim)
+	assert_gt(target, 0)
+	var start_hp: int = sim.get_enemy(target).hp
+	sim.hurt_enemy(target, start_hp / 2, _pid(sim))
+	assert_lt(sim.get_enemy(target).hp, start_hp)
+	# Leave without a step so the idle count is exact.
+	_stand(sim, _pid(sim), 1.0, 6.0)
+	_idle(sim, LocalSim.ROOM_RESET_IDLE_TICKS - 1)
+	assert_eq(sim.room_n_peak("drip_hall"), 1)
+	assert_lt(sim.get_enemy(target).hp, sim.get_enemy(target).max_hp(), "599 out-of-range ticks do not reset")
+	# Coming back in range at tick 599 restarts the window.
+	var c := _center(_room("drip_hall"))
+	_stand(sim, _pid(sim), c.x, c.y)
+	sim.step()
+	assert_eq(sim.room_n_peak("drip_hall"), 1)
+	assert_lt(sim.get_enemy(target).hp, sim.get_enemy(target).max_hp())
+	_stand(sim, _pid(sim), 1.0, 6.0)
+	_idle(sim, LocalSim.ROOM_RESET_IDLE_TICKS - 1)
+	assert_eq(sim.room_n_peak("drip_hall"), 1)
+	assert_lt(sim.get_enemy(target).hp, sim.get_enemy(target).max_hp())
+	_idle(sim, 1)
+	assert_eq(sim.room_n_peak("drip_hall"), 0)
+	var healed: EnemyState = sim.get_enemy(target)
+	assert_not_null(healed)
+	assert_true(healed.alive)
+	assert_eq(healed.hp, healed.max_hp())
+	assert_eq(healed.n_peak, 1)
+
+
+func test_vault_room_range_includes_the_twelve_tile_edge() -> void:
+	var room := _room("drip_hall")
+	# Pin the survivor at a known west-side stand, and put the second
+	# player in the walkable antechamber so movement cannot slide them.
+	var sim := _configure(1)
+	_enter(sim, "drip_hall")
+	assert_eq(sim.room_n_peak("drip_hall"), 1)
+	var kept: int = _keep_one_trash(sim)
+	var e: EnemyState = sim.get_enemy(kept)
+	e.x = 19.0
+	e.y = 6.0
+	e.prev_x = e.x
+	e.prev_y = e.y
+	var at := Vector2(e.x - LocalSim.N_PEAK_RANGE_TILES, e.y)
+	assert_false(_def().room_contains(room, at.x, at.y))
+	assert_true(_def().is_walkable(at.x, at.y))
+	var pid2: int = sim.alloc_player_id()
+	sim.place_player(pid2, at.x, at.y)
+	sim.step()
+	assert_eq(sim.room_n_peak("drip_hall"), 2, "a player at exactly 12 tiles counts")
+
+	var sim2 := _configure(1)
+	_enter(sim2, "drip_hall")
+	var kept2: int = _keep_one_trash(sim2)
+	var e2: EnemyState = sim2.get_enemy(kept2)
+	e2.x = 19.0
+	e2.y = 6.0
+	e2.prev_x = e2.x
+	e2.prev_y = e2.y
+	var over := Vector2(e2.x - (LocalSim.N_PEAK_RANGE_TILES + 0.5), e2.y)
+	assert_false(_def().room_contains(room, over.x, over.y))
+	assert_true(_def().is_walkable(over.x, over.y))
+	var pid3: int = sim2.alloc_player_id()
+	sim2.place_player(pid3, over.x, over.y)
+	sim2.step()
+	assert_eq(sim2.room_n_peak("drip_hall"), 1, "a player just beyond 12 tiles does not count")
+
+
+func test_abandoned_vault_room_heals_to_full_at_n_one_after_a_scaled_group() -> void:
+	var sim := _configure(1)
+	_enter(sim, "drip_hall")
+	var target: int = _first_trash_id(sim)
+	assert_gt(target, 0)
+	var c := _center(_room("drip_hall"))
+	_stand(sim, _pid(sim), c.x, c.y)
+	for i in range(3):
+		var id: int = sim.alloc_player_id()
+		sim.place_player(id, c.x + 0.3 * float(i), c.y)
+	sim.step()
+	assert_eq(sim.room_n_peak("drip_hall"), 4)
+	var scaled: EnemyState = sim.get_enemy(target)
+	assert_eq(scaled.n_peak, 4)
+	var scaled_max: int = scaled.max_hp()
+	sim.hurt_enemy(target, scaled.hp / 2, _pid(sim))
+	assert_lt(sim.get_enemy(target).hp, scaled_max)
+	for id in sim.player_ids():
+		_stand(sim, id, 1.0, 6.0)
+	_idle(sim, LocalSim.ROOM_RESET_IDLE_TICKS)
+	var healed: EnemyState = sim.get_enemy(target)
+	assert_not_null(healed)
+	assert_true(healed.alive)
+	assert_eq(healed.n_peak, 1)
+	assert_eq(healed.hp, healed.max_hp())
+	assert_lt(healed.max_hp(), scaled_max)
+	assert_eq(sim.room_n_peak("drip_hall"), 0)
+
+
+func test_sanctum_door_stays_shut_when_prep_rooms_are_entered_but_not_cleared() -> void:
+	var sim := _configure(1)
+	var p := sim.get_player(_pid(sim))
+	for rid in ["drip_hall", "wick_kennels", "censer_gallery", "wax_chapel"]:
+		_enter(sim, rid)
+		assert_false(sim.room_cleared(rid))
+		assert_gt(_living_ids(sim).size(), 0)
+	p.hp = maxi(p.hp, 9999)
+	p.x = float(_room("warden_sanctum")["origin"][0]) - 2.0
+	p.y = 6.0
+	p.prev_x = p.x
+	p.prev_y = p.y
+	for _i in range(80):
+		sim.apply_input(_pid(sim), InputIntent.from_raw(_i + 1, 1.0, 0.0, 0.0, false))
+		sim.step()
+	assert_false(_def().room_contains(_room("warden_sanctum"), p.x, p.y), "the sanctum door stays shut")
 
 
 func test_sealed_relocation_lands_on_a_walkable_tile() -> void:

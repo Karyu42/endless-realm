@@ -2815,13 +2815,12 @@ func _activate_rooms() -> void:
 		var rid: String = String(room.get("id", ""))
 		if rid == "" or _room_cleared.has(rid) or _room_activated.has(rid):
 			continue
-		var entered: bool = false
-		for id in _sorted_ids:
-			var p: SimPlayerState = _players[id]
-			if p.hp > 0 and _dungeon.room_contains(room, p.x, p.y):
-				entered = true
-				break
-		if not entered:
+		# First activation is entry into the room's bounds (content §3.1).
+		# After a reset, an uncleared room with living enemies also
+		# re-activates from in-range players outside the bounds (vision §3.5).
+		# _count_living_for_room covers both: bounds, or ≤12 tiles of a
+		# living room enemy.
+		if _count_living_for_room(room) <= 0:
 			continue
 		_room_activated[rid] = true
 		_room_activate_tick[rid] = _tick
