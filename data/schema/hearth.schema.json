@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://endless-realm.local/schema/hearth.schema.json",
+  "title": "Endless Realm Hearth layout (client-owned, content-v0.1 §2.4, onboarding.md GE-5)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["size", "arrival", "landmarks"],
+  "properties": {
+    "size": {"type": "number", "exclusiveMinimum": 0},
+    "arrival": {"$ref": "#/$defs/point"},
+    "landmarks": {
+      "type": "array",
+      "minItems": 5,
+      "maxItems": 5,
+      "items": {"$ref": "#/$defs/landmark"},
+      "allOf": [
+        {"contains": {"type": "object", "properties": {"kind": {"const": "gate"}}, "required": ["kind"]}},
+        {"contains": {"type": "object", "properties": {"kind": {"const": "vendor"}}, "required": ["kind"]}},
+        {"contains": {"type": "object", "properties": {"kind": {"const": "stash"}}, "required": ["kind"]}},
+        {"contains": {"type": "object", "properties": {"kind": {"const": "portal_board"}}, "required": ["kind"]}},
+        {"contains": {"type": "object", "properties": {"kind": {"const": "practice_door"}}, "required": ["kind"]}}
+      ]
+    }
+  },
+  "$defs": {
+    "point": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y"],
+      "properties": {
+        "x": {"type": "number", "minimum": 0},
+        "y": {"type": "number", "minimum": 0}
+      }
+    },
+    "landmark": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "x", "y", "radius", "label"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "kind": {"type": "string", "enum": ["gate", "vendor", "stash", "portal_board", "practice_door"]},
+        "x": {"type": "number", "minimum": 0},
+        "y": {"type": "number", "minimum": 0},
+        "radius": {"type": "number", "exclusiveMinimum": 0},
+        "label": {"type": "string", "minLength": 1}
+      }
+    }
+  }
+}

@@ -343,3 +343,54 @@ func test_a_full_board_refuses_without_starting_the_cooldown() -> void:
 	var result: Array = _host.open_board_portal(a, VAULT, 100)
 	assert_eq(int(result[0]), PB.ErrorCode.INSTANCE_FULL)
 	assert_eq(_host._find_player(a).open_portal_ready_tick, 0, "no cooldown for a refused open")
+
+
+func _die_inside(player_id: int) -> LobbyHost.HostInstance:
+	var p := _host._find_player(player_id)
+	var inst := p.instance
+	_ticks(2)
+	inst.sim.get_player(p.sim_id).hp = 0
+	_host.run_tick()
+	return inst
+
+
+func test_cooldown_survives_an_unplaced_leave() -> void:
+	_host = _new_host()
+	var a := _join_hearth()
+	var first: Array = _host.open_board_portal(a, VAULT, 100)
+	var ready: int = _host._find_player(a).open_portal_ready_tick
+	assert_gt(ready, 0)
+	_enter(a, _portal(int(first[2])))
+	var inst := _die_inside(a)
+	assert_true(_host.expire_instance_for_test(inst.index))
+	_host.run_tick()
+	assert_true(_host._find_player(a).is_unplaced(), "the dead character has no body in any sim")
+	var token := _host.remove_local_player(a)
+	assert_ne(token, "")
+	var back := _host.add_local_player(null, token)
+	_host.run_tick()
+	assert_eq(_host._find_player(back).open_portal_ready_tick, ready, "the board cooldown is kept")
+
+
+func test_cooldown_survives_a_pending_respawn_after_store_eviction() -> void:
+	_host = _new_host()
+	var a := _join_hearth()
+	var first: Array = _host.open_board_portal(a, VAULT, 100)
+	var ready: int = _host._find_player(a).open_portal_ready_tick
+	_enter(a, _portal(int(first[2])))
+	_die_inside(a)
+	var token := _host.remove_local_player(a)
+	_host.run_tick()
+	for i in range(LobbyHost.MAX_ABILITY_STASH + 4):
+		_host._stash_ability("flood-%d" % i, {"id": 100000 + i, "cooldown": 0, "focus": 0.0,
+				"left_tick": 0, "progression": {}, "class_id": "", "hp": -1})
+	assert_eq(_host.ability_stash_size(), LobbyHost.MAX_ABILITY_STASH)
+	var back := _host.add_local_player(null, token)
+	_host.run_tick()
+	assert_gt(back, 0)
+	assert_eq(_host._find_player(back).open_portal_ready_tick, ready, "the board cooldown is kept")
+	_host._record_for(_host.hearth, int(first[2])).closed = true
+	_ticks(_host._find_player(back).respawn_tick - _host.tick + 1)
+	assert_true(_host._find_player(back).instance.is_hearth())
+	assert_eq(int(_host.open_board_portal(back, VAULT, 100)[0]), PB.ErrorCode.OPEN_PORTAL_LIMIT,
+		"the cooldown still applies after the respawn")

@@ -1,0 +1,183 @@
+class_name LedgerStore
+extends RefCounted
+## Reference ledger store: balances, item rows, the double-entry log and
+## idempotency records. One `apply` is one all-or-nothing transaction: every
+## check runs against staged copies and the store is only touched at the
+## final commit step. The SQLite backend (docs/tech/ledger-schema.sql) has
+## the same contract (one BEGIN IMMEDIATE transaction per `apply`).
+## All amounts are int64; there is no float anywhere in this file.
+
+const OK: int = 0
+const INVALID: int = 1
+const UNBALANCED: int = 2
+const NO_WALLET: int = 3
+const FROZEN: int = 4
+const INSUFFICIENT_FUNDS: int = 5
+const WALLET_FULL: int = 6
+const UNKNOWN_ITEM: int = 7
+const ITEM_CHANGED: int = 8
+const DUPLICATE_ITEM: int = 9
+const TIER_RANGE: int = 10
+const FAULT: int = 11
+
+const MAX_ENTRIES: int = 16
+const MAX_ITEM_OPS: int = 4
+## Per-entry bound so a sum of MAX_ENTRIES entries can never wrap.
+const ENTRY_LIMIT: int = 1 << 58
+
+## true for the host's persistent ledger; false for session-only wallets.
+var persistent: bool = true
+var t_max: int = SimScaling.T_MAX
+## Number of committed transactions (the "write" count).
+var write_count: int = 0
+var balances: Dictionary = {}  # account key -> int
+var wallets: Dictionary = {}  # "profile|mode" -> {frozen: bool, version: int}
+var items: Dictionary = {}  # item_uid -> {owner, mode, slot, base_id, tier, frozen, state}
+var txs: Array[Dictionary] = []
+var idem: Dictionary = {}  # idempotency key -> {payload, result}
+## Test hook: return true from fault_hook.call("before_commit") to abort.
+var fault_hook: Callable = Callable()
+var _next_tx: int = 1
+
+
+static func wallet_id(profile: String, mode: String) -> String:
+	return "%s|%s" % [profile, mode]
+
+
+static func account_key(e: Dictionary) -> String:
+	var kind: String = String(e["kind"])
+	if kind == "W":
+		return "W|%s|%s|%s" % [e["profile"], e["mode"], e["currency"]]
+	return "%s|%s|%s" % [kind, e["mode"], e["currency"]]
+
+
+func ensure_wallet(profile: String, mode: String) -> void:
+	var wid: String = wallet_id(profile, mode)
+	if not wallets.has(wid):
+		wallets[wid] = {"frozen": false, "version": 0}
+
+
+func set_wallet_frozen(profile: String, mode: String, frozen: bool) -> void:
+	ensure_wallet(profile, mode)
+	wallets[wallet_id(profile, mode)]["frozen"] = frozen
+
+
+func set_item_frozen(uid: String, frozen: bool) -> void:
+	if items.has(uid):
+		items[uid]["frozen"] = frozen
+
+
+func balance_of(e: Dictionary) -> int:
+	return int(balances.get(account_key(e), 0))
+
+
+func wallet_balance(profile: String, mode: String, currency: String) -> int:
+	return int(balances.get("W|%s|%s|%s" % [profile, mode, currency], 0))
+
+
+func replay_of(key: String) -> Dictionary:
+	return idem.get(key, {})
+
+
+## tx: {kind, mode, tick, idem_key, payload, result, entries, item_ops}.
+## entries: [{kind: "W"|"F"|"S", profile, mode, currency, amount}].
+## item_ops: {op: "create", item} | {op: "set_tier", uid, expect_tier, tier}
+##           | {op: "destroy", uid, expect_tier}.
+func apply(tx: Dictionary) -> int:
+	var entries: Array = tx.get("entries", [])
+	var ops: Array = tx.get("item_ops", [])
+	if entries.size() > MAX_ENTRIES or ops.size() > MAX_ITEM_OPS:
+		return INVALID
+	var sums: Dictionary = {}
+	for e in entries:
+		var amt: int = int(e["amount"])
+		if amt > ENTRY_LIMIT or amt < -ENTRY_LIMIT:
+			return INVALID
+		var cur: String = String(e["currency"])
+		sums[cur] = int(sums.get(cur, 0)) + amt
+	for cur in sums.keys():
+		if int(sums[cur]) != 0:
+			return UNBALANCED
+	# Stage balances.
+	var staged: Dictionary = {}
+	var touched_wallets: Dictionary = {}
+	for e in entries:
+		var key: String = account_key(e)
+		var have: int = int(staged.get(key, balances.get(key, 0)))
+		var amt2: int = int(e["amount"])
+		if String(e["kind"]) == "W":
+			var wid: String = wallet_id(String(e["profile"]), String(e["mode"]))
+			if not wallets.has(wid):
+				return NO_WALLET
+			if bool(wallets[wid]["frozen"]):
+				return FROZEN
+			if amt2 < 0 and have < -amt2:
+				return INSUFFICIENT_FUNDS
+			touched_wallets[wid] = true
+		if amt2 > 0 and have > Int64Math.MAX - amt2:
+			return WALLET_FULL
+		if amt2 < 0 and have < -Int64Math.MAX - amt2:
+			return WALLET_FULL
+		staged[key] = have + amt2
+	# Stage item rows.
+	var staged_items: Dictionary = {}
+	for op in ops:
+		var kind: String = String(op["op"])
+		if kind == "create":
+			var item: Dictionary = (op["item"] as Dictionary).duplicate(true)
+			var uid: String = String(item["item_uid"])
+			if items.has(uid) or staged_items.has(uid):
+				return DUPLICATE_ITEM
+			var t: int = int(item["tier"])
+			if t < 0 or t > t_max:
+				return TIER_RANGE
+			item["frozen"] = false
+			item["state"] = "LIVE"
+			staged_items[uid] = item
+			continue
+		var uid2: String = String(op["uid"])
+		var row: Dictionary = {}
+		if staged_items.has(uid2):
+			row = staged_items[uid2]
+		elif items.has(uid2):
+			row = (items[uid2] as Dictionary).duplicate(true)
+		if row.is_empty() or String(row["state"]) != "LIVE":
+			return UNKNOWN_ITEM
+		if bool(row["frozen"]):
+			return FROZEN
+		if int(row["tier"]) != int(op["expect_tier"]):
+			return ITEM_CHANGED
+		if kind == "set_tier":
+			var nt: int = int(op["tier"])
+			if nt < 0 or nt > t_max:
+				return TIER_RANGE
+			row["tier"] = nt
+		elif kind == "destroy":
+			row["state"] = "DESTROYED"
+		else:
+			return INVALID
+		staged_items[uid2] = row
+	if fault_hook.is_valid() and bool(fault_hook.call("before_commit")):
+		return FAULT
+	# Commit: the only place the store changes.
+	for key in staged.keys():
+		balances[key] = staged[key]
+	for uid3 in staged_items.keys():
+		items[uid3] = staged_items[uid3]
+	for wid2 in touched_wallets.keys():
+		wallets[wid2]["version"] = int(wallets[wid2]["version"]) + 1
+	var tx_id: String = "tx-%d" % _next_tx
+	_next_tx += 1
+	txs.append({
+		"tx_id": tx_id,
+		"kind": String(tx.get("kind", "")),
+		"mode": String(tx.get("mode", "")),
+		"tick": int(tx.get("tick", 0)),
+		"idem_key": String(tx.get("idem_key", "")),
+		"entries": entries.duplicate(true),
+	})
+	var res: Dictionary = (tx.get("result", {}) as Dictionary).duplicate(true)
+	res["tx_id"] = tx_id
+	idem[String(tx["idem_key"])] = {"payload": String(tx.get("payload", "")), "result": res}
+	write_count += 1
+	return OK

@@ -15,7 +15,7 @@ export PATH
 # Raw `docker compose up` still works: the compose file keeps `:-` defaults.
 COMPOSE   ?= docker compose --env-file tools/versions.env
 
-.PHONY: dev test proto proto-check run vet smoke wait-healthz client-test fixtures-parity data-validate sync-client-data check-client-data
+.PHONY: dev test proto proto-check run vet smoke wait-healthz client-test fixtures-parity data-validate sync-client-data check-client-data ledger-schema-check
 
 # Starts Postgres and the game server. Connect the Godot client to
 # ws://localhost:8080/ws (configure the address; do not hard-code localhost
@@ -191,3 +191,6 @@ loadtest-godot:
 	python3 tools/loadtest/godot_host_loadtest.py --godot "$(GODOT)" \
 		--clients $(LOADTEST_CLIENTS) --duration $(LOADTEST_DURATION) \
 		--max-p99-ms $(LOADTEST_MAX_P99_MS) --max-skipped-ticks $(LOADTEST_MAX_SKIPPED_TICKS)
+
+ledger-schema-check:
+	python3 .github/scripts/check-ledger-schema.py
