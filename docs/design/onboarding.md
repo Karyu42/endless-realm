@@ -4,7 +4,7 @@ Status: draft for review · Owner: Game Design · Audience: Gameplay Engineer, S
 
 This is the first-session flow for a new character in a **hosted lobby**. It teaches the core loop once (vision §1): the Hearth, the first overworld band, a dungeon entrance and the portal multiplier, without adding combat, economy or death rules. Where this file and `vision.md` disagree, `vision.md` wins. All prompt text is original. Numbers are starting values Design can tune after playtests (vision §10).
 
-The overworld-bands doc (`docs/design/overworld.md`) is being written in parallel. Until it lands, "the first band" means content §2.1 ring 1 (E 1–5, the outermost ring of the Wilds). When `overworld.md` lands, it is the source for that band's name and roster; this file does not restate them.
+The first overworld band is Reach 0, ring 1 in `overworld.md` (E 1–5, the outermost ring, the same roster as content §2.1 ring 1). This file does not restate that band's name and roster.
 
 **Scope.** The flow runs in hosted lobbies, including a listen-host's own first character. It does not run in offline solo until solo play has a Hearth (vision §7.1). It is per character, not per account: a second character sees the hints until that character completes or skips them.
 
@@ -106,7 +106,7 @@ The clock is a target for a first-time Standard player who reads the hints, not 
 
 ### Beat 7 — First overworld kills and level-ups (2:30–6:00)
 
-- **Trigger:** the character is in the first overworld band (content §2.1 ring 1, or the first band in `overworld.md` once that file lands) and is living.
+- **Trigger:** the character is in the first overworld band (Reach 0, ring 1 in `overworld.md`) and is living.
 - **Prompt:** `Enemies here are near your level. Dodge their shots, then fire back.`
 - **On the first kill credited to this character:** `First kill. You earned Glint and XP. Glint stays pending until you return to the Hearth.`
 - **On the first level-up (L1 → L2, and any later first-session level-up uses the same form):** `You reached level 2. Your health and power grew. There is no level cap.`

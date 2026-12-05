@@ -841,6 +841,85 @@ func test_entrant_before_first_damage_still_counts() -> void:
 	assert_eq(_warden(sim).max_hp, expect)
 
 
+func test_leaving_the_arena_before_first_damage_resets_n_peak() -> void:
+	var sim := _vault()
+	var pid := _pid(sim)
+	var p := sim.get_player(pid)
+	assert_true(_in_arena(p))
+	assert_eq(sim.boss_n_peak(), 1)
+	assert_false(sim.arena_sealed())
+	var full: int = _warden(sim).hp
+	var outside := _sanctum_approach()
+	p.x = outside.x
+	p.y = outside.y
+	p.prev_x = p.x
+	p.prev_y = p.y
+	sim.step()
+	assert_false(_in_arena(sim.get_player(pid)))
+	assert_eq(sim.boss_n_peak(), 0, "n_peak resets when the party leaves before first damage")
+	assert_false(sim.arena_sealed())
+	assert_eq(_warden(sim).hp, full)
+	var stand := _sanctum_stand()
+	p = sim.get_player(pid)
+	p.x = stand.x
+	p.y = stand.y
+	p.prev_x = p.x
+	p.prev_y = p.y
+	sim.step()
+	assert_eq(sim.boss_n_peak(), 1, "re-entry starts a fresh peak")
+
+
+func test_a_wipe_resets_the_warden_adds_and_n_peak() -> void:
+	var sim := _vault()
+	var pid := _pid(sim)
+	var w := _warden(sim)
+	var full: int = w.hp
+	sim.hurt_enemy(w.id, w.hp - 3630, pid)
+	assert_eq(sim.get_enemy(w.id).hp, 3630)
+	assert_true(sim.arena_sealed())
+	var acolytes := 0
+	for e in sim.snapshot().enemies:
+		if e.def_id == "waxen_acolyte":
+			acolytes += 1
+	assert_eq(acolytes, 4)
+	sim.get_player(pid).hp = 0
+	sim.step()
+	assert_false(sim.arena_sealed())
+	assert_eq(sim.boss_n_peak(), 0)
+	var boss: EnemyState = sim.get_enemy(w.id)
+	assert_not_null(boss)
+	assert_true(boss.alive)
+	assert_eq(boss.hp, full)
+	assert_eq(boss.phase_id(), "p1")
+	assert_true(boss.invulnerable)
+	sim.step()
+	var living_adds := 0
+	for e in sim.snapshot().enemies:
+		if e.def_id == "waxen_acolyte":
+			living_adds += 1
+	assert_eq(living_adds, 0, "adds are cleared when the fight is abandoned")
+	for _i in range(LocalSim.BOSS_RESET_UNTOUCHED_TICKS):
+		sim.step()
+	assert_false(sim.get_enemy(w.id).invulnerable)
+
+
+func test_leaving_the_instance_resets_an_open_warden_fight() -> void:
+	var sim := _vault()
+	var pid := _pid(sim)
+	var w := _warden(sim)
+	var full: int = w.hp
+	sim.hurt_enemy(w.id, 10, pid)
+	sim.step()
+	assert_true(sim.arena_sealed())
+	assert_eq(sim.boss_n_peak(), 1)
+	sim.remove_player(pid)
+	sim.step()
+	assert_false(sim.arena_sealed())
+	assert_eq(sim.boss_n_peak(), 0)
+	assert_eq(sim.get_enemy(w.id).hp, full)
+	assert_true(sim.get_enemy(w.id).invulnerable)
+
+
 func _keep_alive(sim: LocalSim, pid: int) -> void:
 	var p := sim.get_player(pid)
 	if p != null:
