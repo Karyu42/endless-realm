@@ -422,3 +422,145 @@ func test_eel_wander_uses_the_shared_pcg32_stream() -> void:
 	var want: float = (float(rng.uint32()) / 4294967296.0) * TAU
 	assert_almost_eq(e.wander_angle, want, 1e-12, "sequence wander uses PCG32.new(mix, 1).uint32()")
 	assert_ne(e.wander_angle, angle_before)
+
+
+# --- de-aggro clears outstanding patterns (vision §3.5) --------------------------------
+
+func _open_world_sim(enemy_id: String, ex: float, ey: float, px: float, py: float) -> LocalSim:
+	var sim := LocalSim.new(SimConfig.new(), px, py, _catalog())
+	sim.set_lobby_settings(LobbySettings.new())
+	var p := sim.get_player(_pid(sim))
+	p.hp = 1000000
+	sim.spawn_enemy(enemy_id, ex, ey, 20)
+	return sim
+
+
+func _bullets_of(sim: LocalSim, pattern_id: String) -> Array[PatternBullet]:
+	var out: Array[PatternBullet] = []
+	for b in sim.snapshot().pattern_bullets:
+		if b.pattern_id == pattern_id:
+			out.append(b)
+	return out
+
+
+## Runs the Eel until `drops` wake bullets exist, then returns the tick it stopped on.
+func _step_eel_into_its_wake(sim: LocalSim, e: EnemyState, drops: int) -> void:
+	_step_to_aggro(sim, e)
+	for _i in range(60):
+		_hold_player(sim, e.x + 5.0, e.y)
+		sim.step()
+		if _bullets_of(sim, "eel_wake").size() >= drops:
+			return
+
+
+func _check_eel_wake_stops_after_deaggro(sim: LocalSim) -> void:
+	var e: EnemyState = sim._enemies[0]
+	_step_eel_into_its_wake(sim, e, 2)
+	assert_eq(_bullets_of(sim, "eel_wake").size(), 2, "mid-dash: two drops so far")
+	assert_gt(sim._pattern_jobs.size(), 0, "the drop is still running")
+	# Nobody within the 12-tile de-aggro range.
+	_hold_player(sim, e.x + 40.0, e.y)
+	sim.step()
+	assert_false(e.aggro)
+	assert_eq(sim._pattern_jobs.size(), 0, "the drop job is cancelled")
+	assert_eq(_bullets_of(sim, "eel_wake").size(), 0, "in-flight wake bullets are cleared")
+	var drop_tick: int = sim.tick()
+	for _i in range(30):
+		_hold_player(sim, e.x + 40.0, e.y)
+		sim.step()
+		assert_eq(_bullets_of(sim, "eel_wake").size(), 0, "no wake emits after the drop")
+	assert_gte(sim.tick(), drop_tick + 30)
+
+
+func test_eel_wake_does_not_keep_emitting_after_a_wilds_deaggro() -> void:
+	_check_eel_wake_stops_after_deaggro(_open_world_sim("lumen_eel", 30.0, 30.0, 35.0, 30.0))
+
+
+func test_eel_wake_does_not_keep_emitting_after_a_dungeon_deaggro() -> void:
+	_check_eel_wake_stops_after_deaggro(_sim_with("lumen_eel", 30.0, 30.0, 35.0, 30.0))
+
+
+func test_deaggro_resets_the_eel_sequence() -> void:
+	var sim := _open_world_sim("lumen_eel", 30.0, 30.0, 35.0, 30.0)
+	var e: EnemyState = sim._enemies[0]
+	_step_eel_into_its_wake(sim, e, 2)
+	assert_gt(e.seq_index, 0)
+	_hold_player(sim, e.x + 40.0, e.y)
+	sim.step()
+	assert_false(e.aggro)
+	assert_eq(e.seq_index, 0)
+	assert_eq(e.seq_age, 0)
+	assert_false(e.seq_fire_done)
+	assert_almost_eq(e.seq_dash_dx, 0.0, 1e-9)
+
+
+## Steps the Seer until its sweep is live; leaves the player in range.
+func _step_seer_into_its_sweep(sim: LocalSim, e: EnemyState) -> void:
+	_step_to_aggro(sim, e)
+	for _i in range(120):
+		_hold_player(sim, e.x + 6.0, e.y)
+		sim.step()
+		if sim.live_beams().size() > 0:
+			return
+
+
+func test_seer_sweep_is_gone_after_deaggro_and_not_live_on_reaggro() -> void:
+	var sim := _open_world_sim("glasswater_seer", 30.0, 30.0, 36.0, 30.0)
+	var e: EnemyState = sim._enemies[0]
+	_step_seer_into_its_sweep(sim, e)
+	assert_eq(sim.live_beams().size(), 1, "the sweep is live while it fires")
+	# Nobody within the 20-tile de-aggro range.
+	_hold_player(sim, e.x + 40.0, e.y)
+	sim.step()
+	assert_false(e.aggro)
+	assert_eq(sim.live_beams().size(), 0, "the sweep does not outlive the aggro")
+	for _i in range(20):
+		_hold_player(sim, e.x + 40.0, e.y)
+		sim.step()
+	assert_eq(sim.live_beams().size(), 0)
+	# Aggro starts again: no leftover sweep, and the sequence starts from its first step.
+	_hold_player(sim, e.x + 6.0, e.y)
+	for _i in range(5):
+		sim.step()
+		if e.aggro:
+			break
+	assert_true(e.aggro)
+	assert_eq(sim.live_beams().size(), 0, "no leftover sweep when aggro starts again")
+	assert_lte(e.seq_age, 1, "the sequence starts over: still inside the first wait")
+
+
+func test_pending_seer_echo_is_cleared_by_deaggro() -> void:
+	var sim := _open_world_sim("glasswater_seer", 30.0, 30.0, 36.0, 30.0)
+	var e: EnemyState = sim._enemies[0]
+	var t0: int = _step_to_aggro(sim, e)
+	# The first fan fires at +140; its echo comes 30 ticks later.
+	for _i in range(160):
+		_hold_player(sim, e.x + 6.0, e.y)
+		sim.step()
+		if sim.live_pending_echoes().size() > 0:
+			break
+	assert_eq(sim.live_pending_echoes().size(), 1)
+	assert_lt(sim.tick() - t0, 170)
+	_hold_player(sim, e.x + 40.0, e.y)
+	sim.step()
+	assert_eq(sim.live_pending_echoes().size(), 0)
+	for _i in range(60):
+		_hold_player(sim, e.x + 40.0, e.y)
+		sim.step()
+		assert_eq(_bullets_of(sim, "seer_echo_fan").size(), 0, "neither the fan nor its echo is left")
+
+
+func test_wall_clip_applies_only_to_the_eel_dash() -> void:
+	# Before the dash the Eel closes to its band with plain movement; a blocked
+	# tile in the way does not stop it (as on main).
+	var sim := _sim_with("lumen_eel", 30.0, 30.0, 38.0, 30.0)
+	sim.set_blocking_tile(31, 29, true)
+	sim.set_blocking_tile(31, 30, true)
+	sim.set_blocking_tile(31, 31, true)
+	var e: EnemyState = sim._enemies[0]
+	for _i in range(40):
+		_hold_player(sim, 38.0, 30.0)
+		sim.step()
+		if e.seq_index > 0:
+			break
+	assert_gt(e.x, 31.9, "closing in is not wall-clipped")

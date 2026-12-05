@@ -150,6 +150,8 @@ var _wall_k: Dictionary = {}
 var _wall_gap_prev: Dictionary = {}
 var _wall_hits: Dictionary = {}
 var _pattern_jobs: Array[PatternJob] = []
+## Set by _tick_sequence on a tick that moves the source along a dash lane.
+var _seq_dash_now: bool = false
 var _lobby_settings: LobbySettings = null
 ## Off-by-default Warden playtest log (playtest-warden.md §2).
 var _warden_log: WardenFightLog = WardenFightLog.new()
@@ -1074,10 +1076,13 @@ func _step_one_enemy(e: EnemyState, sim_tick: int) -> void:
 		e.contact_cooldown -= 1
 	var mx: float = 0.0
 	var my: float = 0.0
+	var clip_walls: bool = false
 	var rooted: bool = e.def.is_rooted()
 	var speed: float = 0.0 if rooted else e.def.wander_speed
 	if e.aggro and e.def.is_sequence():
+		_seq_dash_now = false
 		var mv: Vector3 = _tick_sequence(e, sim_tick, dx, dy, dist)
+		clip_walls = _seq_dash_now
 		mx = mv.x
 		my = mv.y
 		speed = mv.z
@@ -1118,10 +1123,14 @@ func _step_one_enemy(e: EnemyState, sim_tick: int) -> void:
 	if e.fire_cooldown > 0:
 		e.fire_cooldown -= 1
 	var step: float = speed * SimConstants.TICK_DT
-	if step > 0.0 and (abs(mx) > SimConstants.MOVE_EPS or abs(my) > SimConstants.MOVE_EPS):
+	if clip_walls and step > 0.0 and (abs(mx) > SimConstants.MOVE_EPS or abs(my) > SimConstants.MOVE_EPS):
+		# Only the Eel dash is stopped by walls (GD ruling); other movement is unchanged.
 		var dest: PackedFloat64Array = _displace_against_walls(e.x, e.y, mx * step, my * step)
 		e.x = dest[0]
 		e.y = dest[1]
+	else:
+		e.x += mx * step
+		e.y += my * step
 	_tick_sidestep(e, sim_tick)
 	if _has_bounds:
 		var r: float = e.radius()
@@ -1233,6 +1242,7 @@ func _tick_sequence(e: EnemyState, sim_tick: int, dx: float, dy: float, dist: fl
 				_seq_advance(e)
 				continue
 			e.seq_age += 1
+			_seq_dash_now = true
 			return Vector3(e.seq_dash_dx, e.seq_dash_dy, float(step.get("speed", 0.0)))
 		elif action == "wander":
 			if e.seq_age == 0:
@@ -3384,10 +3394,32 @@ func _count_living_near(x: float, y: float, radius: float) -> int:
 
 
 func _reset_wilds_encounter(e: EnemyState) -> void:
-	if _dungeon != null or e == null or e.def == null:
+	if e == null or e.def == null:
+		return
+	# Patterns and the sequence reset on every de-aggro or leash; the HP and
+	# n_peak reset is the Wilds rule only.
+	_clear_enemy_patterns(e)
+	_reset_sequence(e)
+	if _dungeon != null:
 		return
 	_apply_n_peak(e, 1)
 	e.hp = e.scaled_max_hp
+
+
+## Vision §3.5: nothing this enemy fired is left over for the next aggro.
+## Runs once per de-aggro or leash, never per tick.
+func _clear_enemy_patterns(e: EnemyState) -> void:
+	_cancel_jobs_from(e.id)
+	_cancel_beams_from(e.id)
+	_cancel_echoes_from(e.id)
+	_cancel_walls_from(e.id)
+	_cancel_hazards_from(e.id)
+	var write: int = 0
+	for b in _pattern_bullets:
+		if b.source_id != e.id:
+			_pattern_bullets[write] = b
+			write += 1
+	_pattern_bullets.resize(write)
 
 
 func _reset_boss_fight_trackers() -> void:
@@ -3617,9 +3649,8 @@ func _tick_sidestep(e: EnemyState, _sim_tick: int) -> void:
 	if not e.aggro:
 		return
 	if e.sidestep_left > 0:
-		var dest: PackedFloat64Array = _displace_against_walls(e.x, e.y, e.sidestep_dx, e.sidestep_dy)
-		e.x = dest[0]
-		e.y = dest[1]
+		e.x += e.sidestep_dx
+		e.y += e.sidestep_dy
 		e.sidestep_left -= 1
 		return
 	if e.sidestep_cooldown > 0:
@@ -3643,9 +3674,8 @@ func _tick_sidestep(e: EnemyState, _sim_tick: int) -> void:
 	e.sidestep_dy = py * e.def.sidestep_tiles / float(dur)
 	e.sidestep_left = dur
 	e.sidestep_cooldown = e.def.sidestep_interval_ticks
-	var first: PackedFloat64Array = _displace_against_walls(e.x, e.y, e.sidestep_dx, e.sidestep_dy)
-	e.x = first[0]
-	e.y = first[1]
+	e.x += e.sidestep_dx
+	e.y += e.sidestep_dy
 	e.sidestep_left -= 1
 
 
