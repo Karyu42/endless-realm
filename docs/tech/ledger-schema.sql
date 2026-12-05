@@ -25,30 +25,34 @@ CREATE TABLE wallet_balances (
 CREATE TABLE ledger_tx (
   tx_id           TEXT PRIMARY KEY,
   kind            TEXT NOT NULL,
-  mode            TEXT NOT NULL,
+  mode            TEXT NOT NULL CHECK (mode IN ('STANDARD', 'HARDCORE')),
   tick            INTEGER NOT NULL,
   utc             INTEGER NOT NULL,
   idempotency_key TEXT NOT NULL UNIQUE,
   payload         TEXT NOT NULL,
-  reason          TEXT NOT NULL DEFAULT ''
+  reason          TEXT NOT NULL DEFAULT '',
+  UNIQUE (tx_id, mode)
 ) STRICT;
 
 -- account_key: 'W|profile|mode|currency', 'F|mode|currency' (faucet) or
 -- 'S|mode|currency' (sink). Entries of one tx sum to zero per currency
--- (checked by the writer before COMMIT).
+-- (checked by the writer before COMMIT). Every entry carries its
+-- transaction's mode, enforced by the composite key below.
 CREATE TABLE ledger_entries (
-  tx_id       TEXT NOT NULL REFERENCES ledger_tx (tx_id),
+  tx_id       TEXT NOT NULL,
+  mode        TEXT NOT NULL,
   seq         INTEGER NOT NULL,
   account_key TEXT NOT NULL,
   currency    TEXT NOT NULL,
   amount      INTEGER NOT NULL CHECK (amount BETWEEN -288230376151711744 AND 288230376151711744),
-  PRIMARY KEY (tx_id, seq)
+  PRIMARY KEY (tx_id, seq),
+  FOREIGN KEY (tx_id, mode) REFERENCES ledger_tx (tx_id, mode)
 ) STRICT;
 
 CREATE TABLE items (
   item_uid TEXT PRIMARY KEY,
   owner    TEXT NOT NULL,
-  mode     TEXT NOT NULL,
+  mode     TEXT NOT NULL CHECK (mode IN ('STANDARD', 'HARDCORE')),
   slot     TEXT NOT NULL,
   base_id  TEXT NOT NULL,
   tier     INTEGER NOT NULL CHECK (tier BETWEEN 0 AND 250000),
