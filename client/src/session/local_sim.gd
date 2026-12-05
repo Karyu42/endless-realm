@@ -119,6 +119,9 @@ var _instance_content_level: int = 0
 var _opener_id: int = 0
 var _opener_lp: int = 0
 var _room_activated: Dictionary = {} # room id -> true
+var _room_activate_tick: Dictionary = {} # room id -> sim tick
+var _room_wave_spawned: Dictionary = {} # room id -> highest wave spawned
+var _room_wave_spawn_tick: Dictionary = {} # room id -> tick the last wave spawned
 var _exit_spawned: bool = false
 var _boss_defeated: bool = false
 ## Boss-arena n_peak (vision §3.5). 0 means the encounter has not started.
@@ -645,6 +648,7 @@ func step() -> void:
 	_regen_focus()
 	_expire_ground_drops(sim_tick)
 	_activate_rooms()
+	_tick_room_waves()
 	_refresh_encounter_scaling()
 	for id in _sorted_ids:
 		var p: SimPlayerState = _players[id]
@@ -1849,6 +1853,9 @@ func configure_dungeon(
 	_opener_id = opener_id
 	_opener_lp = opener_lp
 	_room_activated.clear()
+	_room_activate_tick.clear()
+	_room_wave_spawned.clear()
+	_room_wave_spawn_tick.clear()
 	_exit_spawned = false
 	_boss_defeated = false
 	_boss_n_peak = 0
@@ -2376,6 +2383,7 @@ func _blink_destination(sx: float, sy: float, dx: float, dy: float, dist: float)
 		t_end = _clip_segment_t(sy, ey, _bound_min_y + r, _bound_max_y - r, t_end)
 	t_end = _clip_blocked_tiles_t(sx, sy, ex, ey, t_end)
 	t_end = _clip_arena_seal_t(sx, sy, ex, ey, t_end)
+	t_end = _clip_sanctum_door_t(sx, sy, ex, ey, t_end)
 	return PackedFloat64Array([sx + (ex - sx) * t_end, sy + (ey - sy) * t_end])
 
 
@@ -2628,6 +2636,11 @@ func _sealed_arena_outside_door_xy() -> PackedFloat64Array:
 			sx += -standoff if sx <= acx else standoff
 			sy += -standoff if sy <= acy else standoff
 			guard += 1
+		if not _dungeon.is_walkable(sx, sy):
+			var fallback: Vector2 = _dungeon.sealed_relocate_of(room)
+			if fallback != Vector2.INF and _dungeon.is_walkable(fallback.x, fallback.y):
+				sx = fallback.x
+				sy = fallback.y
 	return PackedFloat64Array([sx, sy])
 
 
@@ -2791,19 +2804,149 @@ func _activate_rooms() -> void:
 		if not entered:
 			continue
 		_room_activated[rid] = true
-		var spawns: Variant = room.get("spawns", [])
-		if not (spawns is Array):
+		_room_activate_tick[rid] = _tick
+		_spawn_room_wave(room, 1)
+
+
+func _spawn_room_wave(room: Dictionary, wave: int) -> void:
+	var rid: String = String(room.get("id", ""))
+	var spawns: Variant = room.get("spawns", [])
+	if not (spawns is Array):
+		return
+	var spawned_any: bool = false
+	for spawn in spawns:
+		if not (spawn is Dictionary):
 			continue
-		for spawn in spawns:
-			if not (spawn is Dictionary):
+		var w: int = int(spawn.get("wave", 1))
+		if w != wave:
+			continue
+		var eid: String = String(spawn.get("enemy_id", ""))
+		if eid == "":
+			continue
+		var sid: int = spawn_enemy(eid, float(spawn["x"]), float(spawn["y"]), _instance_content_level)
+		if sid == 0:
+			continue
+		for e in _enemies:
+			if e.id != sid:
 				continue
-			var eid: String = String(spawn.get("enemy_id", ""))
-			if eid == "":
-				continue
-			var sid: int = spawn_enemy(eid, float(spawn["x"]), float(spawn["y"]), _instance_content_level)
-			var spawned: EnemyState = _enemy_by_id(sid)
-			if spawned != null:
-				spawned.room_id = rid
+			e.room_id = rid
+			e.spawn_wave = wave
+			spawned_any = true
+			break
+	if spawned_any or wave == 1:
+		_room_wave_spawned[rid] = maxi(int(_room_wave_spawned.get(rid, 0)), wave)
+		_room_wave_spawn_tick[rid] = _tick
+
+
+func _room_has_wave(room: Dictionary, wave: int) -> bool:
+	var spawns: Variant = room.get("spawns", [])
+	if not (spawns is Array):
+		return false
+	for spawn in spawns:
+		if spawn is Dictionary and int(spawn.get("wave", 1)) == wave:
+			return true
+	return false
+
+
+func _wave_living(room_id: String, wave: int) -> int:
+	var n: int = 0
+	for e in _enemies:
+		if e.alive and e.room_id == room_id and e.spawn_wave == wave:
+			n += 1
+	return n
+
+
+func _tick_room_waves() -> void:
+	if _dungeon == null:
+		return
+	for room in _dungeon.rooms:
+		var rid: String = String(room.get("id", ""))
+		if rid == "" or not _room_activated.has(rid):
+			continue
+		var spawned: int = int(_room_wave_spawned.get(rid, 0))
+		var nxt: int = spawned + 1
+		if not _room_has_wave(room, nxt):
+			continue
+		# Never wake a later wave on the same tick the previous one spawned.
+		if int(_room_wave_spawn_tick.get(rid, -1)) == _tick:
+			continue
+		var wake_after: int = int(room.get("wave_wake_after_ticks", 0))
+		var due: bool = _wave_living(rid, spawned) == 0
+		if not due and wake_after > 0:
+			var started: int = int(_room_activate_tick.get(rid, _tick))
+			if _tick - started >= wake_after:
+				due = true
+		if due:
+			_spawn_room_wave(room, nxt)
+
+
+const _SANCTUM_PREP_ROOMS: PackedStringArray = [
+	"drip_hall", "wick_kennels", "censer_gallery", "wax_chapel",
+]
+
+
+func _sanctum_room() -> Dictionary:
+	if _dungeon == null:
+		return {}
+	for room in _dungeon.rooms:
+		if String(room.get("id", "")) == "warden_sanctum":
+			return room
+	return {}
+
+
+func _sanctum_door_open() -> bool:
+	if _dungeon == null or _sanctum_room().is_empty():
+		return true
+	for rid in _SANCTUM_PREP_ROOMS:
+		var room: Dictionary = {}
+		for item in _dungeon.rooms:
+			if String(item.get("id", "")) == rid:
+				room = item
+				break
+		if room.is_empty():
+			return true
+		if not _room_activated.has(rid):
+			return false
+		if _room_has_wave(room, int(_room_wave_spawned.get(rid, 0)) + 1):
+			return false
+		for e in _enemies:
+			if e.alive and e.room_id == rid and not e.is_boss():
+				return false
+	return true
+
+
+func _clip_sanctum_door_t(sx: float, sy: float, ex: float, ey: float, t_end: float) -> float:
+	# content-v0.1 §3.1: room 6's door opens once rooms 2–5 are all cleared.
+	# Placement and teleports are not clipped; only walked / blinked motion is.
+	if t_end <= 0.0 or _sanctum_door_open():
+		return t_end
+	var room: Dictionary = _sanctum_room()
+	if room.is_empty() or _dungeon == null:
+		return t_end
+	var start_in: bool = _dungeon.room_contains(room, sx, sy)
+	if start_in:
+		return t_end
+	var dest_in: bool = _dungeon.room_contains(room, sx + (ex - sx) * t_end, sy + (ey - sy) * t_end)
+	if not dest_in:
+		return t_end
+	var lo: float = 0.0
+	var hi: float = t_end
+	for _i in range(24):
+		var mid: float = (lo + hi) * 0.5
+		if _dungeon.room_contains(room, sx + (ex - sx) * mid, sy + (ey - sy) * mid):
+			hi = mid
+		else:
+			lo = mid
+	return maxf(0.0, lo)
+
+
+func _fire_on_death_pattern(e: EnemyState, sim_tick: int) -> void:
+	if e == null or e.def == null or e.def.on_death_pattern_id == "" or _catalog == null:
+		return
+	var def: PatternDef = _catalog.pattern(e.def.on_death_pattern_id)
+	if def == null:
+		return
+	_fire_pattern(e, def, sim_tick, e.aim, 0)
 
 
 func _maybe_spawn_exit() -> void:
@@ -2865,20 +3008,8 @@ func _build_dungeon_walls(def: DungeonDef) -> void:
 	var max_ty: int = int(ceil(r.position.y + r.size.y))
 	for ty in range(min_ty, max_ty):
 		for tx in range(min_tx, max_tx):
-			var cx: float = float(tx) + 0.5
-			var cy: float = float(ty) + 0.5
-			if not _dungeon_walkable(def, cx, cy):
+			if not def.tile_extent_is_walkable(tx, ty):
 				_blocking_tiles[Vector2i(tx, ty)] = true
-
-
-func _dungeon_walkable(def: DungeonDef, x: float, y: float) -> bool:
-	for room in def.rooms:
-		if def.room_contains(room, x, y):
-			return true
-	for corridor in def.corridors:
-		if def.room_contains(corridor, x, y):
-			return true
-	return false
 
 
 func _rebuild_ids() -> void:
@@ -3334,6 +3465,7 @@ func _kill_enemy(e: EnemyState, sim_tick: int) -> void:
 	e.invulnerable = false
 	if e.flash_ticks <= 0:
 		e.flash_ticks = _config.player_flash_ticks
+	_fire_on_death_pattern(e, sim_tick)
 	if e.is_boss() and not _boss_defeated:
 		_on_boss_defeated(e, sim_tick)
 	elif e.summoned:

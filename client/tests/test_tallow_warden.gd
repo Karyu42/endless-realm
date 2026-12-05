@@ -20,13 +20,95 @@ func _vault(content_level: int = 1, m100: int = 100) -> LocalSim:
 	var pid := _pid(sim)
 	sim.configure_dungeon(def, 42, m100, content_level, content_level, pid, content_level, def.grants_persistent)
 	var p := sim.get_player(pid)
-	p.x = 36.0
-	p.y = 6.0
+	# Stand in the door lane, clear of the Warden at room center and the pillars.
+	var stand := _sanctum_stand()
+	p.x = stand.x
+	p.y = stand.y
 	p.prev_x = p.x
 	p.prev_y = p.y
-	# Activate Wick Kennels so the Warden spawns.
+	p.hp = maxi(p.hp, 9999)
+	# Activate Warden's Sanctum so the Warden spawns.
 	sim.step()
 	return sim
+
+
+func _vault_def() -> DungeonDef:
+	return _catalog().dungeon("hollowmere_vault")
+
+
+func _room(id: String) -> Dictionary:
+	for room in _vault_def().rooms:
+		if String(room.get("id", "")) == id:
+			return room
+	return {}
+
+
+func _room_center(id: String) -> Vector2:
+	var room: Dictionary = _room(id)
+	var origin: Array = room.get("origin", [0.0, 0.0])
+	var size: Array = room.get("size", [0.0, 0.0])
+	return Vector2(float(origin[0]) + float(size[0]) * 0.5, float(origin[1]) + float(size[1]) * 0.5)
+
+
+func _sanctum_inside() -> Vector2:
+	return _room_center("warden_sanctum")
+
+
+func _sanctum_stand() -> Vector2:
+	# Inside the sanctum, west of the Warden, on the door-lane y so we miss the pillars.
+	var c := _sanctum_inside()
+	return Vector2(c.x - 6.0, 6.0)
+
+
+func _sanctum_inside_offset() -> Vector2:
+	# A second in-arena stand, clear of the Warden at room center and the pillars.
+	var c := _sanctum_inside()
+	return Vector2(c.x + 5.0, 6.0)
+
+
+func _sanctum_approach() -> Vector2:
+	# Mid-corridor, just west of the sanctum door.
+	var room: Dictionary = _room("warden_sanctum")
+	return Vector2(float(room["origin"][0]) - 3.0, 6.0)
+
+
+func _sealed_stand() -> Vector2:
+	# Midpoint of the west doorway, stepped 0.5 tiles outward.
+	var room: Dictionary = _room("warden_sanctum")
+	return Vector2(float(room["origin"][0]) - 0.5, 6.0)
+
+
+func _in_arena(p: SimPlayerState) -> bool:
+	return p != null and _vault_def().room_contains(_room("warden_sanctum"), p.x, p.y)
+
+
+func _clear_prep_rooms(sim: LocalSim) -> void:
+	# Open room 6's door (content-v0.1 §3.1) without leaving the opener in trash.
+	var pid := _pid(sim)
+	var p := sim.get_player(pid)
+	var saved := Vector2(p.x, p.y)
+	for id in ["drip_hall", "wick_kennels", "censer_gallery", "wax_chapel"]:
+		var c := _room_center(id)
+		p.x = c.x
+		p.y = c.y
+		p.prev_x = p.x
+		p.prev_y = p.y
+		sim.step()
+		for _w in range(3):
+			for e in sim.snapshot().enemies:
+				if e.def_id == "tallow_warden":
+					continue
+				var es: EnemyState = sim.get_enemy(e.id)
+				if es != null and es.alive:
+					es.invulnerable = false
+					sim.hurt_enemy(e.id, es.hp, pid)
+			sim.step()
+	p.x = saved.x
+	p.y = saved.y
+	p.prev_x = p.x
+	p.prev_y = p.y
+	p.hp = maxi(p.hp, 9999)
+	sim.step()
 
 
 func _warden(sim: LocalSim) -> EnemySnapshot:
@@ -222,8 +304,9 @@ func test_p2_and_p3_thresholds() -> void:
 	assert_eq(p3.phase_id(), "p3")
 	assert_false(p3.invulnerable)
 	# Anchored near the kennels center (40, 6).
-	assert_almost_eq(p3.x, 40.0, 0.15)
-	assert_almost_eq(p3.y, 6.0, 0.15)
+	var p3c := _sanctum_inside()
+	assert_almost_eq(p3.x, p3c.x, 0.15)
+	assert_almost_eq(p3.y, p3c.y, 0.15)
 	for _i in range(6):
 		sim.step()
 	var spirals := 0
@@ -278,8 +361,9 @@ func test_antechamber_players_do_not_scale_the_warden() -> void:
 	assert_eq(after.hp, 5500)
 	# Entering the arena raises n_peak; it never decreases if they leave.
 	var p2 := sim.get_player(pid2)
-	p2.x = 36.0
-	p2.y = 6.0
+	var enter := _sanctum_inside()
+	p2.x = enter.x
+	p2.y = enter.y
 	p2.prev_x = p2.x
 	p2.prev_y = p2.y
 	sim.step()
@@ -354,8 +438,9 @@ func test_boss_loot_follows_rule_7() -> void:
 		sim2.step()
 	# Move B next to the Warden only at the end, and give them input too.
 	var pb := sim2.get_player(pid_b)
-	pb.x = 42.0
-	pb.y = 6.5
+	var next_to := _sanctum_inside_offset()
+	pb.x = next_to.x
+	pb.y = next_to.y
 	_hold_fire(sim2, pid_b, 30)
 	sim2.step()
 	_hold_fire(sim2, pid_a, 31)
@@ -530,10 +615,12 @@ func _practice_vault() -> LocalSim:
 	var base: int = int(def.practice_yard_portal["practice_base_level"])
 	sim.configure_dungeon(def, 42, 100, base, base, pid, base, def.practice_grants_persistent())
 	var p := sim.get_player(pid)
-	p.x = 36.0
-	p.y = 6.0
+	var stand := _sanctum_stand()
+	p.x = stand.x
+	p.y = stand.y
 	p.prev_x = p.x
 	p.prev_y = p.y
+	p.hp = maxi(p.hp, 9999)
 	sim.step()
 	return sim
 
@@ -621,7 +708,7 @@ func test_non_practice_vault_still_grants_per_rule_7() -> void:
 func test_rule_7_activity_tracks_received_input_frames() -> void:
 	var sim := _vault()
 	var pid_a: int = _pid(sim)
-	var pid_b: int = _add_at(sim, 36.0, 6.5)
+	var pid_b: int = _add_at(sim, _sanctum_inside_offset().x, _sanctum_inside_offset().y)
 	sim.step()
 	var w := _warden(sim)
 	assert_not_null(w)
@@ -657,7 +744,7 @@ func test_boss_credit_survives_a_mid_fight_rejoin() -> void:
 	var sim := _vault()
 	var pid: int = _pid(sim)
 	# A partner stays in the arena so leaving does not reset the fight.
-	var partner: int = _add_at(sim, 36.0, 6.5)
+	var partner: int = _add_at(sim, _sanctum_inside_offset().x, _sanctum_inside_offset().y)
 	sim.step()
 	var w := _warden(sim)
 	assert_not_null(w)
@@ -673,15 +760,16 @@ func test_boss_credit_survives_a_mid_fight_rejoin() -> void:
 	if stay != null:
 		stay.hp = maxi(stay.hp, 200)
 	assert_gt(int(sim._boss_damage_by.get(pid, 0)), 0, "credit remains while the player is gone")
-	assert_true(sim.add_player(pid, {"x": 36.0, "y": 6.0}))
+	assert_true(sim.add_player(pid, {"x": _sanctum_inside().x, "y": _sanctum_inside().y}))
 	# Seed and bookkeeping clear run when the pending add is applied.
 	sim.step()
 	assert_eq(int(sim._boss_damage_by.get(pid, 0)), 0, "fresh re-entry clears damage credit")
 	assert_eq(int(sim._boss_ally_heals.get(pid, 0)), 0)
 	assert_lte(int(sim._boss_near_ticks.get(pid, 0)), 1, "only proximity from this entry")
 	var p := sim.get_player(pid)
-	p.x = 36.0
-	p.y = 6.0
+	var inside := _sanctum_inside()
+	p.x = inside.x
+	p.y = inside.y
 	p.prev_x = p.x
 	p.prev_y = p.y
 	# A new contribution after re-entry can still qualify.
@@ -715,14 +803,16 @@ func test_late_entrant_after_first_damage_is_blocked_and_does_not_raise_n_peak()
 	assert_eq(sim.boss_n_peak(), 1)
 	assert_gt(sim.arena_seal_segments().size(), 0, "the sealed doorway is visible")
 	var pid2: int = sim.alloc_player_id()
-	# Just west of the arena door, in the approach corridor / Drip Hall.
-	sim.place_player(pid2, 30.0, 6.0)
+	# Place in the last corridor (a teleport is not door-clipped). The door can
+	# stay shut; the seal is what must block the walk in.
+	var approach := _sanctum_approach()
+	sim.place_player(pid2, approach.x, approach.y)
 	assert_true(sim.player_ids().has(pid2))
 	# Keep the already-inside player alive so a wipe cannot lift the seal mid-test.
 	_walk_east(sim, pid2, 80, 1, opener)
 	var late := sim.get_player(pid2)
 	assert_not_null(late)
-	assert_lt(late.x, 34.0, "a late arrival cannot walk into the sealed arena")
+	assert_lt(late.x, float(_room("warden_sanctum")["origin"][0]), "a late arrival cannot walk into the sealed arena")
 	assert_true(sim.arena_sealed())
 	assert_eq(sim.boss_n_peak(), 1, "newcomers after the first damage do not raise n_peak")
 	assert_eq(_warden(sim).max_hp, 5500)
@@ -731,13 +821,15 @@ func test_late_entrant_after_first_damage_is_blocked_and_does_not_raise_n_peak()
 func test_entrant_before_first_damage_still_counts() -> void:
 	var sim := _vault()
 	assert_false(sim.arena_sealed())
+	_clear_prep_rooms(sim)
 	var pid2: int = sim.alloc_player_id()
-	sim.place_player(pid2, 30.0, 6.0)
+	var approach := _sanctum_approach()
+	sim.place_player(pid2, approach.x, approach.y)
 	assert_true(sim.player_ids().has(pid2))
 	_walk_east(sim, pid2, 80, 1)
 	var early := sim.get_player(pid2)
 	assert_not_null(early)
-	assert_gte(early.x, 34.0, "a player can still walk in before the first damage")
+	assert_true(_in_arena(early), "a player can still walk in before the first damage")
 	assert_eq(sim.boss_n_peak(), 2, "entrants before the first damage still count")
 	var expect: int = _catalog().scaling.encounter_hp(5500, 1, 2, "boss")
 	assert_eq(_warden(sim).max_hp, expect)
@@ -755,18 +847,13 @@ func _keep_alive(sim: LocalSim, pid: int) -> void:
 		p.hp = maxi(p.hp, 9999)
 
 
-func _in_wick_kennels(p: SimPlayerState) -> bool:
-	# Wick Kennels: origin (34, 0), size (12, 12). Inclusive west/south, exclusive east/north.
-	return p != null and p.x >= 34.0 and p.x < 46.0 and p.y >= 0.0 and p.y < 12.0
-
 
 func _assert_sealed_placement_outside(sim: LocalSim, p: SimPlayerState, n_peak: int, max_hp: int, hp: int) -> void:
 	assert_not_null(p)
-	assert_false(_in_wick_kennels(p), "sealed arena placement lands outside the arena")
-	# Deterministic safe spot: midpoint of the west doorway (34, 6), stepped
-	# 0.5 tiles outward (max of player radius and 0.5).
-	assert_almost_eq(p.x, 33.5, 1e-6)
-	assert_almost_eq(p.y, 6.0, 1e-6)
+	assert_false(_in_arena(p), "sealed arena placement lands outside the arena")
+	var stand := _sealed_stand()
+	assert_almost_eq(p.x, stand.x, 1e-6)
+	assert_almost_eq(p.y, stand.y, 1e-6)
 	assert_true(sim.arena_sealed())
 	assert_eq(sim.boss_n_peak(), n_peak, "n_peak does not change after a sealed placement")
 	assert_eq(_warden(sim).max_hp, max_hp)
@@ -776,8 +863,9 @@ func _assert_sealed_placement_outside(sim: LocalSim, p: SimPlayerState, n_peak: 
 func test_sealed_arena_placement_invariants_on_each_entry_point() -> void:
 	# After the seal, place_player, add_player with {x,y}, and apply_carried_player
 	# all land outside the doorway and leave n_peak and HP unchanged.
-	var inside_x := 40.0
-	var inside_y := 6.0
+	var inside := _sanctum_inside()
+	var inside_x := inside.x
+	var inside_y := inside.y
 	var sim := _vault()
 	var opener: int = sim.player_ids()[0]
 	sim.hurt_enemy(_warden(sim).id, 1, opener)
@@ -816,8 +904,9 @@ func test_sealed_arena_placement_invariants_on_each_entry_point() -> void:
 
 func test_placement_inside_arena_works_before_the_seal() -> void:
 	# Before the first damage, all three entry points still place normally.
-	var inside_x := 40.0
-	var inside_y := 6.0
+	var inside := _sanctum_inside()
+	var inside_x := inside.x
+	var inside_y := inside.y
 	var sim := _vault()
 	assert_false(sim.arena_sealed())
 	assert_eq(sim.boss_n_peak(), 1)
@@ -828,7 +917,7 @@ func test_placement_inside_arena_works_before_the_seal() -> void:
 	assert_not_null(placed)
 	assert_almost_eq(placed.x, inside_x, 1e-9)
 	assert_almost_eq(placed.y, inside_y, 1e-9)
-	assert_true(_in_wick_kennels(placed))
+	assert_true(_in_arena(placed))
 	sim.step()
 	assert_eq(sim.boss_n_peak(), 2)
 	var expect: int = _catalog().scaling.encounter_hp(5500, 1, 2, "boss")
@@ -843,7 +932,7 @@ func test_placement_inside_arena_works_before_the_seal() -> void:
 	assert_not_null(added)
 	assert_almost_eq(added.x, inside_x, 1e-9)
 	assert_almost_eq(added.y, inside_y, 1e-9)
-	assert_true(_in_wick_kennels(added))
+	assert_true(_in_arena(added))
 	assert_eq(sim.boss_n_peak(), 2)
 	assert_eq(_warden(sim).max_hp, expect)
 
@@ -856,7 +945,7 @@ func test_placement_inside_arena_works_before_the_seal() -> void:
 	assert_not_null(restored)
 	assert_almost_eq(restored.x, inside_x, 1e-9)
 	assert_almost_eq(restored.y, inside_y, 1e-9)
-	assert_true(_in_wick_kennels(restored))
+	assert_true(_in_arena(restored))
 	sim.step()
 	assert_eq(sim.boss_n_peak(), 2)
 	assert_eq(_warden(sim).max_hp, expect)
@@ -875,10 +964,11 @@ func test_n_peak_does_not_grow_after_the_arena_is_sealed() -> void:
 	var pid2: int = sim.alloc_player_id()
 	# Place outside first (the placement API would relocate an inside point),
 	# then write the coordinates directly to occupy the sealed room.
-	sim.place_player(pid2, 30.0, 6.0)
+	sim.place_player(pid2, _sanctum_approach().x, _sanctum_approach().y)
 	var late := sim.get_player(pid2)
-	late.x = 40.0
-	late.y = 6.0
+	var occupied := _sanctum_inside()
+	late.x = occupied.x
+	late.y = occupied.y
 	late.prev_x = late.x
 	late.prev_y = late.y
 	_keep_alive(sim, opener)
@@ -897,7 +987,7 @@ func test_same_tick_remove_then_readd_into_a_sealed_arena_lands_outside_the_door
 	# A partner stays in the arena so leaving the room does not reset the fight.
 	var sim := _vault()
 	var pid: int = _pid(sim)
-	var partner: int = _add_at(sim, 36.0, 6.5)
+	var partner: int = _add_at(sim, _sanctum_inside_offset().x, _sanctum_inside_offset().y)
 	sim.step()
 	sim.hurt_enemy(_warden(sim).id, 1, pid)
 	_keep_alive(sim, pid)
@@ -907,15 +997,15 @@ func test_same_tick_remove_then_readd_into_a_sealed_arena_lands_outside_the_door
 	var max_hp: int = _warden(sim).max_hp
 	var hp: int = _warden(sim).hp
 	sim.remove_player(pid)
-	sim.place_player(pid, 40.0, 6.0)
+	sim.place_player(pid, _sanctum_inside().x, _sanctum_inside().y)
 	assert_true(sim.player_ids().has(pid))
-	assert_true(_in_wick_kennels(sim.get_player(partner)))
+	assert_true(_in_arena(sim.get_player(partner)))
 	_assert_sealed_placement_outside(sim, sim.get_player(pid), 2, max_hp, hp)
 	_keep_alive(sim, pid)
 	_keep_alive(sim, partner)
 	sim.step()
 	assert_true(sim.player_ids().has(pid), "the same-tick leave is cancelled")
-	assert_true(_in_wick_kennels(sim.get_player(partner)))
+	assert_true(_in_arena(sim.get_player(partner)))
 	_assert_sealed_placement_outside(sim, sim.get_player(pid), 2, max_hp, hp)
 
 
@@ -926,7 +1016,7 @@ func test_same_tick_remove_then_add_player_into_a_sealed_arena_lands_outside_the
 	# A partner stays in the arena so leaving the room does not reset the fight.
 	var sim := _vault()
 	var pid: int = _pid(sim)
-	var partner: int = _add_at(sim, 36.0, 6.5)
+	var partner: int = _add_at(sim, _sanctum_inside_offset().x, _sanctum_inside_offset().y)
 	sim.step()
 	sim.hurt_enemy(_warden(sim).id, 1, pid)
 	_keep_alive(sim, pid)
@@ -936,15 +1026,15 @@ func test_same_tick_remove_then_add_player_into_a_sealed_arena_lands_outside_the
 	var max_hp: int = _warden(sim).max_hp
 	var hp: int = _warden(sim).hp
 	sim.remove_player(pid)
-	assert_true(sim.add_player(pid, {"x": 40.0, "y": 6.0}))
+	assert_true(sim.add_player(pid, {"x": _sanctum_inside().x, "y": _sanctum_inside().y}))
 	assert_true(sim.player_ids().has(pid))
-	assert_true(_in_wick_kennels(sim.get_player(partner)))
+	assert_true(_in_arena(sim.get_player(partner)))
 	_assert_sealed_placement_outside(sim, sim.get_player(pid), 2, max_hp, hp)
 	_keep_alive(sim, pid)
 	_keep_alive(sim, partner)
 	sim.step()
 	assert_true(sim.player_ids().has(pid), "the same-tick leave is cancelled")
-	assert_true(_in_wick_kennels(sim.get_player(partner)))
+	assert_true(_in_arena(sim.get_player(partner)))
 	_assert_sealed_placement_outside(sim, sim.get_player(pid), 2, max_hp, hp)
 
 
@@ -1119,7 +1209,7 @@ func test_reentry_starts_fresh_fight_bookkeeping() -> void:
 	# and A receives no reward when B lands the kill.
 	var sim := _vault()
 	var pid_a: int = _pid(sim)
-	var pid_b: int = _add_at(sim, 36.0, 6.5)
+	var pid_b: int = _add_at(sim, _sanctum_inside_offset().x, _sanctum_inside_offset().y)
 	sim.step()
 	var w := _warden(sim)
 	_hold_fire(sim, pid_a, 1)
@@ -1149,7 +1239,7 @@ func test_reentry_starts_fresh_fight_bookkeeping() -> void:
 	assert_eq(int(sim._boss_damage_by.get(pid_a, 0)), dmg, "credit remains while A is gone")
 	assert_eq(int(sim._boss_near_ticks.get(pid_a, 0)), near + LocalSim.ACTIVITY_WINDOW_TICKS + 2)
 	assert_eq(int(sim._boss_ally_heals.get(pid_a, 0)), 2)
-	assert_true(sim.add_player(pid_a, {"x": 36.0, "y": 6.0}))
+	assert_true(sim.add_player(pid_a, {"x": _sanctum_inside().x, "y": _sanctum_inside().y}))
 	sim.step()
 	assert_eq(int(sim._boss_damage_by.get(pid_a, 0)), 0)
 	assert_eq(int(sim._boss_ally_heals.get(pid_a, 0)), 0)
@@ -1176,7 +1266,7 @@ func test_instance_entry_starts_fresh_fight_bookkeeping() -> void:
 	# for the reused id.
 	var sim := _vault()
 	var pid: int = _pid(sim)
-	var partner: int = _add_at(sim, 36.0, 6.5)
+	var partner: int = _add_at(sim, _sanctum_inside_offset().x, _sanctum_inside_offset().y)
 	sim.step()
 	var w := _warden(sim)
 	_hold_fire(sim, pid, 1)
@@ -1207,7 +1297,7 @@ func test_cancelled_leave_keeps_fight_bookkeeping() -> void:
 	# and ally-heal counters stay in place, and the existing stamp is kept.
 	var sim := _vault()
 	var pid: int = _pid(sim)
-	var partner: int = _add_at(sim, 36.0, 6.5)
+	var partner: int = _add_at(sim, _sanctum_inside_offset().x, _sanctum_inside_offset().y)
 	sim.step()
 	var w := _warden(sim)
 	_hold_fire(sim, pid, 1)
@@ -1235,7 +1325,7 @@ func test_cancelled_leave_keeps_fight_bookkeeping() -> void:
 	assert_gt(near, 0)
 	assert_eq(heals, 2)
 	sim.remove_player(pid)
-	assert_true(sim.add_player(pid, {"x": 36.0, "y": 6.0}))
+	assert_true(sim.add_player(pid, {"x": _sanctum_inside().x, "y": _sanctum_inside().y}))
 	assert_eq(int(sim._boss_damage_by.get(pid, 0)), dmg)
 	assert_eq(int(sim._boss_near_ticks.get(pid, 0)), near)
 	assert_eq(int(sim._boss_ally_heals.get(pid, 0)), heals)
@@ -1279,7 +1369,7 @@ func test_dead_player_aim_or_fire_does_not_stamp() -> void:
 func test_dead_on_kill_tick_is_not_rewarded_and_a_living_active_player_is() -> void:
 	var sim := _vault()
 	var pid_a: int = _pid(sim)
-	var pid_b: int = _add_at(sim, 36.0, 6.5)
+	var pid_b: int = _add_at(sim, _sanctum_inside_offset().x, _sanctum_inside_offset().y)
 	sim.step()
 	var w := _warden(sim)
 	_hold_fire(sim, pid_a, 1)
