@@ -125,7 +125,9 @@ func test_refused_touch_can_show_after_the_gate_hint_is_skipped() -> void:
 	_pass_ordered_through(p, "ability")
 	assert_true(p.offer("gate", "pre_cross"))
 	p.dismiss()
-	assert_eq(p.state_of("gate"), HintPresenter.STATE_SKIPPED)
+	assert_eq(p.line_state("gate", "pre_cross"), HintPresenter.STATE_SKIPPED)
+	# Dismissing the approach hint does not close the beat: the first-crossing
+	# line is still open. The cooldown line still shows on a refused touch.
 	assert_true(p.offer("gate", "refused_touch"), "cooldown line still shows after a skip")
 	assert_eq(p.visible_text(), "The Gate won't let you through for a few seconds.")
 
