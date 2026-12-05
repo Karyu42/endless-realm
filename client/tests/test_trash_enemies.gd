@@ -246,7 +246,7 @@ func test_seer_fires_on_a_fixed_260_tick_loop() -> void:
 	assert_eq(rel.size(), 6, "nothing else fires in that window: %s" % str(rel))
 
 
-func test_seer_holds_five_to_seven_tiles_and_does_not_leash() -> void:
+func test_seer_holds_five_to_seven_tiles() -> void:
 	var sim := _sim_with("glasswater_seer", 30.0, 30.0, 33.0, 30.0)
 	var e: EnemyState = sim._enemies[0]
 	_step_to_aggro(sim, e)
@@ -255,22 +255,36 @@ func test_seer_holds_five_to_seven_tiles_and_does_not_leash() -> void:
 		sim.step()
 	var d: float = Vector2(e.x - 33.0, e.y - 30.0).length()
 	assert_gte(d, 4.9, "backs off to the 5 tile edge")
-	# A player 18 tiles from the lair is inside deaggro 20, so the Seer stays on.
-	var far := _sim_with("glasswater_seer", 20.0, 30.0, 38.0, 30.0)
-	var fe: EnemyState = far._enemies[0]
-	for _i in range(200):
-		_hold_player(far, 38.0, 30.0)
-		far.step()
-		if fe.aggro:
-			break
-	assert_false(fe.aggro, "38 is 18 tiles away; the Seer's aggro is 12")
-	var near := _sim_with("glasswater_seer", 20.0, 30.0, 30.0, 30.0)
-	var ne: EnemyState = near._enemies[0]
-	_step_to_aggro(near, ne)
+
+
+func test_seer_uses_the_matron_leash_rule() -> void:
+	# Same field as the Matron: no_leash + deaggro_radius 20 + leash 16.
+	# No leash while any eligible player is within 20; the 16-tile leash
+	# applies once none is.
+	var cat := _catalog()
+	var def: EnemyDef = cat.enemy("glasswater_seer")
+	assert_true(def.no_leash)
+	assert_almost_eq(def.deaggro_radius, 20.0, 1e-6)
+	assert_almost_eq(def.leash, 16.0, 1e-6)
+	var sim := _sim_with("glasswater_seer", 20.0, 30.0, 30.0, 30.0)
+	var e: EnemyState = sim._enemies[0]
+	_step_to_aggro(sim, e)
+	# Walk the Seer past 16 from home with the player still inside 20.
 	for _i in range(400):
-		_hold_player(near, ne.x + 19.0, ne.y)
-		near.step()
-	assert_true(ne.aggro, "a player 19 tiles away, past the leash 16, keeps it awake (no_leash)")
+		_hold_player(sim, e.x + 19.0, e.y)
+		sim.step()
+	assert_true(e.aggro, "still aggroed past the 16-tile leash, player within 20")
+	assert_gt(Vector2(e.x - e.home_x, e.y - e.home_y).length(), 16.0)
+	# 21 tiles from the Seer, not from home: aggro drops and the 16-tile leash applies.
+	_hold_player(sim, e.x + 21.0, e.y)
+	sim.step()
+	assert_false(e.aggro, "drops when no eligible player is within 20")
+	var past: float = Vector2(e.x - e.home_x, e.y - e.home_y).length()
+	assert_gt(past, 16.0)
+	for _i in range(40):
+		_hold_player(sim, e.x + 21.0, e.y)
+		sim.step()
+	assert_lt(Vector2(e.x - e.home_x, e.y - e.home_y).length(), past, "returns toward home once leashed")
 
 
 # --- the Eel's lane --------------------------------------------------------------------
@@ -348,3 +362,63 @@ func test_sentry_is_rooted_and_fires_its_beam() -> void:
 func test_cantor_fires_its_echo_fan() -> void:
 	var sim := _sim_with("mirror_cantor", 30.0, 30.0, 36.0, 30.0)
 	assert_gte(_first_fire(sim, 36.0, 30.0, "cantor_echo"), 0)
+
+
+func test_eel_dash_stops_at_a_wall_and_the_wake_keeps_to_schedule() -> void:
+	var sim := _sim_with("lumen_eel", 30.0, 30.0, 35.0, 30.0)
+	var e: EnemyState = sim._enemies[0]
+	# A wall two tiles into the locked +x lane. The unblocked dash would cover 5.5.
+	sim.set_blocking_tile(32, 29, true)
+	sim.set_blocking_tile(32, 30, true)
+	sim.set_blocking_tile(32, 31, true)
+	var t0: int = _step_to_aggro(sim, e)
+	assert_gte(t0, 0)
+	var start_x: float = e.x
+	var x_at: Dictionary = {0: e.x}
+	var wake_ticks: Dictionary = {}
+	for _i in range(60):
+		var k: int = sim.tick() - t0
+		if k <= 10:
+			_hold_player(sim, 35.0, 30.0)
+		else:
+			_hold_player(sim, 30.0, 39.0)
+		sim.step()
+		var t: int = sim.tick() - 1
+		x_at[t - t0] = e.x
+		for b in sim.snapshot().pattern_bullets:
+			if b.pattern_id == "eel_wake":
+				wake_ticks[b.spawn_tick - t0] = true
+	assert_almost_eq(start_x, 30.0, 1e-6)
+	assert_lt(float(x_at[19]) - start_x, 2.05, "the wall stops the dash short of 5.5 tiles")
+	assert_gt(float(x_at[19]) - start_x, 1.5, "the dash still reaches the wall")
+	assert_almost_eq(float(x_at[19]), float(x_at[14]), 1e-6, "parked at the wall for the rest of the dash")
+	var wake_keys: Array = wake_ticks.keys()
+	wake_keys.sort()
+	assert_eq(wake_keys, [10, 12, 14, 16, 18], "wake keeps to schedule after the stop")
+
+
+func test_eel_wander_uses_the_shared_pcg32_stream() -> void:
+	var sim := _sim_with("lumen_eel", 30.0, 30.0, 35.0, 30.0)
+	var e: EnemyState = sim._enemies[0]
+	var t0: int = _step_to_aggro(sim, e)
+	assert_gte(t0, 0)
+	# Wander starts on the first tick after the 10-tick telegraph and 10-tick dash.
+	var wander_tick: int = -1
+	var angle_before := 0.0
+	for _i in range(30):
+		var k: int = sim.tick() - t0
+		if k <= 10:
+			_hold_player(sim, 35.0, 30.0)
+		else:
+			_hold_player(sim, 30.0, 39.0)
+		if k == 20:
+			angle_before = e.wander_angle
+			wander_tick = sim.tick()
+		sim.step()
+		if k == 20:
+			break
+	assert_eq(wander_tick, t0 + 20)
+	var rng := PCG32.new(sim._mix_seed(sim._world_seed, e.id, wander_tick), 1)
+	var want: float = (float(rng.uint32()) / 4294967296.0) * TAU
+	assert_almost_eq(e.wander_angle, want, 1e-12, "sequence wander uses PCG32.new(mix, 1).uint32()")
+	assert_ne(e.wander_angle, angle_before)

@@ -1105,21 +1105,29 @@ func _step_one_enemy(e: EnemyState, sim_tick: int) -> void:
 	elif not rooted:
 		e.wander_ticks -= 1
 		if e.wander_ticks <= 0:
-			var rng := PCG32.new(_mix_seed(_world_seed, e.id, sim_tick), 1)
-			e.wander_angle = (float(rng.uint32()) / 4294967296.0) * TAU
+			e.wander_angle = _pcg_wander_angle(e.id, sim_tick)
 			e.wander_ticks = e.def.strafe_switch_ticks
 		mx = cos(e.wander_angle)
 		my = sin(e.wander_angle)
 	if e.fire_cooldown > 0:
 		e.fire_cooldown -= 1
 	var step: float = speed * SimConstants.TICK_DT
-	e.x += mx * step
-	e.y += my * step
+	if step > 0.0 and (abs(mx) > SimConstants.MOVE_EPS or abs(my) > SimConstants.MOVE_EPS):
+		var dest: PackedFloat64Array = _displace_against_walls(e.x, e.y, mx * step, my * step)
+		e.x = dest[0]
+		e.y = dest[1]
 	_tick_sidestep(e, sim_tick)
 	if _has_bounds:
 		var r: float = e.radius()
 		e.x = clampf(e.x, _bound_min_x + r, _bound_max_x - r)
 		e.y = clampf(e.y, _bound_min_y + r, _bound_max_y - r)
+
+
+## Unit interval from the shared PCG32 stream (initseq 1), then a turn.
+## The same constructor and uint32() path is what the Go sim uses.
+func _pcg_wander_angle(source_id: int, sim_tick: int) -> float:
+	var rng := PCG32.new(_mix_seed(_world_seed, source_id, sim_tick), 1)
+	return (float(rng.uint32()) / 4294967296.0) * TAU
 
 
 func _reset_sequence(e: EnemyState) -> void:
@@ -1222,8 +1230,7 @@ func _tick_sequence(e: EnemyState, sim_tick: int, dx: float, dy: float, dist: fl
 			return Vector3(e.seq_dash_dx, e.seq_dash_dy, float(step.get("speed", 0.0)))
 		elif action == "wander":
 			if e.seq_age == 0:
-				var rng := PCG32.new(_mix_seed(_world_seed, e.id, sim_tick), 1)
-				e.wander_angle = (float(rng.uint32()) / 4294967296.0) * TAU
+				e.wander_angle = _pcg_wander_angle(e.id, sim_tick)
 			if e.seq_age >= ticks:
 				_seq_advance(e)
 				continue
@@ -2382,6 +2389,13 @@ func ally_hp(id: int) -> int:
 	return p.hp if p != null else 0
 
 
+## Stop a displacement at the first blocked dungeon tile. Used by the Eel dash
+## (a wall ends the travel early; the wake still emits on its schedule).
+func _displace_against_walls(sx: float, sy: float, dx: float, dy: float) -> PackedFloat64Array:
+	var t_end: float = _clip_blocked_tiles_t(sx, sy, sx + dx, sy + dy, 1.0)
+	return PackedFloat64Array([sx + dx * t_end, sy + dy * t_end])
+
+
 func set_blocking_tile(tx: int, ty: int, blocked: bool = true) -> void:
 	var key := Vector2i(tx, ty)
 	if blocked:
@@ -3533,8 +3547,9 @@ func _tick_sidestep(e: EnemyState, _sim_tick: int) -> void:
 	if not e.aggro:
 		return
 	if e.sidestep_left > 0:
-		e.x += e.sidestep_dx
-		e.y += e.sidestep_dy
+		var dest: PackedFloat64Array = _displace_against_walls(e.x, e.y, e.sidestep_dx, e.sidestep_dy)
+		e.x = dest[0]
+		e.y = dest[1]
 		e.sidestep_left -= 1
 		return
 	if e.sidestep_cooldown > 0:
@@ -3558,8 +3573,9 @@ func _tick_sidestep(e: EnemyState, _sim_tick: int) -> void:
 	e.sidestep_dy = py * e.def.sidestep_tiles / float(dur)
 	e.sidestep_left = dur
 	e.sidestep_cooldown = e.def.sidestep_interval_ticks
-	e.x += e.sidestep_dx
-	e.y += e.sidestep_dy
+	var first: PackedFloat64Array = _displace_against_walls(e.x, e.y, e.sidestep_dx, e.sidestep_dy)
+	e.x = first[0]
+	e.y = first[1]
 	e.sidestep_left -= 1
 
 
