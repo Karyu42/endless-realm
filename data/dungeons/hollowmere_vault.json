@@ -28,19 +28,39 @@
         0.0
       ],
       "size": [
-        16.0,
-        12.0
+        18.0,
+        14.0
       ],
       "spawns": [
         {
-          "enemy_id": "burrmite",
+          "enemy_id": "waxen_acolyte",
           "x": 19.0,
-          "y": 4.0
+          "y": 1.5
         },
         {
-          "enemy_id": "burrmite",
+          "enemy_id": "waxen_acolyte",
+          "x": 29.0,
+          "y": 1.5
+        },
+        {
+          "enemy_id": "waxen_acolyte",
+          "x": 19.0,
+          "y": 12.5
+        },
+        {
+          "enemy_id": "waxen_acolyte",
+          "x": 29.0,
+          "y": 12.5
+        },
+        {
+          "enemy_id": "cinderwisp",
+          "x": 22.0,
+          "y": 7.0
+        },
+        {
+          "enemy_id": "cinderwisp",
           "x": 26.0,
-          "y": 8.0
+          "y": 7.0
         }
       ]
     },
@@ -48,28 +68,235 @@
       "id": "wick_kennels",
       "name": "Wick Kennels",
       "origin": [
-        34.0,
+        36.0,
         0.0
       ],
       "size": [
-        12.0,
+        16.0,
+        16.0
+      ],
+      "wave_wake_after_ticks": 300,
+      "spawns": [
+        {
+          "enemy_id": "wickhound",
+          "x": 39.0,
+          "y": 5.0,
+          "wave": 1
+        },
+        {
+          "enemy_id": "wickhound",
+          "x": 43.0,
+          "y": 5.0,
+          "wave": 1
+        },
+        {
+          "enemy_id": "wickhound",
+          "x": 39.0,
+          "y": 11.0,
+          "wave": 1
+        },
+        {
+          "enemy_id": "wickhound",
+          "x": 43.0,
+          "y": 11.0,
+          "wave": 1
+        },
+        {
+          "enemy_id": "wickhound",
+          "x": 47.0,
+          "y": 5.0,
+          "wave": 2
+        },
+        {
+          "enemy_id": "wickhound",
+          "x": 50.5,
+          "y": 5.0,
+          "wave": 2
+        },
+        {
+          "enemy_id": "wickhound",
+          "x": 47.0,
+          "y": 11.0,
+          "wave": 2
+        },
+        {
+          "enemy_id": "wickhound",
+          "x": 50.5,
+          "y": 11.0,
+          "wave": 2
+        }
+      ]
+    },
+    {
+      "id": "censer_gallery",
+      "name": "Censer Gallery",
+      "origin": [
+        55.0,
+        0.0
+      ],
+      "size": [
+        20.0,
         12.0
       ],
       "spawns": [
         {
-          "enemy_id": "driftcap_spore",
-          "x": 38.0,
-          "y": 5.0
+          "enemy_id": "gloomlantern_sentinel",
+          "x": 62.0,
+          "y": 6.0
         },
         {
-          "enemy_id": "tallow_warden",
-          "x": 42.0,
+          "enemy_id": "gloomlantern_sentinel",
+          "x": 70.0,
           "y": 6.0
+        },
+        {
+          "enemy_id": "waxen_acolyte",
+          "x": 58.0,
+          "y": 2.0
+        },
+        {
+          "enemy_id": "waxen_acolyte",
+          "x": 66.0,
+          "y": 10.0
+        },
+        {
+          "enemy_id": "waxen_acolyte",
+          "x": 72.0,
+          "y": 2.0
+        }
+      ]
+    },
+    {
+      "id": "wax_chapel",
+      "name": "Wax Chapel",
+      "origin": [
+        78.0,
+        0.0
+      ],
+      "size": [
+        18.0,
+        18.0
+      ],
+      "spawns": [
+        {
+          "enemy_id": "waxen_acolyte",
+          "x": 81.0,
+          "y": 3.0
+        },
+        {
+          "enemy_id": "waxen_acolyte",
+          "x": 93.0,
+          "y": 3.0
+        },
+        {
+          "enemy_id": "waxen_acolyte",
+          "x": 81.0,
+          "y": 15.0
+        },
+        {
+          "enemy_id": "waxen_acolyte",
+          "x": 93.0,
+          "y": 15.0
+        },
+        {
+          "enemy_id": "wickhound",
+          "x": 83.0,
+          "y": 7.0
+        },
+        {
+          "enemy_id": "wickhound",
+          "x": 91.0,
+          "y": 7.0
+        },
+        {
+          "enemy_id": "wickhound",
+          "x": 83.0,
+          "y": 11.0
+        },
+        {
+          "enemy_id": "wickhound",
+          "x": 91.0,
+          "y": 11.0
+        },
+        {
+          "enemy_id": "cinderwisp",
+          "x": 85.0,
+          "y": 9.0
+        },
+        {
+          "enemy_id": "cinderwisp",
+          "x": 89.0,
+          "y": 9.0
+        }
+      ]
+    },
+    {
+      "id": "warden_sanctum",
+      "name": "Warden's Sanctum",
+      "origin": [
+        99.0,
+        0.0
+      ],
+      "size": [
+        21.0,
+        21.0
+      ],
+      "pillars": [
+        {
+          "origin": [
+            104.0,
+            2.0
+          ],
+          "size": [
+            2.0,
+            2.0
+          ]
+        },
+        {
+          "origin": [
+            115.0,
+            2.0
+          ],
+          "size": [
+            2.0,
+            2.0
+          ]
+        },
+        {
+          "origin": [
+            104.0,
+            17.0
+          ],
+          "size": [
+            2.0,
+            2.0
+          ]
+        },
+        {
+          "origin": [
+            115.0,
+            17.0
+          ],
+          "size": [
+            2.0,
+            2.0
+          ]
+        }
+      ],
+      "sealed_relocate": [
+        97.5,
+        6.0
+      ],
+      "spawns": [
+        {
+          "enemy_id": "tallow_warden",
+          "x": 109.5,
+          "y": 10.5
         }
       ],
       "exit_portal": {
-        "x": 44.0,
-        "y": 6.0,
+        "x": 109.5,
+        "y": 10.5,
         "radius": 0.75
       }
     }
@@ -87,7 +314,37 @@
     },
     {
       "origin": [
-        31.0,
+        33.0,
+        4.5
+      ],
+      "size": [
+        3.0,
+        3.0
+      ]
+    },
+    {
+      "origin": [
+        52.0,
+        4.5
+      ],
+      "size": [
+        3.0,
+        3.0
+      ]
+    },
+    {
+      "origin": [
+        75.0,
+        4.5
+      ],
+      "size": [
+        3.0,
+        3.0
+      ]
+    },
+    {
+      "origin": [
+        96.0,
         4.5
       ],
       "size": [

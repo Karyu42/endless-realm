@@ -40,6 +40,7 @@ var summoned: bool = false
 ## Index 0–3 for a Warden add; -1 if this enemy was not a corner summon.
 var summon_index: int = -1
 var room_id: String = ""
+var spawn_wave: int = 1
 var fire_cycle: int = 0
 var sidestep_cooldown: int = 0
 var sidestep_left: int = 0

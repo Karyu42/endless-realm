@@ -32,6 +32,7 @@ var alt_every_cycles: int = 0
 var sidestep_tiles: float = 0.0
 var sidestep_interval_ticks: int = 0
 var sidestep_duration_ticks: int = 10
+var on_death_pattern_id: String = ""
 var party_scaling: String = "normal"
 var target_rule: String = ""
 var phases: Array[Dictionary] = []
@@ -75,6 +76,7 @@ static func from_json(d: Dictionary) -> EnemyDef:
 		e.sidestep_interval_ticks = int(ai.get("sidestep_interval_ticks", 0))
 		if e._ai_fields.has("sidestep_duration_ticks"):
 			e.sidestep_duration_ticks = int(ai.get("sidestep_duration_ticks", 10))
+		e.on_death_pattern_id = String(ai.get("on_death_pattern", ""))
 	e.party_scaling = String(d.get("party_scaling", "normal"))
 	e.target_rule = String(d.get("target_rule", ""))
 	var raw_phases: Variant = d.get("phases", [])
@@ -102,6 +104,9 @@ func pattern_ids() -> PackedStringArray:
 	if alt_pattern_id != "" and not seen.has(alt_pattern_id):
 		out.append(alt_pattern_id)
 		seen[alt_pattern_id] = true
+	if on_death_pattern_id != "" and not seen.has(on_death_pattern_id):
+		out.append(on_death_pattern_id)
+		seen[on_death_pattern_id] = true
 	for phase in phases:
 		var loops: Variant = phase.get("loops", [])
 		if loops is Array:
