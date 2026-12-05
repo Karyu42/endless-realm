@@ -379,3 +379,92 @@ func test_armor_and_class_order_default_to_empty() -> void:
 	assert_almost_eq(tables.armor_hp_coef, 0.0, 0.0)
 	assert_almost_eq(tables.armor_ward_coef, 0.0, 0.0)
 	assert_eq(tables.class_order.size(), 0)
+
+
+func _weapon_class_tables(own: int, other_each: int, order: PackedStringArray) -> LootTables:
+	var weapons := {}
+	for cid in order:
+		weapons[cid] = {"id": "%s_w" % cid, "name": cid, "base_damage": 1}
+	return LootTables.from_json({
+		"weapon_class_weights": {"own": own, "other_each": other_each},
+		"class_order": Array(order),
+		"weapons": weapons,
+	})
+
+
+func _weapon_class_ids(tables: LootTables, initstate: int, initseq: int, looter: String, n: int) -> PackedStringArray:
+	var rng := PCG32.new(initstate, initseq)
+	var ids: PackedStringArray = PackedStringArray()
+	for _i in range(n):
+		var item := ItemState.new()
+		tables._fill_weapon(item, rng, looter)
+		ids.append(item.base_id)
+	return ids
+
+
+func test_packed_weapon_class_weights_sum_with_class_count() -> void:
+	var loot := _catalog().loot
+	var n: int = loot.class_order.size()
+	assert_gt(n, 0)
+	assert_eq(loot.weapon_own + (n - 1) * loot.weapon_other_each, 100)
+
+
+func test_weapon_class_roll_uses_own_and_other_each_weights() -> void:
+	# Fixed PCG32 seed. The 3-class case is the current pack (70 / 15);
+	# the 5-class case is own 68, other_each 8.
+	var cases: Array = [
+		{
+			"own": 70,
+			"other_each": 15,
+			"order": PackedStringArray(["thornguard", "gleamwright", "driftrunner"]),
+			"seq": PackedStringArray([
+				"thornguard_w", "thornguard_w", "thornguard_w", "thornguard_w",
+				"driftrunner_w", "driftrunner_w", "thornguard_w", "thornguard_w",
+				"thornguard_w", "gleamwright_w", "thornguard_w", "gleamwright_w",
+				"thornguard_w", "driftrunner_w", "thornguard_w", "thornguard_w",
+				"thornguard_w", "thornguard_w", "thornguard_w", "thornguard_w",
+			]),
+			"counts": {"thornguard_w": 7074, "gleamwright_w": 1463, "driftrunner_w": 1463},
+		},
+		{
+			"own": 68,
+			"other_each": 8,
+			"order": PackedStringArray([
+				"thornguard", "gleamwright", "driftrunner", "class_d", "class_e",
+			]),
+			"seq": PackedStringArray([
+				"thornguard_w", "thornguard_w", "thornguard_w", "thornguard_w",
+				"class_e_w", "class_e_w", "thornguard_w", "thornguard_w",
+				"thornguard_w", "class_d_w", "thornguard_w", "driftrunner_w",
+				"thornguard_w", "class_d_w", "thornguard_w", "thornguard_w",
+				"thornguard_w", "gleamwright_w", "thornguard_w", "thornguard_w",
+			]),
+			"counts": {
+				"thornguard_w": 6875,
+				"gleamwright_w": 779,
+				"driftrunner_w": 781,
+				"class_d_w": 770,
+				"class_e_w": 795,
+			},
+		},
+	]
+	const SEED := 42
+	const SEQ := 7
+	const N := 10000
+	for case in cases:
+		var order: PackedStringArray = case["order"]
+		var tables := _weapon_class_tables(int(case["own"]), int(case["other_each"]), order)
+		assert_eq(
+			tables.weapon_own + (order.size() - 1) * tables.weapon_other_each,
+			100,
+			"own + (N-1) * other_each for N=%d" % order.size()
+		)
+		var got_seq := _weapon_class_ids(tables, SEED, SEQ, "thornguard", 20)
+		assert_eq(got_seq, case["seq"], "first 20 rolls for N=%d" % order.size())
+		var ids := _weapon_class_ids(tables, SEED, SEQ, "thornguard", N)
+		var got := {}
+		for cid in order:
+			got["%s_w" % cid] = 0
+		for id in ids:
+			got[id] = int(got.get(id, 0)) + 1
+		assert_eq(got, case["counts"], "10k distribution for N=%d" % order.size())
