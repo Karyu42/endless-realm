@@ -819,12 +819,21 @@ func _sealed_stand() -> Vector2:
 	return Vector2(float(room["origin"][0]) - 0.5, 6.0)
 
 
-## Walks `id` through every vault room (activating their spawns), then
-## defeats everything and lets the sim cull it. Kennels wave 2 is drained
-## by the repeated defeat passes.
+## Walks `id` through every vault room, drains that room's waves while
+## standing in it (so a later wave cannot stay unspawned), then defeats
+## the Warden in the sanctum.
+func _living_vault_trash(sim: LocalSim) -> int:
+	var n: int = 0
+	for e in sim.snapshot().enemies:
+		if e.alive and e.def_id != "tallow_warden":
+			n += 1
+	return n
+
+
 func _clear_vault(id: int) -> int:
 	var p := _host._find_player(id)
 	var dsim: LocalSim = p.instance.sim
+	var spawned := 0
 	for rid in ["drip_hall", "wick_kennels", "censer_gallery", "wax_chapel", "warden_sanctum"]:
 		var at: Vector2 = _sanctum_stand() if rid == "warden_sanctum" else _vault_room_center(rid)
 		dsim.place_player(p.sim_id, at.x, at.y)
@@ -832,10 +841,16 @@ func _clear_vault(id: int) -> int:
 		if sp != null:
 			sp.hp = maxi(sp.hp, 9999)
 		_host.run_tick()
-	var spawned := dsim.enemy_count()
-	for _w in range(3):
-		dsim.defeat_all_enemies()
-		_ticks(3)
+		for _w in range(4):
+			var living: int = _living_vault_trash(dsim)
+			if living == 0:
+				break
+			spawned += living
+			dsim.defeat_all_enemies()
+			_ticks(3)
+		if rid == "warden_sanctum":
+			dsim.defeat_all_enemies()
+			_ticks(3)
 	return spawned
 
 
