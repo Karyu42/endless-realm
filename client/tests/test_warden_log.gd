@@ -13,6 +13,27 @@ func _pid(sim: LocalSim) -> int:
 	return ids[0]
 
 
+func _vault_def() -> DungeonDef:
+	return _catalog().dungeon("hollowmere_vault")
+
+
+func _room(id: String) -> Dictionary:
+	for room in _vault_def().rooms:
+		if String(room.get("id", "")) == id:
+			return room
+	return {}
+
+
+func _sanctum_stand() -> Vector2:
+	# Inside Warden's Sanctum, west of the Warden, on the door-lane y.
+	# The official 6-room vault puts the boss here, not in Wick Kennels.
+	var room: Dictionary = _room("warden_sanctum")
+	var origin: Array = room.get("origin", [0.0, 0.0])
+	var size: Array = room.get("size", [0.0, 0.0])
+	var cx := float(origin[0]) + float(size[0]) * 0.5
+	return Vector2(cx - 6.0, 6.0)
+
+
 func _vault(content_level: int = 1, m100: int = 100) -> LocalSim:
 	var catalog := _catalog()
 	var def := catalog.dungeon("hollowmere_vault")
@@ -21,11 +42,13 @@ func _vault(content_level: int = 1, m100: int = 100) -> LocalSim:
 	var pid := _pid(sim)
 	sim.configure_dungeon(def, 42, m100, content_level, content_level, pid, content_level, def.grants_persistent)
 	var p := sim.get_player(pid)
-	p.x = 36.0
-	p.y = 6.0
+	var stand := _sanctum_stand()
+	p.x = stand.x
+	p.y = stand.y
 	p.prev_x = p.x
 	p.prev_y = p.y
 	p.class_id = "thornguard"
+	# Activate Warden's Sanctum so the Warden spawns.
 	sim.step()
 	return sim
 
@@ -130,7 +153,8 @@ func test_scripted_fight_emits_each_event_with_section_two_fields() -> void:
 	var sim := _vault()
 	var pid := _pid(sim)
 	var pid2: int = sim.alloc_player_id()
-	sim.place_player(pid2, 36.0, 8.0)
+	var stand := _sanctum_stand()
+	sim.place_player(pid2, stand.x, stand.y + 2.0)
 	sim.get_player(pid2).class_id = "gleamwright"
 	sim.step()
 	var lines: Array = _enable(sim)

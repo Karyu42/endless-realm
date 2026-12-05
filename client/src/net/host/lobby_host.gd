@@ -2117,8 +2117,11 @@ func _portal_policy(portal: PortalSnapshot) -> Dictionary:
 	if portal == null or portal.kind != PortalSnapshot.KIND_ENTER or catalog == null:
 		return {}
 	var def: DungeonDef = catalog.dungeon(portal.dungeon_id)
-	if def == null or def.practice_yard_portal.is_empty():
+	if def == null:
 		return {}
+	if def.practice_yard_portal.is_empty():
+		# A dungeon without a practice door: every entrance is an official run.
+		return {"grants_persistent": def.grants_persistent}
 	var src: Dictionary = def.practice_yard_portal
 	if not is_equal_approx(portal.x, float(src["x"])) or not is_equal_approx(portal.y, float(src["y"])) \
 			or portal.m100 != int(src["m100"]) or portal.base_level != int(src["practice_base_level"]):
@@ -2901,6 +2904,8 @@ func _encode_instance_list(viewer: HostPlayer) -> PackedByteArray:
 		info.set_is_default(inst.is_overworld())
 		info.set_base_level(inst.created_from.base_level if inst.created_from != null else 0)
 		info.set_closed(_entrance_closed(record) if record != null else false)
+		if inst.is_dungeon():
+			info.set_dungeon_id(inst.dungeon_id)
 		var admitted: bool = inst.is_overworld() or inst.is_hearth() or inst == viewer.instance \
 				or (record != null and record.admitted.has(viewer.id))
 		if admitted:

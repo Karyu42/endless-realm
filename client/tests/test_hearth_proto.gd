@@ -247,6 +247,31 @@ func test_change_class_refused_in_the_wilds_and_dungeon() -> void:
 	assert_eq(p.instance.sim.get_player(p.sim_id).class_id, LobbyHost.DEFAULT_CLASS_ID)
 
 
+func test_change_class_refuses_an_empty_class_id() -> void:
+	_host = _started()
+	var r := _connect_remote()
+	var p := _host._find_player(r.player_id)
+	assert_true(p.instance.is_hearth())
+	assert_eq(p.class_id, LobbyHost.DEFAULT_CLASS_ID)
+	_send_change_class(r, "")
+	assert_true(_pump(r, func() -> bool: return r.error_code == PB.ErrorCode.COMMAND_NOT_ALLOWED))
+	assert_eq(p.class_id, LobbyHost.DEFAULT_CLASS_ID)
+	assert_eq(_host.hearth.sim.get_player(p.sim_id).class_id, LobbyHost.DEFAULT_CLASS_ID)
+
+
+func test_change_class_refuses_an_unknown_class_id() -> void:
+	_host = _started()
+	var r := _connect_remote()
+	var p := _host._find_player(r.player_id)
+	assert_true(p.instance.is_hearth())
+	assert_eq(p.class_id, LobbyHost.DEFAULT_CLASS_ID)
+	_send_change_class(r, "no-such-class")
+	assert_true(_pump(r, func() -> bool: return r.error_code == PB.ErrorCode.COMMAND_NOT_ALLOWED))
+	assert_push_error("DataCatalog: unknown id no-such-class")
+	assert_eq(p.class_id, LobbyHost.DEFAULT_CLASS_ID)
+	assert_eq(_host.hearth.sim.get_player(p.sim_id).class_id, LobbyHost.DEFAULT_CLASS_ID)
+
+
 func test_change_class_accepted_over_the_wire_in_the_hearth() -> void:
 	_host = _started()
 	var r := _connect_remote()

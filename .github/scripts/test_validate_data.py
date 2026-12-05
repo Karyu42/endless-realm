@@ -42,5 +42,31 @@ def test_rejects_tier_row_offset_above_three() -> None:
         print("test_rejects_tier_row_offset_above_three: ok")
 
 
+def test_rejects_sealed_relocate_outside_the_dungeon() -> None:
+    with tempfile.TemporaryDirectory() as td:
+        root = pathlib.Path(td)
+        shutil.copytree(REPO / "data", root / "data")
+        path = root / "data" / "dungeons" / "hollowmere_vault.json"
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        found = False
+        for room in doc.get("rooms") or []:
+            if room.get("id") == "warden_sanctum":
+                room["sealed_relocate"] = [-999, -999]
+                found = True
+        if not found:
+            raise SystemExit("warden_sanctum sealed_relocate is missing from the pack")
+        path.write_text(json.dumps(doc), encoding="utf-8")
+        result = _run_validate(root)
+        log = result.stdout + result.stderr
+        if result.returncode == 0:
+            raise SystemExit(
+                "expected data-validate to reject sealed_relocate [-999, -999], but it passed\n" + log
+            )
+        if "sealed_relocate" not in log:
+            raise SystemExit("data-validate failed but did not mention sealed_relocate:\n" + log)
+        print("test_rejects_sealed_relocate_outside_the_dungeon: ok")
+
+
 if __name__ == "__main__":
     test_rejects_tier_row_offset_above_three()
+    test_rejects_sealed_relocate_outside_the_dungeon()

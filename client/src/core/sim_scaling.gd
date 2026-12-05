@@ -244,7 +244,8 @@ func total_xp_to_reach(level: int) -> int:
 
 
 func over_level_penalty(le: int, content_level: int) -> float:
-	var steps: int = maxi(0, le - content_level)
+	# Both levels are clamped to [0, e_max] first so the difference cannot wrap.
+	var steps: int = maxi(0, maxi(cap_level(le), 0) - maxi(cap_level(content_level), 0))
 	var p: float = 1.0 - over_level_penalty_per_level * float(steps)
 	if p < over_level_penalty_min:
 		p = over_level_penalty_min
@@ -255,15 +256,18 @@ func over_level_penalty(le: int, content_level: int) -> float:
 
 ## Credited tenths for one kill (vision §3.4). M scales XP only through E.
 func credited_kill_tenths(content_level: int, le: int, rank: String) -> int:
-	var e_eff: int = mini(content_level, le + under_level_cap)
-	var raw: float = float(kill_xp_tenths(e_eff) * type_mult(rank)) * over_level_penalty(le, content_level)
+	# Levels start at 1 and stop at e_max. Clamping first keeps le + cap from
+	# wrapping for a level that was never produced by normal play.
+	var lv: int = maxi(1, cap_level(le))
+	var e_eff: int = mini(cap_level(content_level), lv + under_level_cap)
+	var raw: float = float(kill_xp_tenths(e_eff) * type_mult(rank)) * over_level_penalty(lv, content_level)
 	return round_half_up(raw)
 
 
 func effective_level(lp: int, content_level: int, in_portal: bool) -> int:
 	var le: int = lp
 	if in_portal:
-		le = mini(lp, content_level + sync_plus)
+		le = mini(lp, cap_level(content_level) + sync_plus)
 	return cap_level(le)
 
 
@@ -316,10 +320,16 @@ func portal_content_level(base_level: int, m100: int) -> int:
 
 
 ## True when real Lp is below the join floor (Lp < numer/denom × E).
+## Saturating: a level below 1 is below any floor, and both sides are formed
+## with overflow-safe products, so no input can wrap the comparison.
 func below_join_floor(lp: int, content_level: int) -> bool:
 	if portal_join_floor_denom <= 0:
 		return true
-	return lp * portal_join_floor_denom < portal_join_floor_numer * content_level
+	if lp < 0:
+		return true
+	var lhs: int = Int64Math.mul_sat(cap_level(lp), portal_join_floor_denom)
+	var rhs: int = Int64Math.mul_sat(maxi(cap_level(content_level), 0), maxi(portal_join_floor_numer, 0))
+	return lhs < rhs
 
 
 ## m100(E) = 100 + 5 × (E − 1) at the packed m coefficients, in integer hundredths.

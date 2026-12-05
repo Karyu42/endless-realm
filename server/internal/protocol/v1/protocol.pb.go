@@ -1471,7 +1471,10 @@ type InstanceInfo struct {
 	// Same meaning as PortalState.closed for the entrance behind it.
 	Closed bool `protobuf:"varint,9,opt,name=closed,proto3" json:"closed,omitempty"`
 	// "The Hearth" for the Hearth; unset for other worlds unless a name exists.
-	DisplayName   string `protobuf:"bytes,10,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
+	DisplayName string `protobuf:"bytes,10,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
+	// Packed dungeon id of a dungeon instance (for example "hollowmere_vault");
+	// unset for the overworld. Public to every viewer who can see the row.
+	DungeonId     string `protobuf:"bytes,11,opt,name=dungeon_id,json=dungeonId,proto3" json:"dungeon_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1572,6 +1575,13 @@ func (x *InstanceInfo) GetClosed() bool {
 func (x *InstanceInfo) GetDisplayName() string {
 	if x != nil {
 		return x.DisplayName
+	}
+	return ""
+}
+
+func (x *InstanceInfo) GetDungeonId() string {
+	if x != nil {
+		return x.DungeonId
 	}
 	return ""
 }
@@ -2303,7 +2313,7 @@ const file_v1_protocol_proto_rawDesc = "" +
 	"\n" +
 	"request_id\x18\x01 \x01(\x04R\trequestId\x12*\n" +
 	"\x04code\x18\x02 \x01(\x0e2\x16.endless.v1.LedgerCodeR\x04code\"\x0f\n" +
-	"\rListInstances\"\xb1\x02\n" +
+	"\rListInstances\"\xd0\x02\n" +
 	"\fInstanceInfo\x12\x1a\n" +
 	"\binstance\x18\x01 \x01(\x04R\binstance\x12\x12\n" +
 	"\x04m100\x18\x02 \x01(\rR\x04m100\x12\x12\n" +
@@ -2317,7 +2327,9 @@ const file_v1_protocol_proto_rawDesc = "" +
 	"\x0eadmitted_count\x18\b \x01(\rR\radmittedCount\x12\x16\n" +
 	"\x06closed\x18\t \x01(\bR\x06closed\x12!\n" +
 	"\fdisplay_name\x18\n" +
-	" \x01(\tR\vdisplayName\"R\n" +
+	" \x01(\tR\vdisplayName\x12\x1d\n" +
+	"\n" +
+	"dungeon_id\x18\v \x01(\tR\tdungeonId\"R\n" +
 	"\fOpenPortalOk\x12\x1a\n" +
 	"\binstance\x18\x01 \x01(\x04R\binstance\x12\x12\n" +
 	"\x04m100\x18\x02 \x01(\rR\x04m100\x12\x12\n" +

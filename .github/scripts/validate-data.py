@@ -82,7 +82,7 @@ if enemies_path.exists() and patterns_path.exists():
             fire = obj.get("fire")
             if isinstance(fire, str) and fire:
                 acc.append((f"{path}.fire" if path else "fire", fire))
-            for key in ("pattern", "pattern_id", "alt_pattern"):
+            for key in ("pattern", "pattern_id", "alt_pattern", "on_death_pattern"):
                 val = obj.get(key)
                 if isinstance(val, str) and val:
                     acc.append((f"{path}.{key}" if path else key, val))
@@ -90,7 +90,7 @@ if enemies_path.exists() and patterns_path.exists():
             if isinstance(child, str) and child:
                 acc.append((f"{path}.child" if path else "child", child))
             for k, v in obj.items():
-                if k in ("pattern", "pattern_id", "alt_pattern", "fire", "child") and isinstance(v, str):
+                if k in ("pattern", "pattern_id", "alt_pattern", "on_death_pattern", "fire", "child") and isinstance(v, str):
                     continue
                 pattern_refs(v, acc, f"{path}.{k}" if path else k)
         elif isinstance(obj, list):
@@ -459,6 +459,90 @@ def check_dungeon_doc(doc, stem, enemy_ids):
     return msgs
 
 
+def _rect_contains(rect, x, y):
+    """Half-open AABB test, matching DungeonDef.room_contains."""
+    if not isinstance(rect, dict):
+        return False
+    origin = rect.get("origin") or []
+    size = rect.get("size") or []
+    if not (isinstance(origin, list) and isinstance(size, list)):
+        return False
+    if len(origin) < 2 or len(size) < 2:
+        return False
+    try:
+        ox, oy = float(origin[0]), float(origin[1])
+        w, h = float(size[0]), float(size[1])
+    except (TypeError, ValueError):
+        return False
+    return ox <= x < ox + w and oy <= y < oy + h
+
+
+def dungeon_is_walkable(doc, x, y):
+    """True when (x, y) is in a room or corridor and not in a pillar."""
+    for room in doc.get("rooms") or []:
+        if not isinstance(room, dict):
+            continue
+        for pillar in room.get("pillars") or []:
+            if isinstance(pillar, dict) and _rect_contains(pillar, x, y):
+                return False
+    for area in list(doc.get("rooms") or []) + list(doc.get("corridors") or []):
+        if isinstance(area, dict) and _rect_contains(area, x, y):
+            return True
+    return False
+
+
+def dungeon_bounds_contains(doc, x, y):
+    xs = []
+    ys = []
+    for area in list(doc.get("rooms") or []) + list(doc.get("corridors") or []):
+        if not isinstance(area, dict):
+            continue
+        origin = area.get("origin") or []
+        size = area.get("size") or []
+        if not (isinstance(origin, list) and isinstance(size, list)):
+            continue
+        if len(origin) < 2 or len(size) < 2:
+            continue
+        try:
+            ox, oy = float(origin[0]), float(origin[1])
+            w, h = float(size[0]), float(size[1])
+        except (TypeError, ValueError):
+            continue
+        xs.extend([ox, ox + w])
+        ys.extend([oy, oy + h])
+    if not xs:
+        return False
+    return min(xs) <= x <= max(xs) and min(ys) <= y <= max(ys)
+
+
+def check_sealed_relocate(doc, stem):
+    """Messages when a sealed_relocate point is unwalkable, out of bounds, or inside the sealed room."""
+    msgs = []
+    for room in doc.get("rooms") or []:
+        if not isinstance(room, dict) or "sealed_relocate" not in room:
+            continue
+        raw = room.get("sealed_relocate")
+        rid = room.get("id", "?")
+        loc = f"dungeons/{stem}.json: room {rid!r} sealed_relocate"
+        if not (isinstance(raw, list) and len(raw) >= 2):
+            msgs.append(f"{loc} must be a pair of numbers")
+            continue
+        try:
+            x, y = float(raw[0]), float(raw[1])
+        except (TypeError, ValueError):
+            msgs.append(f"{loc} must be a pair of numbers")
+            continue
+        if not dungeon_bounds_contains(doc, x, y):
+            msgs.append(f"{loc} {x},{y} is outside the dungeon bounds")
+            continue
+        if _rect_contains(room, x, y):
+            msgs.append(f"{loc} {x},{y} must be outside the sealed room")
+            continue
+        if not dungeon_is_walkable(doc, x, y):
+            msgs.append(f"{loc} {x},{y} is not walkable")
+    return msgs
+
+
 if patterns_path.exists():
     for m in check_pattern_types(json.loads(patterns_path.read_text(encoding="utf-8")).get("patterns")):
         err(m)
@@ -475,6 +559,8 @@ if loot_path.exists():
 if enemy_ids:
     for stem, doc in dungeon_docs.items():
         for m in check_dungeon_doc(doc, stem, enemy_ids):
+            err(m)
+        for m in check_sealed_relocate(doc, stem):
             err(m)
 
 # The checks themselves must flag bad input.
@@ -514,6 +600,35 @@ if check_dungeon_doc({"id": "a", "rooms": [{"id": "r", "spawns": [{"enemy_id": "
     err("check_dungeon_doc rejected a known enemy id")
 if check_dungeon_doc({"id": "b", "rooms": []}, "a", {"e"}) == []:
     err("check_dungeon_doc accepted an id that differs from the file name")
+
+_SEALED_DOC = {
+    "id": "a",
+    "rooms": [
+        {
+            "id": "arena",
+            "origin": [10.0, 0.0],
+            "size": [10.0, 10.0],
+            "sealed_relocate": [5.0, 5.0],
+        }
+    ],
+    "corridors": [
+        {"origin": [4.0, 4.0], "size": [6.0, 3.0]},
+    ],
+}
+if check_sealed_relocate(
+    {**_SEALED_DOC, "rooms": [{**_SEALED_DOC["rooms"][0], "sealed_relocate": [-999, -999]}]},
+    "a",
+) == []:
+    err("check_sealed_relocate accepted a point outside the dungeon bounds")
+if check_sealed_relocate(
+    {**_SEALED_DOC, "rooms": [{**_SEALED_DOC["rooms"][0], "sealed_relocate": [15.0, 5.0]}]},
+    "a",
+) == []:
+    err("check_sealed_relocate accepted a point inside the sealed room")
+if check_sealed_relocate(_SEALED_DOC, "a") != []:
+    err("check_sealed_relocate rejected a walkable point outside the sealed room")
+if check_sealed_relocate({"id": "a", "rooms": [{"id": "arena", "origin": [0, 0], "size": [10, 10]}]}, "a") != []:
+    err("check_sealed_relocate required a sealed_relocate field")
 
 # Negative checks: packed dungeon and practice portal fields are required.
 _DUNGEON_REQUIRED = ("id", "name", "base_level", "rooms", "corridors")
