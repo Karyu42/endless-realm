@@ -240,7 +240,10 @@ func test_seer_fires_on_a_fixed_260_tick_loop() -> void:
 	assert_eq(rel.get(140, ""), "seer_echo_fan")
 	assert_eq(rel.get(190, ""), "seer_echo_fan")
 	assert_eq(rel.get(300, ""), "seer_sweep", "260 ticks (13 s) after the first sweep")
-	assert_eq(rel.size(), 4, "nothing else fires in that window: %s" % str(rel))
+	# The 140 and 190 fans each echo once, 30 ticks later; nothing else fires.
+	assert_eq(rel.get(170, ""), "seer_echo_fan", "echo of the 140 fan")
+	assert_eq(rel.get(220, ""), "seer_echo_fan", "echo of the 190 fan")
+	assert_eq(rel.size(), 6, "nothing else fires in that window: %s" % str(rel))
 
 
 func test_seer_holds_five_to_seven_tiles_and_does_not_leash() -> void:
@@ -279,9 +282,15 @@ func test_eel_telegraphs_dashes_drops_a_wake_and_wanders() -> void:
 	assert_gte(t0, 0)
 	var start_x: float = e.x
 	var wake_ticks: Dictionary = {}
-	var x_at: Dictionary = {}
+	var x_at: Dictionary = {0: e.x}
 	for _i in range(60):
-		_hold_player(sim, 35.0, 30.0)
+		var k: int = sim.tick() - t0
+		# The lane locks on tick 10. After that the player steps aside so no wake
+		# bullet is consumed by a hit on the tick it spawns.
+		if k <= 10:
+			_hold_player(sim, 35.0, 30.0)
+		else:
+			_hold_player(sim, 30.0, 39.0)
 		sim.step()
 		var t: int = sim.tick() - 1
 		x_at[t - t0] = e.x
@@ -298,3 +307,44 @@ func test_eel_telegraphs_dashes_drops_a_wake_and_wanders() -> void:
 	wake_keys.sort()
 	assert_eq(wake_keys, [10, 12, 14, 16, 18], "5 drops, every 2 ticks, from the dash start")
 	assert_gt(absf(float(x_at[20]) - float(x_at[19])) + absf(e.y - 30.0), 0.0, "wander starts after the dash")
+
+
+# --- the other three use the existing AI -------------------------------------------------
+
+func _first_fire(sim: LocalSim, px: float, py: float, wanted: String) -> int:
+	for _i in range(80):
+		_hold_player(sim, px, py)
+		sim.step()
+		var t: int = sim.tick() - 1
+		for b in sim.snapshot().pattern_bullets:
+			if b.pattern_id == wanted and b.spawn_tick == t:
+				return t
+		for beam in sim.live_beams():
+			if beam.spawn_tick == t and beam.def.id == wanted:
+				return t
+	return -1
+
+
+func test_crab_fires_a_three_bullet_clack_fan() -> void:
+	var sim := _sim_with("gearclaw_crab", 30.0, 30.0, 36.0, 30.0)
+	var t: int = _first_fire(sim, 36.0, 30.0, "crab_clack")
+	assert_gte(t, 0, "the crab fires its fan")
+	var shots := 0
+	for b in sim.snapshot().pattern_bullets:
+		if b.pattern_id == "crab_clack" and b.spawn_tick == t:
+			shots += 1
+	assert_eq(shots, 3)
+
+
+func test_sentry_is_rooted_and_fires_its_beam() -> void:
+	var sim := _sim_with("spyglass_sentry", 30.0, 30.0, 38.0, 30.0)
+	var e: EnemyState = sim._enemies[0]
+	var t: int = _first_fire(sim, 38.0, 30.0, "sentry_beam")
+	assert_gte(t, 0, "the sentry fires its beam")
+	assert_almost_eq(e.x, 30.0, 1e-6, "rooted")
+	assert_almost_eq(e.y, 30.0, 1e-6, "rooted")
+
+
+func test_cantor_fires_its_echo_fan() -> void:
+	var sim := _sim_with("mirror_cantor", 30.0, 30.0, 36.0, 30.0)
+	assert_gte(_first_fire(sim, 36.0, 30.0, "cantor_echo"), 0)
