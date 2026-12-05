@@ -1,8 +1,10 @@
 class_name LedgerWire
 extends RefCounted
-## Ledger ClientMessage / ServerMessage field numbers and LedgerCode values.
-## Kept in one place so the SE can bind the generated codecs when S1–S4 lands.
-## This file does not edit proto/ or client/src/net/host.
+## Ledger ClientMessage / ServerMessage field numbers and LedgerCode values,
+## plus the encoders and decoders over the generated proto/v1 classes.
+## Consumes client/src/net/proto only; it does not edit proto/ or the host.
+
+const PB := preload("res://src/net/proto/protocol_v1_pb.gd")
 
 ## ClientMessage oneof. 7 is reserved for change_class (#110).
 const CLIENT_TIER_UP := 8
@@ -173,4 +175,53 @@ static func decode_result(raw: Variant) -> Dictionary:
 		out["code"] = int(d.get("code", CODE_UNSPECIFIED))
 		out["ok"] = true
 		return out
+	return out
+
+
+## Build the real ClientMessage bytes for an encoded command dictionary
+## (the shape returned by the encode_* helpers). Empty on an unknown command.
+static func to_client_bytes(encoded: Dictionary) -> PackedByteArray:
+	var payload: Dictionary = encoded.get("payload", {})
+	var msg = PB.ClientMessage.new()
+	match String(encoded.get("payload_name", "")):
+		CMD_TIER_UP:
+			var m = msg.new_tier_up()
+			m.set_item_uid(String(payload.get(TIER_UP_ITEM_UID, "")))
+			m.set_steps(int(payload.get(TIER_UP_STEPS, 0)))
+			m.set_request_id(int(payload.get(TIER_UP_REQUEST_ID, 0)))
+		CMD_SALVAGE:
+			var m = msg.new_salvage()
+			m.set_item_uid(String(payload.get(SALVAGE_ITEM_UID, "")))
+			m.set_request_id(int(payload.get(SALVAGE_REQUEST_ID, 0)))
+		CMD_SELL:
+			var m = msg.new_sell()
+			m.set_item_uid(String(payload.get(SELL_ITEM_UID, "")))
+			m.set_request_id(int(payload.get(SELL_REQUEST_ID, 0)))
+		CMD_VENDOR_BUY:
+			var m = msg.new_vendor_buy()
+			m.set_offer_id(String(payload.get(VENDOR_BUY_OFFER_ID, "")))
+			m.set_request_id(int(payload.get(VENDOR_BUY_REQUEST_ID, 0)))
+		_:
+			return PackedByteArray()
+	return msg.to_bytes()
+
+
+## Decode ServerMessage bytes. ok is true only when the message carries a
+## ledger_result; any other server message, or bytes that do not parse,
+## returns ok false so the caller can fall through to its other handlers.
+static func decode_server_bytes(buf: PackedByteArray) -> Dictionary:
+	var msg = PB.ServerMessage.new()
+	if msg.from_bytes(buf) != PB.PB_ERR.NO_ERRORS:
+		return {"request_id": 0, "code": CODE_UNSPECIFIED, "ok": false}
+	return decode_server_message(msg)
+
+
+static func decode_server_message(msg) -> Dictionary:
+	var out: Dictionary = {"request_id": 0, "code": CODE_UNSPECIFIED, "ok": false}
+	if msg == null or not msg.has_ledger_result():
+		return out
+	var res = msg.get_ledger_result()
+	out["request_id"] = int(res.get_request_id())
+	out["code"] = int(res.get_code())
+	out["ok"] = true
 	return out

@@ -10,10 +10,10 @@
     "gold": "#ebbd47"
   },
   "ledger_commands": {
-    "tier_up": false,
-    "salvage": false,
-    "sell": false,
-    "vendor_buy": false
+    "tier_up": true,
+    "salvage": true,
+    "sell": true,
+    "vendor_buy": true
   },
   "strings": {
     "no_extra_power": "no extra power at your current level",

@@ -2,8 +2,9 @@ class_name LedgerClient
 extends RefCounted
 ## Client ledger request layer: request ids, pending map, UI guards and results.
 ## The host decides whether the player is in the Hearth; the client never
-## sends that flag. Sends go through an injected Callable until the SE binds
-## the generated ClientMessage codecs.
+## sends that flag. One request-id counter serves every command type for the
+## life of this object (one per network session). Sends go through an
+## injected Callable; LobbyClient binds it to the real ClientMessage bytes.
 
 
 var ui: GearUiSettings
@@ -21,6 +22,11 @@ func _init(settings: GearUiSettings, send_fn: Callable = Callable()) -> void:
 
 func bind_send(send_fn: Callable) -> void:
 	send = send_fn
+
+
+## Drop pending rows (a closed session). The id counter keeps counting.
+func clear_pending() -> void:
+	_pending.clear()
 
 
 func pending_count() -> int:
@@ -83,30 +89,62 @@ func request_vendor_buy(offer_id: String, snap: WorldSnapshot) -> Dictionary:
 	return _submit(LedgerWire.CMD_VENDOR_BUY, "", offer_id, 0)
 
 
-## Apply a LedgerResult. Maps every known LedgerCode to packed copy.
-## A matching pending request is dropped. The same request_id can then be
-## reused only by a later allocate, never as 0.
+## Apply a LedgerResult by request_id. Only a result that matches a pending
+## request is applied: it maps the LedgerCode to packed copy, sets
+## last_message and drops the pending row. A result with an unknown, stale
+## (already answered) or zero request_id is ignored and changes nothing.
+## A code outside 0-15 uses the UNSPECIFIED copy.
 func handle_result(raw: Variant) -> Dictionary:
 	var decoded: Dictionary = LedgerWire.decode_result(raw)
+	return _apply_decoded(decoded)
+
+
+## Apply a raw ServerMessage. Returns ok false (and touches nothing) when the
+## message is not a ledger_result so the caller can route it elsewhere.
+func handle_server_bytes(buf: PackedByteArray) -> Dictionary:
+	return _apply_decoded(LedgerWire.decode_server_bytes(buf))
+
+
+## Same, for an already parsed ServerMessage.
+func handle_server_message(msg) -> Dictionary:
+	return _apply_decoded(LedgerWire.decode_server_message(msg))
+
+
+## Real ClientMessage bytes for a dictionary returned by a request_* call.
+func to_bytes(encoded: Dictionary) -> PackedByteArray:
+	return LedgerWire.to_client_bytes(encoded)
+
+
+func _apply_decoded(decoded: Dictionary) -> Dictionary:
 	var request_id: int = int(decoded.get("request_id", 0))
 	var code: int = int(decoded.get("code", LedgerWire.CODE_UNSPECIFIED))
-	var message: String = ""
-	if ui != null and ui.is_valid():
-		message = ui.ledger_message(code)
-	last_message = message
-	var pending: Variant = _pending.get(request_id, null)
-	var found: bool = pending != null
-	if found:
-		_pending.erase(request_id)
-	return {
+	var out: Dictionary = {
 		"ok": bool(decoded.get("ok", false)),
 		"request_id": request_id,
 		"code": code,
-		"message": message,
-		"pending_cleared": found,
+		"command": "",
+		"message": "",
+		"pending_cleared": false,
+		"ignored": true,
 		"sent": false,
 		"resent": false,
 	}
+	if not bool(out["ok"]) or request_id <= 0 or not _pending.has(request_id):
+		return out
+	var row: Dictionary = _pending[request_id]
+	_pending.erase(request_id)
+	var message: String = ""
+	if ui != null and ui.is_valid():
+		message = ui.ledger_message(code)
+		if message == "":
+			message = ui.ledger_message(LedgerWire.CODE_UNSPECIFIED)
+	last_message = message
+	out["command"] = String(row.get("command", ""))
+	out["message"] = message
+	out["pending_cleared"] = true
+	out["ignored"] = false
+	out["accepted"] = code == LedgerWire.CODE_OK
+	return out
 
 
 func _guard_item_command(command: String, item: ItemState, snap: WorldSnapshot, reject_equipped: bool) -> Dictionary:
