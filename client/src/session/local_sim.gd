@@ -913,6 +913,7 @@ func _spawn_projectile(p: SimPlayerState, sim_tick: int) -> void:
 	shot.range_tiles = _config.projectile_range_tiles
 	shot.lifetime_ticks = _config.projectile_lifetime_ticks()
 	shot.radius_tiles = _config.projectile_radius_tiles
+	shot.fired_from_outside_arena = _is_outside_boss_arena(p.x, p.y)
 	_projectiles.append(shot)
 
 
@@ -1158,6 +1159,11 @@ func _player_shots_vs_enemies(sim_tick: int) -> void:
 			):
 				if e.invulnerable:
 					# Transition: bullets already in flight continue and deal no damage.
+					continue
+				if e.is_boss() and e.seal_tick < 0 and shot.fired_from_outside_arena:
+					# Before the arena seal, a shot fired from outside the arena
+					# neither damages the boss nor starts the fight. It continues
+					# in flight like a shot during a transition.
 					continue
 				var owner: int = shot.owner_id if shot.owner_id != 0 else _default_player_id()
 				_hurt_enemy(e, _config.player_projectile_damage, owner, sim_tick)
@@ -3097,6 +3103,17 @@ func _apply_n_peak(e: EnemyState, n: int) -> void:
 	if e.hp > 0:
 		e.hp = _scaling.keep_hp_fraction(e.hp, old_max, new_max)
 	e.scaled_max_hp = new_max
+
+
+## True when (x, y) is outside the dungeon boss arena's bounds. Doorway and
+## corridor tiles are outside. False when this sim has no boss arena.
+func _is_outside_boss_arena(x: float, y: float) -> bool:
+	if _dungeon == null:
+		return false
+	var room: Dictionary = _arena_room()
+	if room.is_empty():
+		return false
+	return not _dungeon.room_contains(room, x, y)
 
 
 func _arena_room() -> Dictionary:
