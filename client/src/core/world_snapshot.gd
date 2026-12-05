@@ -37,6 +37,7 @@ var portals: Array[PortalSnapshot] = []
 var hazards: Array[HazardState] = []
 var beams: Array[BeamState] = []
 var walls: Array[WallState] = []
+var tethers: Array[TetherState] = []
 ## Host-set zone id from LocalSim.configure_zone(); empty is the Wilds default.
 var zone_id: String = ""
 ## True only for the Hearth (configure_zone(ZONE_HEARTH) and not a dungeon).
@@ -105,6 +106,7 @@ func duplicate_snapshot() -> WorldSnapshot:
 	copy.invuln_ticks = invuln_ticks
 	copy.portals = portals.duplicate()
 	copy.hazards = hazards.duplicate()
+	copy.tethers = tethers.duplicate()
 	copy.zone_id = zone_id
 	copy.is_town = is_town
 	copy.zone_known = zone_known
