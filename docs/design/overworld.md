@@ -242,7 +242,7 @@ The model (a script, `fixed seed 1`, 60,000 runs each; the results are means):
 How to read it:
 - **Portals are limited by respawn timers, not by kill speed.** A party of 8 finds its first portal at the same time as a solo player, within a fraction of a minute. That is intended: it means a bigger lobby doesn't make more portals (vision §6, and it keeps the economy flat). **Each portal serves the whole party**, so supply per player is 8× better in a party.
 - A **ring 2 hunter** gets the first Vault portal in about 16 min. A ring 4 hunter working both elites gets one in about 13 min.
-- The **Orrery is scarcer** than the Vault, on purpose. Seer vs Matron is about **1.6×** (32 vs 20 min; dungeon-2 §6.2 is this comparison). Stag vs Sexton is about **2.2×** (36 vs 16 min).
+- The **Orrery is scarcer** than the Vault, on purpose. Seer vs Matron is about **1.6×** (exact **1.57×**, from the solo means 32.0 / 20.4 min; dungeon-2 §6.2 is this comparison). Stag vs Sexton is about **2.2×** (exact **2.20×**, from the solo means 35.5 / 16.1 min).
 - The Vault's world supply in Reach 0 is two sources. A player in ring 2 and one in ring 4 hunt different elites, so they don't compete.
 
 ### 4.3 Loot rows
@@ -251,7 +251,7 @@ No new tier row is needed. The `normal` row (T*−1, T*, T*+1, T*+2 at 25/65/9/1
 ## 5. The Hearth, the Gate and the Reach Board
 
 **One gate, one board.** The Hearth keeps its single two-way gate (content §2.1). It now leads to the **character's selected Reach**.
-- **The board.** A **Reach Board** stands in the Hearth, next to the portal board. A character picks a Reach `k` from it. The pick is stored per character and changes **only in the Hearth**, like the class (content §1). The default is `k = (Lp − 1) div 20`, the Reach that contains the character's level.
+- **The board.** A **Reach Board** stands in the Hearth, next to the portal board. It is a sixth Hearth landmark kind, `reach_board`, at (4.5, 11.0), radius 1.2, label "Reach Board". The `data/hearth.json` row and the schema entry are added by S-OW2 and G-OW3; this file does not edit those files. A character picks a Reach `k` from it. The pick is stored per character and changes **only in the Hearth**, like the class (content §1). The default is `k = (Lp − 1) div 20`, the Reach that contains the character's level.
 - **Who can pick what:** the portal join rule (vision §6.1 rule 2) with `E = 20k + 1`, the lowest E of that Reach. Players with `Lp < 0.5 × E` can't pick it, and players with `Lp < E − 10` get the confirm dialog. Anyone can pick a lower Reach. Hardcore characters use the hardcore Reach instances (vision §7.3).
 - **The gate in a Reach.** Every Reach has the gate on its south edge at `(0, 120)` (angle 90°). A character arrives **4 tiles inside**, at `(0, 116)`. Crossing back puts them in the Hearth, which is a banking event (vision §7.1). **The 5 s gate cooldown** is per character across all crossings, whatever the Reach (content §2.1). Enemies can't follow through the gate.
 - **Moving between Reaches** goes through the Hearth and the board. There is no door between two Reaches.
