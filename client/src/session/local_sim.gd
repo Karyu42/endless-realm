@@ -3218,16 +3218,21 @@ func _begin_boss_fight(_e: EnemyState, sim_tick: int) -> void:
 
 
 func _maybe_lift_empty_arena(sim_tick: int) -> void:
-	# The seal lifts when no living player is left in the arena; the boss then
-	# resets (vision §6.1 rule 6a). Full restore details also live on #61.
-	if not _arena_sealed or _boss_defeated or _dungeon == null:
+	# When no living player is left in the arena, the encounter ends
+	# (vision §6.1 rule 6a / #61). After first damage the seal lifts and the
+	# boss is fully restored, untouched for 5 s. Before first damage only
+	# n_peak is cleared; the fight has not started.
+	if _boss_defeated or _dungeon == null:
 		return
 	if _arena_room().is_empty():
 		return
 	if _count_living_in_arena() > 0:
 		return
-	_set_arena_sealed(false)
-	_reset_abandoned_boss_fight(sim_tick)
+	if _arena_sealed:
+		_set_arena_sealed(false)
+		_reset_abandoned_boss_fight(sim_tick)
+	elif _boss_n_peak > 0:
+		_boss_n_peak = 0
 
 
 func _reset_abandoned_boss_fight(sim_tick: int) -> void:
