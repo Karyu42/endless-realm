@@ -83,7 +83,7 @@ func test_trash_rows_match_the_design_table() -> void:
 			continue
 		var w: Array = want[id]
 		assert_eq(d.base_hp, w[0], "%s hp" % id)
-		assert_eq(d.base_ward, w[1], "%s ward" % id)
+		assert_almost_eq(d.base_ward, float(w[1]), 1e-6, "%s ward" % id)
 		assert_eq(d.contact_damage, w[2], "%s contact" % id)
 		assert_almost_eq(d.move_speed, float(w[3]), 1e-6, "%s speed" % id)
 		assert_almost_eq(d.radius, float(w[4]), 1e-6, "%s radius" % id)
