@@ -20,6 +20,9 @@ const DUPLICATE_ITEM: int = 9
 const TIER_RANGE: int = 10
 const FAULT: int = 11
 
+const MODE_STANDARD: String = "STANDARD"
+const MODE_HARDCORE: String = "HARDCORE"
+const MAX_ID_LEN: int = 64
 const MAX_ENTRIES: int = 16
 const MAX_ITEM_OPS: int = 4
 ## Per-entry bound so a sum of MAX_ENTRIES entries can never wrap.
@@ -40,6 +43,16 @@ var fault_hook: Callable = Callable()
 var _next_tx: int = 1
 
 
+static func valid_mode(mode: String) -> bool:
+	return mode == MODE_STANDARD or mode == MODE_HARDCORE
+
+
+## Profile ids key accounts as "kind|profile|mode|currency", so they must be
+## non-empty, bounded and free of the separator.
+static func valid_profile(profile: String) -> bool:
+	return profile != "" and profile.length() <= MAX_ID_LEN and not profile.contains("|")
+
+
 static func wallet_id(profile: String, mode: String) -> String:
 	return "%s|%s" % [profile, mode]
 
@@ -52,6 +65,8 @@ static func account_key(e: Dictionary) -> String:
 
 
 func ensure_wallet(profile: String, mode: String) -> void:
+	if not valid_mode(mode) or not valid_profile(profile):
+		return
 	var wid: String = wallet_id(profile, mode)
 	if not wallets.has(wid):
 		wallets[wid] = {"frozen": false, "version": 0}
@@ -93,6 +108,23 @@ func apply(tx: Dictionary) -> int:
 	var ops: Array = tx.get("item_ops", [])
 	if entries.size() > MAX_ENTRIES or ops.size() > MAX_ITEM_OPS:
 		return INVALID
+	# A transaction lives in exactly one mode. Every entry and every item row
+	# it touches must carry that same mode, so no transaction can move value
+	# or items between modes, balanced or not.
+	var tx_mode: String = String(tx.get("mode", ""))
+	if not valid_mode(tx_mode):
+		return INVALID
+	for e in entries:
+		if String(e.get("mode", "")) != tx_mode:
+			return INVALID
+		var ekind: String = String(e.get("kind", ""))
+		if ekind != "W" and ekind != "F" and ekind != "S":
+			return INVALID
+		if ekind == "W" and not valid_profile(String(e.get("profile", ""))):
+			return INVALID
+	for op0 in ops:
+		if String(op0.get("op", "")) == "create" and String((op0["item"] as Dictionary).get("mode", "")) != tx_mode:
+			return INVALID
 	var sums: Dictionary = {}
 	for e in entries:
 		var amt: int = int(e["amount"])
@@ -150,6 +182,8 @@ func apply(tx: Dictionary) -> int:
 			row = (items[uid2] as Dictionary).duplicate(true)
 		if row.is_empty() or String(row["state"]) != "LIVE":
 			return UNKNOWN_ITEM
+		if String(row["mode"]) != tx_mode:
+			return INVALID
 		if bool(row["frozen"]):
 			return FROZEN
 		if int(row["tier"]) != int(op["expect_tier"]):

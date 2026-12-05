@@ -13,6 +13,7 @@ func _catalog() -> DataCatalog:
 func _ledger() -> HostLedger:
 	var l := HostLedger.new(_catalog())
 	l.open_wallet(P, M)
+	l.set_character_level(P, 1)
 	return l
 
 
@@ -248,18 +249,20 @@ func test_salvage_sell_and_vendor_flows() -> void:
 	assert_eq(l.balance(P, M, HostLedger.GLINT), 13)
 	# Vendor: Lp 50 -> T* 10 -> up to T8. Price 40 + 10T.
 	_fund(l, 0, 1000)
-	var buy: Dictionary = l.vendor_buy(P, M, "v1", "weapon", "thorn", 8, 50, "vb1")
+	l.set_character_level(P, 50)
+	var buy: Dictionary = l.vendor_buy(P, M, "v1", "weapon", "thorn", 8, "vb1")
 	assert_true(buy["ok"])
 	assert_eq(buy["glint"], 120)
 	assert_eq(l.balance(P, M, HostLedger.GLINT), 1013 - 120)
 	assert_eq(l.persistent.items["v1"]["owner"], P)
-	assert_eq(l.vendor_buy(P, M, "v2", "weapon", "thorn", 9, 50, "vb2")["error"], "VENDOR_TIER")
-	assert_eq(l.vendor_buy(P, M, "v3", "weapon", "thorn", 0, 1, "vb3")["ok"], true)
+	assert_eq(l.vendor_buy(P, M, "v2", "weapon", "thorn", 9, "vb2")["error"], "VENDOR_TIER")
+	assert_eq(l.vendor_buy(P, M, "v3", "weapon", "thorn", 0, "vb3")["ok"], true)
 	l.persistent.set_wallet_frozen(P, M, false)
-	var poor: Dictionary = l.vendor_buy("nobody", M, "v4", "weapon", "thorn", 0, 1, "vb4")
+	l.set_character_level("nobody", 1)
+	var poor: Dictionary = l.vendor_buy("nobody", M, "v4", "weapon", "thorn", 0, "vb4")
 	assert_false(poor["ok"])
 	assert_false(l.persistent.items.has("v4"), "no item without payment")
-	assert_eq(l.vendor_buy(P, M, "v1", "weapon", "thorn", 0, 1, "vb5")["error"], "DUPLICATE_ITEM")
+	assert_eq(l.vendor_buy(P, M, "v1", "weapon", "thorn", 0, "vb5")["error"], "DUPLICATE_ITEM")
 
 
 func test_session_wallet_never_writes_the_persistent_ledger() -> void:
@@ -401,7 +404,7 @@ func test_hearth_only_actions_are_refused_outside_the_hearth() -> void:
 	assert_eq(l.tier_up_batch(P, M, "i1", 3, "h2", false, false)["error"], "COMMAND_NOT_ALLOWED")
 	assert_eq(l.salvage(P, M, "i2", "h3", false, false)["error"], "COMMAND_NOT_ALLOWED")
 	assert_eq(l.sell(P, M, "i3", "h4", false, false)["error"], "COMMAND_NOT_ALLOWED")
-	assert_eq(l.vendor_buy(P, M, "v9", "weapon", "thorn", 0, 1, "h5", false, false)["error"], "COMMAND_NOT_ALLOWED")
+	assert_eq(l.vendor_buy(P, M, "v9", "weapon", "thorn", 0, "h5", false, false)["error"], "COMMAND_NOT_ALLOWED")
 	assert_eq(l.persistent.items["i1"]["tier"], 0)
 	assert_eq(l.persistent.items["i2"]["state"], "LIVE")
 	assert_eq(l.persistent.items["i3"]["state"], "LIVE")
@@ -413,7 +416,7 @@ func test_hearth_only_actions_are_refused_outside_the_hearth() -> void:
 	assert_true(l.tier_up(P, M, "i1", "h1")["ok"])
 	assert_true(l.salvage(P, M, "i2", "h3")["ok"])
 	assert_true(l.sell(P, M, "i3", "h4")["ok"])
-	assert_true(l.vendor_buy(P, M, "v9", "weapon", "thorn", 0, 1, "h5")["ok"])
+	assert_true(l.vendor_buy(P, M, "v9", "weapon", "thorn", 0, "h5")["ok"])
 
 
 func test_equipped_item_cannot_be_sold_or_salvaged_but_can_tier_up() -> void:
@@ -443,3 +446,102 @@ func test_equipped_item_cannot_be_sold_or_salvaged_but_can_tier_up() -> void:
 	assert_true(l.salvage(P, M, "eq1", "e1")["ok"])
 	assert_eq(l.persistent.items["eq1"]["state"], "DESTROYED")
 	assert_false(l.persistent.items["eq1"]["equipped"] or false)
+
+
+func _store_tx(mode: String, entries: Array, ops: Array = [], key: String = "x1") -> Dictionary:
+	return {"kind": "TEST", "mode": mode, "tick": 0, "idem_key": key, "payload": key, "entries": entries, "item_ops": ops}
+
+
+func _e(kind: String, profile: String, mode: String, amount: int) -> Dictionary:
+	return {"kind": kind, "profile": profile, "mode": mode, "currency": HostLedger.GLINT, "amount": amount}
+
+
+func test_store_keeps_each_transaction_inside_one_mode() -> void:
+	var l := _ledger()
+	l.open_wallet(P, HostLedger.MODE_HARDCORE)
+	l.register_item("hi1", P, HostLedger.MODE_HARDCORE, "weapon", "thorn", 0)
+	var st: LedgerStore = l.persistent
+	var before: Dictionary = st.balances.duplicate(true)
+	var writes: int = st.write_count
+	# Balanced entries whose modes differ from each other or from the
+	# transaction are refused, whichever way round they are.
+	assert_eq(st.apply(_store_tx("STANDARD", [_e("F", "", "STANDARD", -5), _e("W", P, "HARDCORE", 5)])), LedgerStore.INVALID)
+	assert_eq(st.apply(_store_tx("HARDCORE", [_e("F", "", "HARDCORE", -5), _e("W", P, "STANDARD", 5)], [], "x2")), LedgerStore.INVALID)
+	assert_eq(st.apply(_store_tx("STANDARD", [_e("F", "", "HARDCORE", -5), _e("W", P, "HARDCORE", 5)], [], "x3")), LedgerStore.INVALID)
+	# An unknown transaction mode is refused even when every entry agrees.
+	assert_eq(st.apply(_store_tx("FOO", [_e("F", "", "FOO", -5), _e("W", P, "FOO", 5)], [], "x4")), LedgerStore.INVALID)
+	# An item row can only be created or changed inside its own mode.
+	var wrong_mode_item: Dictionary = {"item_uid": "hi2", "owner": P, "mode": "HARDCORE", "slot": "weapon", "base_id": "thorn", "tier": 0}
+	assert_eq(st.apply(_store_tx("STANDARD", [], [{"op": "create", "item": wrong_mode_item}], "x5")), LedgerStore.INVALID)
+	assert_eq(st.apply(_store_tx("STANDARD", [], [{"op": "set_tier", "uid": "hi1", "expect_tier": 0, "tier": 1}], "x6")), LedgerStore.INVALID)
+	assert_eq(st.apply(_store_tx("STANDARD", [], [{"op": "destroy", "uid": "hi1", "expect_tier": 0}], "x7")), LedgerStore.INVALID)
+	assert_eq(st.items["hi1"]["state"], "LIVE")
+	assert_eq(st.items["hi1"]["tier"], 0)
+	assert_eq(st.balances, before)
+	assert_eq(st.write_count, writes, "refused transactions write nothing")
+	# The same shapes inside one mode still work.
+	assert_eq(st.apply(_store_tx("HARDCORE", [_e("F", "", "HARDCORE", -5), _e("W", P, "HARDCORE", 5)], [], "ok1")), LedgerStore.OK)
+	assert_eq(st.wallet_balance(P, "HARDCORE", HostLedger.GLINT), 5)
+	assert_eq(st.wallet_balance(P, "STANDARD", HostLedger.GLINT), 0)
+
+
+func test_store_refuses_unknown_entry_kinds_and_unsafe_profile_ids() -> void:
+	var l := _ledger()
+	var st: LedgerStore = l.persistent
+	var bad_kind: Dictionary = {"kind": "Z", "profile": "", "mode": "STANDARD", "currency": HostLedger.GLINT, "amount": 0}
+	assert_eq(st.apply(_store_tx("STANDARD", [bad_kind], [], "k1")), LedgerStore.INVALID)
+	assert_eq(st.apply(_store_tx("STANDARD", [_e("F", "", "STANDARD", -1), _e("W", "a|b", "STANDARD", 1)], [], "k2")), LedgerStore.INVALID)
+	assert_eq(st.apply(_store_tx("STANDARD", [_e("F", "", "STANDARD", -1), _e("W", "", "STANDARD", 1)], [], "k3")), LedgerStore.INVALID)
+
+
+func test_ledger_accepts_only_the_two_known_modes() -> void:
+	var l := _ledger()
+	for bad in ["FOO", "", "standard", "STANDARD ", "HARDCORE|STANDARD"]:
+		assert_false(l.open_wallet(P, bad), "mode '%s'" % bad)
+		assert_false(l.persistent.wallets.has(LedgerStore.wallet_id(P, bad)))
+		assert_eq(l.grant(P, bad, HostLedger.GLINT, 5, "bm1")["error"], "INVALID_REQUEST")
+		assert_eq(l.register_item("bi", P, bad, "weapon", "thorn", 0), LedgerStore.INVALID)
+		assert_eq(l.tier_up(P, bad, "bi", "bm2")["error"], "INVALID_REQUEST")
+		assert_eq(l.tier_up_batch(P, bad, "bi", 2, "bm3")["error"], "INVALID_REQUEST")
+		assert_eq(l.salvage(P, bad, "bi", "bm4")["error"], "INVALID_REQUEST")
+		assert_eq(l.sell(P, bad, "bi", "bm5")["error"], "INVALID_REQUEST")
+		assert_eq(l.vendor_buy(P, bad, "bv", "weapon", "thorn", 0, "bm6")["error"], "INVALID_REQUEST")
+		assert_eq(l.balance(P, bad, HostLedger.GLINT), 0)
+	assert_eq(l.persistent.write_count, 0)
+	assert_true(l.open_wallet(P, HostLedger.MODE_HARDCORE))
+	assert_true(l.grant(P, HostLedger.MODE_HARDCORE, HostLedger.GLINT, 5, "gm1")["ok"])
+	# Profile ids that could collide with the account key separator are refused.
+	assert_false(l.open_wallet("a|b", M))
+	assert_false(l.open_wallet("", M))
+	assert_eq(l.grant("a|b", M, HostLedger.GLINT, 5, "gm2")["error"], "INVALID_REQUEST")
+
+
+func test_vendor_level_comes_from_the_host_record_only() -> void:
+	var l := HostLedger.new(_catalog())
+	l.open_wallet(P, M)
+	_fund(l, 0, 1000)
+	# No level recorded by the host: refused, never assumed.
+	assert_eq(l.vendor_buy(P, M, "v1", "weapon", "thorn", 0, "lv1")["error"], "INVALID_REQUEST")
+	assert_false(l.persistent.items.has("v1"))
+	# The entry point takes no level argument at all.
+	for m in l.get_method_list():
+		if String(m["name"]) == "vendor_buy":
+			for a in m["args"]:
+				assert_false(String(a["name"]) in ["lp", "level", "character_level"], "no level parameter")
+	# Level 1 allows T0 only; the recorded level, not the request, bounds the offer.
+	l.set_character_level(P, 1)
+	assert_eq(l.vendor_buy(P, M, "v2", "weapon", "thorn", 8, "lv2")["error"], "VENDOR_TIER")
+	assert_true(l.vendor_buy(P, M, "v3", "weapon", "thorn", 0, "lv3")["ok"])
+	# The host raising its own record changes the answer; another profile is unaffected.
+	l.set_character_level(P, 50)
+	assert_true(l.vendor_buy(P, M, "v4", "weapon", "thorn", 8, "lv4")["ok"])
+	l.open_wallet("other", M)
+	assert_eq(l.character_level("other"), 0)
+	assert_eq(l.vendor_buy("other", M, "v5", "weapon", "thorn", 0, "lv5")["error"], "INVALID_REQUEST")
+	# Offers outside the known slots are refused.
+	assert_eq(l.vendor_buy(P, M, "v6", "ring", "thorn", 0, "lv6")["error"], "INVALID_ITEM")
+	# A recorded level is capped like any other level.
+	l.set_character_level(P, 9223372036854775807)
+	assert_eq(l.character_level(P), SimScaling.E_MAX)
+	l.set_character_level(P, -4)
+	assert_eq(l.character_level(P), 1)

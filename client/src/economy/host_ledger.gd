@@ -18,8 +18,8 @@ const INVALID_ITEM: int = 106
 const INVALID_STEPS: int = 107
 const COMMAND_NOT_ALLOWED: int = 108
 const ITEM_EQUIPPED: int = 109
-const MODE_STANDARD: String = "STANDARD"
-const MODE_HARDCORE: String = "HARDCORE"
+const MODE_STANDARD: String = LedgerStore.MODE_STANDARD
+const MODE_HARDCORE: String = LedgerStore.MODE_HARDCORE
 const GLINT: String = "GLINT"
 const DUST: String = "ECHO_DUST"
 const MAX_REQUEST_ID_LEN: int = 64
@@ -30,6 +30,9 @@ var prices: GearPrices
 var scaling: SimScaling
 ## Host tick stamped on transactions.
 var tick: int = 0
+## Character levels the host reads from its own sim, profile -> Lp. Only the
+## host writes this (set_character_level); no request field reaches it.
+var _character_levels: Dictionary = {}
 
 
 func _init(catalog: DataCatalog) -> void:
@@ -70,17 +73,39 @@ func store_for(use_session: bool) -> LedgerStore:
 	return session if use_session else persistent
 
 
-func open_wallet(profile: String, mode: String, use_session: bool = false) -> void:
+## True when the profile id and mode are acceptable (STANDARD or HARDCORE only).
+static func valid_scope(profile: String, mode: String) -> bool:
+	return LedgerStore.valid_profile(profile) and LedgerStore.valid_mode(mode)
+
+
+func open_wallet(profile: String, mode: String, use_session: bool = false) -> bool:
+	if not valid_scope(profile, mode):
+		return false
 	store_for(use_session).ensure_wallet(profile, mode)
+	return true
 
 
 func balance(profile: String, mode: String, currency: String, use_session: bool = false) -> int:
+	if not valid_scope(profile, mode):
+		return 0
 	return store_for(use_session).wallet_balance(profile, mode, currency)
+
+
+## Host-only: record the character's level from the host's own sim. vendor_buy
+## reads it; a request never supplies a level.
+func set_character_level(profile: String, level: int) -> void:
+	if not LedgerStore.valid_profile(profile):
+		return
+	_character_levels[profile] = maxi(1, Int64Math.cap_level(level))
+
+
+func character_level(profile: String) -> int:
+	return int(_character_levels.get(profile, 0))
 
 
 ## Faucet -> wallet. Stand-in for banking until pending accounts exist.
 func grant(profile: String, mode: String, currency: String, amount: int, request_id: String, use_session: bool = false) -> Dictionary:
-	if amount <= 0 or not _valid_request(request_id):
+	if amount <= 0 or not _valid_request(request_id) or not valid_scope(profile, mode):
 		return _fail(INVALID_REQUEST)
 	var entries: Array = [_entry("F", "", mode, currency, -amount), _entry("W", profile, mode, currency, amount)]
 	return _run("BANK", profile, mode, request_id, "grant|%s|%d" % [currency, amount], entries, [], {}, use_session)
@@ -88,6 +113,8 @@ func grant(profile: String, mode: String, currency: String, amount: int, request
 
 ## Adds an item row owned by a wallet's profile (no currency moves).
 func register_item(uid: String, profile: String, mode: String, slot: String, base_id: String, tier: int, use_session: bool = false, equipped: bool = false) -> int:
+	if not valid_scope(profile, mode):
+		return LedgerStore.INVALID
 	var st: LedgerStore = store_for(use_session)
 	var item: Dictionary = {"item_uid": uid, "owner": profile, "mode": mode, "slot": slot, "base_id": base_id, "tier": tier, "equipped": equipped}
 	return st.apply({"kind": "ITEM_ADD", "mode": mode, "tick": tick, "idem_key": "add:%s" % uid, "payload": uid, "entries": [], "item_ops": [{"op": "create", "item": item}]})
@@ -104,7 +131,7 @@ func tier_up(profile: String, mode: String, item_uid: String, request_id: String
 
 ## k steps in one transaction. k is checked before any cost or tier+k math.
 func tier_up_batch(profile: String, mode: String, item_uid: String, k: int, request_id: String, use_session: bool = false, in_hearth: bool = true) -> Dictionary:
-	if not _valid_request(request_id):
+	if not _valid_request(request_id) or not valid_scope(profile, mode):
 		return _fail(INVALID_REQUEST)
 	var st: LedgerStore = store_for(use_session)
 	var payload: String = "tier_up|%s|%d" % [item_uid, k]
@@ -147,9 +174,20 @@ func sell(profile: String, mode: String, item_uid: String, request_id: String, u
 	return _liquidate("SELL", GLINT, profile, mode, item_uid, request_id, use_session, in_hearth)
 
 
-## Buys a vendor item (new uid chosen by the host) for Glint.
-func vendor_buy(profile: String, mode: String, new_uid: String, slot: String, base_id: String, tier: int, lp: int, request_id: String, use_session: bool = false, in_hearth: bool = true) -> Dictionary:
-	if not _valid_request(request_id) or new_uid == "":
+const VENDOR_SLOTS: Array[String] = ["weapon", "armor", "charm"]
+
+
+## Buys a vendor item (new uid and offer chosen by the host) for Glint. The
+## level that bounds the offer is the one the host recorded for this profile
+## with set_character_level; there is no level argument.
+func vendor_buy(profile: String, mode: String, new_uid: String, slot: String, base_id: String, tier: int, request_id: String, use_session: bool = false, in_hearth: bool = true) -> Dictionary:
+	if not _valid_request(request_id) or new_uid == "" or not valid_scope(profile, mode):
+		return _fail(INVALID_REQUEST)
+	if not VENDOR_SLOTS.has(slot) or base_id == "":
+		return _fail(INVALID_ITEM)
+	var lp: int = character_level(profile)
+	if lp < 1:
+		# The host never recorded a level for this profile: refuse, never guess.
 		return _fail(INVALID_REQUEST)
 	var st: LedgerStore = store_for(use_session)
 	var payload: String = "vendor|%s|%s|%s|%d" % [new_uid, slot, base_id, tier]
@@ -170,7 +208,7 @@ func vendor_buy(profile: String, mode: String, new_uid: String, slot: String, ba
 
 
 func _liquidate(kind: String, currency: String, profile: String, mode: String, item_uid: String, request_id: String, use_session: bool, in_hearth: bool = true) -> Dictionary:
-	if not _valid_request(request_id):
+	if not _valid_request(request_id) or not valid_scope(profile, mode):
 		return _fail(INVALID_REQUEST)
 	var st: LedgerStore = store_for(use_session)
 	var payload: String = "%s|%s" % [kind, item_uid]

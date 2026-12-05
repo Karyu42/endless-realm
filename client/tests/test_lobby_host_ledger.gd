@@ -199,3 +199,24 @@ func test_unknown_item_and_bad_steps_map_to_named_codes() -> void:
 	steps.get_tier_up().set_request_id(52)
 	ws.put_packet(steps.to_bytes())
 	assert_eq(_await_ledger(ws, 52), PB.LedgerCode.LEDGER_INVALID_STEPS)
+
+
+func test_vendor_offer_is_bounded_by_the_hosts_own_level() -> void:
+	_host = _start_host(false)
+	var c: Dictionary = _connect()
+	var ws: WebSocketPeer = c["ws"]
+	var pid: int = int(c["pid"])
+	_fund(pid, 0, 100000)
+	# A fresh character is level 1. The message has no level field, so an
+	# offer above that level is refused whatever the client sends.
+	var probe = PB.VendorBuy.new()
+	assert_false(probe.has_method("set_lp"))
+	assert_false(probe.has_method("set_level"))
+	_host.register_vendor_offer("offer-deep", "weapon", "thorn", 8)
+	var buy = PB.ClientMessage.new()
+	buy.new_vendor_buy().set_offer_id("offer-deep")
+	buy.get_vendor_buy().set_request_id(61)
+	ws.put_packet(buy.to_bytes())
+	assert_eq(_await_ledger(ws, 61), PB.LedgerCode.LEDGER_VENDOR_TIER)
+	assert_false(_host.ledger.session.items.has("v-%s-61" % _profile(pid)))
+	assert_eq(_host.ledger.character_level(_profile(pid)), 1)

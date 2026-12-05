@@ -1187,6 +1187,7 @@ func _ensure_ledger_wallet(p: HostPlayer) -> void:
 	if ledger == null or p == null:
 		return
 	ledger.open_wallet(_ledger_profile(p), HostLedger.MODE_STANDARD, true)
+	ledger.set_character_level(_ledger_profile(p), _player_lp(p))
 
 
 func _player_in_hearth(p: HostPlayer) -> bool:
@@ -1289,7 +1290,7 @@ func _on_ledger_command(c: HostConn, msg) -> void:
 			return
 		var offer: Dictionary = vendor_offers[offer_id]
 		var new_uid: String = "v-%s-%s" % [profile, key]
-		result = ledger.vendor_buy(profile, HostLedger.MODE_STANDARD, new_uid, String(offer["slot"]), String(offer["base_id"]), int(offer["tier"]), _player_lp(p), key, true, in_hearth)
+		result = ledger.vendor_buy(profile, HostLedger.MODE_STANDARD, new_uid, String(offer["slot"]), String(offer["base_id"]), int(offer["tier"]), key, true, in_hearth)
 	_send_ledger_result(c, request_id, _ledger_proto_code(result))
 
 
