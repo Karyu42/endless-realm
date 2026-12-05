@@ -3530,7 +3530,9 @@ func _enter_boss_phase(e: EnemyState, index: int) -> void:
 	_cancel_beams_from(e.id)
 	_cancel_echoes_from(e.id)
 	_cancel_walls_from(e.id)
-	_cancel_hazards_from(e.id)
+	# Circle pools (warden_pools) keep running through a phase change, as
+	# they did before cell waves. Only cell hazards are cancelled here.
+	_cancel_cell_hazards_from(e.id)
 	e.phase_index = index
 	e.phase_age = 0
 	e.loop_once_fired.clear()
@@ -4050,6 +4052,13 @@ func _clear_hazard_prev(source_id: int = -1) -> void:
 func _cancel_hazards_from(source_id: int) -> void:
 	for h in _hazards:
 		if h.source_id == source_id:
+			h.live = false
+	_clear_hazard_prev(source_id)
+
+
+func _cancel_cell_hazards_from(source_id: int) -> void:
+	for h in _hazards:
+		if h.source_id == source_id and h.shape == "cell":
 			h.live = false
 	_clear_hazard_prev(source_id)
 
