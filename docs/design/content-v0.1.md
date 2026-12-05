@@ -14,6 +14,8 @@ Companion: [`playtest-warden.md`](playtest-warden.md), the first-playtest tuning
 
 Companion: [`classes-2.md`](classes-2.md) adds two more classes (the Spindlewright and the Kilnsworn), each with its own weapon type and ability.
 
+Companion: [`overworld.md`](overworld.md) adds endless Reaches of the Wilds, their rosters, the elites that drop dungeon portals, and the Hearth gate and Reach Board.
+
 ---
 
 ## 0. Conventions and rules this spec relies on
@@ -220,7 +222,7 @@ With vision §3.5 scaling, an 8-player boss has ×6.25 HP against about ×8 DPS,
 
 - **Respawn:** 20 s after a death, at a random walkable point in the same ring at least 12 tiles from every player. An enemy's level is fixed when it spawns, from its spawn point.
 - **Leash:** if an enemy is pulled more than 16 tiles from its spawn point, or into another ring, it walks back and heals to full.
-- **Mirebell Matron:** two are alive in ring 4 at a time, at 2 of 4 fixed lairs. Each respawns 4 min after she dies, and the server announces it in the Hearth: "The Matron's bells ring in the Hollow Heart." With the vision §6 found-portal chance of 10%, that is about one free portal every 20 min per world.
+- **Mirebell Matron:** two are alive in ring 4 at a time, at 2 of 4 fixed lairs at `(r, angle)` = (5, 200°), (10, 290°), (21, 80°) and (28, 350°), levels `e` = 20, 19, 17 and 16 (`overworld.md` §4). Each respawns 4 min after the 5 s loot window ends (overworld §4.2), and the server announces it in the Hearth: "The Matron's bells ring in the Hollow Heart." With the vision §6 found-portal chance of 10%, that is about one free portal every 20 min per world.
 
 ### 2.2 Stat table
 `baseHP`, `baseWard` and the damage values are what goes into the formulas (vision §3.2): `HP = baseHP × m(E)`, `Damage = baseDmg × m(E)`, `Ward = baseWard × m(E)`. The "HP at band" column shows the result at the lowest and highest level of each band.
@@ -414,8 +416,8 @@ The thresholds are fractions of the scaled max HP. A transition happens on the f
 There are two ways in.
 
 **A. Found portal (Wilds, free, M = 1.00).**
-- Portal chance is set per elite (vision §6). The Mirebell Matron has a 10% chance to leave a Hollowmere Vault portal when it dies. With 2 Matrons alive and a 4 min respawn plus about 25 s solo kill time, that works out to about one free Vault portal every 20 min per world. The Glasswater Seer has a 15% chance to leave a Sunken Orrery portal (`dungeon-2.md`).
-- A found Vault portal is M = 1.00 with no deposit and no opener. B is the higher of 10 and the Matron's level, so E is 16–20.
+- Portal chance is set per elite (vision §6). The Mirebell Matron has a 10% chance to leave a Hollowmere Vault portal when it dies. With 2 Matrons alive and a 4 min respawn plus about 25 s solo kill time, that works out to about one free Vault portal every 20 min per world. The Briarhorn Stag is a second Vault source, at 10%, in ring 2 (`overworld.md`). The Glasswater Seer has a 15% chance to leave a Sunken Orrery portal (`dungeon-2.md`). The Gravelamp Sexton is a second Orrery source, at 6%, in ring 3 (`overworld.md`).
+- A found Vault portal is M = 1.00 with no deposit and no opener. B is the higher of 10 and the elite's level, so a Matron portal is E 16–20 (`Lp ≥ 8`) and a Stag portal is E 10 (`Lp ≥ 5`).
 - Lifetimes, the join floor and the player cap are as in vision §6.1.
 
 **B. Opened portal (Hearth portal board, chosen M).**
@@ -456,10 +458,13 @@ Each item has one base type, a tier T, and a server-minted `item_uid` (vision §
 | Wilds normal enemy | 4% | 1 | Normal | — |
 | Vault normal enemy | 4% | 1 | Normal | — |
 | Mirebell Matron (elite) | 4% | 1 | Normal | Found portal 10% (vision §6) |
+| Briarhorn Stag (elite) | 4% | 1 | Normal | Found portal 10%, `hollowmere_vault` (`overworld.md`) |
+| Gravelamp Sexton (elite) | 4% | 1 | Normal | Found portal 6%, `sunken_orrery` (`overworld.md`) |
+| Glasswater Seer (elite) | 4% | 1 | Normal | Found portal 15%, `sunken_orrery` (`dungeon-2.md`) |
 | Tallow Warden (boss) | 100% | 2 + extra rolls (vision §6) | Boss | Riftstone (§4.4) |
 | Boss phase adds / Matron summons | 0% | — | — | — |
 
-- **`found_portal_dungeon`:** required on every loot table row that drops a portal (`found_portal_chance` > 0), with no default. The Matron row is `"hollowmere_vault"`. `validate-data` rejects a portal-dropping row that leaves the field out, or that names a dungeon file that does not exist.
+- **`found_portal_dungeon`:** required on every loot table row that drops a portal (`found_portal_chance` > 0), with no default. The Matron and Stag rows are `"hollowmere_vault"`; the Seer and Sexton rows are `"sunken_orrery"`. `validate-data` rejects a portal-dropping row that leaves the field out, or that names a dungeon file that does not exist.
 - **Slot weights** for every item roll: weapon 40, armor 35, charm 25.
 - **Weapon class (current):** 70% the looter's class, and 15% for each of the other two (that 30% feeds trading). `loot.json` and `validate-data.py` stay at `{ "own": 70, "other_each": 15 }` with the check `own + 2 × other_each = 100` until SE claim C2-S1 lands.
 - **P2 target** (`classes-2.md`, C2-S1): `{ "own": 68, "other_each": 8 }`. 68% of weapon drops are the looter's class and 8% each for the other four (32% feeds trading). The check becomes `own + (N − 1) × other_each = 100`, where `N` is `len(class_order)` (68 + 4 × 8 = 100 with five classes).

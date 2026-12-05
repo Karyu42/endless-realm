@@ -1,0 +1,11 @@
+{
+  "size": 16.0,
+  "arrival": {"x": 8.0, "y": 4.0},
+  "landmarks": [
+    {"id": "gate", "kind": "gate", "x": 8.0, "y": 2.0, "radius": 1.0, "label": "Gate"},
+    {"id": "vendor", "kind": "vendor", "x": 3.5, "y": 7.0, "radius": 1.0, "label": "Vendor"},
+    {"id": "stash", "kind": "stash", "x": 12.5, "y": 7.0, "radius": 1.0, "label": "Stash"},
+    {"id": "portal_board", "kind": "portal_board", "x": 8.0, "y": 11.0, "radius": 1.2, "label": "Portal board"},
+    {"id": "practice_door", "kind": "practice_door", "x": 13.0, "y": 12.5, "radius": 1.2, "label": "Practice door"}
+  ]
+}

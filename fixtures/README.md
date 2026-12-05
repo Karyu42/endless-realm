@@ -43,6 +43,11 @@ named streams. Draws happen only when a field asks for rng, in this order:
 No other field in v1 of this pack consumes a draw. Add new draws at the end of
 this list so existing fixtures stay stable.
 
+`hazard` shape `cell` (dungeon-2.md §3.4) draws with `pcg32_init(seed, 1)` then
+`bounded(len(list))`, implemented as `uint32() % n`, once per accepted cell and
+once per rejected edge redraw. Goldens are `fixtures/hazards/tide_cells.json`.
+This stream is separate from v1 ring-skip draws.
+
 `fixtures/pcg32/known.json` lists official first outputs for fixed
 `(initstate, initseq)` pairs. Both sides must match these bits exactly.
 

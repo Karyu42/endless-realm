@@ -1,0 +1,55 @@
+-- Host ledger schema (one SQLite file per lobby). STRICT tables: every
+-- amount, tier and balance is a 64-bit INTEGER. No REAL, FLOAT or NUMERIC
+-- columns, and amounts are never stored as JSON numbers.
+-- One ledger transaction = one BEGIN IMMEDIATE ... COMMIT.
+
+CREATE TABLE wallets (
+  profile_id TEXT NOT NULL,
+  mode       TEXT NOT NULL CHECK (mode IN ('STANDARD', 'HARDCORE')),
+  frozen     INTEGER NOT NULL DEFAULT 0 CHECK (frozen IN (0, 1)),
+  version    INTEGER NOT NULL DEFAULT 0 CHECK (version >= 0),
+  PRIMARY KEY (profile_id, mode)
+) STRICT;
+
+CREATE TABLE wallet_balances (
+  profile_id TEXT NOT NULL,
+  mode       TEXT NOT NULL,
+  currency   TEXT NOT NULL CHECK (currency IN ('GLINT', 'ECHO_DUST', 'RIFTSTONE')),
+  balance    INTEGER NOT NULL DEFAULT 0 CHECK (balance >= 0),
+  PRIMARY KEY (profile_id, mode, currency),
+  FOREIGN KEY (profile_id, mode) REFERENCES wallets (profile_id, mode)
+) STRICT;
+
+CREATE TABLE ledger_tx (
+  tx_id           TEXT PRIMARY KEY,
+  kind            TEXT NOT NULL,
+  mode            TEXT NOT NULL,
+  tick            INTEGER NOT NULL,
+  utc             INTEGER NOT NULL,
+  idempotency_key TEXT NOT NULL UNIQUE,
+  payload         TEXT NOT NULL,
+  reason          TEXT NOT NULL DEFAULT ''
+) STRICT;
+
+-- account_key: 'W|profile|mode|currency', 'F|mode|currency' (faucet) or
+-- 'S|mode|currency' (sink). Entries of one tx sum to zero per currency
+-- (checked by the writer before COMMIT).
+CREATE TABLE ledger_entries (
+  tx_id       TEXT NOT NULL REFERENCES ledger_tx (tx_id),
+  seq         INTEGER NOT NULL,
+  account_key TEXT NOT NULL,
+  currency    TEXT NOT NULL,
+  amount      INTEGER NOT NULL CHECK (amount BETWEEN -288230376151711744 AND 288230376151711744),
+  PRIMARY KEY (tx_id, seq)
+) STRICT;
+
+CREATE TABLE items (
+  item_uid TEXT PRIMARY KEY,
+  owner    TEXT NOT NULL,
+  mode     TEXT NOT NULL,
+  slot     TEXT NOT NULL,
+  base_id  TEXT NOT NULL,
+  tier     INTEGER NOT NULL CHECK (tier BETWEEN 0 AND 250000),
+  frozen   INTEGER NOT NULL DEFAULT 0 CHECK (frozen IN (0, 1)),
+  state    TEXT NOT NULL DEFAULT 'LIVE' CHECK (state IN ('LIVE', 'DESTROYED'))
+) STRICT;
