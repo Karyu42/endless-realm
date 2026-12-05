@@ -392,6 +392,10 @@ PATTERN_TYPE_FIELDS = {
         "damage_key", "duration_ticks", "max_targets", "placement", "radius", "shape",
         "slow_pct", "telegraph_ticks", "tick_interval_ticks",
     },
+    "tether": _PATTERN_BASE_FIELDS | {
+        "damage_key", "duration_ticks", "max_length", "min_living", "pairs",
+        "tick_interval_ticks",
+    },
 }
 
 

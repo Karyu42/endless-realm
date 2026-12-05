@@ -55,6 +55,9 @@ var gap_max: float = 0.0
 var gap_step: float = 0.0
 var gap_shift_max: float = 0.0
 var one_hit_per_target: bool = false
+var pairs: int = 0
+var max_length: float = 0.0
+var min_living: int = 0
 var _present: Dictionary = {}
 
 
@@ -136,6 +139,9 @@ static func from_json(d: Dictionary) -> PatternDef:
 	p.gap_step = float(d.get("gap_step", 0.0))
 	p.gap_shift_max = float(d.get("gap_shift_max", 0.0))
 	p.one_hit_per_target = bool(d.get("one_hit_per_target", false))
+	p.pairs = int(d.get("pairs", 0))
+	p.max_length = float(d.get("max_length", 0.0))
+	p.min_living = int(d.get("min_living", 0))
 	var child_raw: Variant = d.get("child", null)
 	if child_raw is Dictionary:
 		p.child = PatternDef.from_json(child_raw)
@@ -172,7 +178,7 @@ func ring_gap_start(seed: int) -> int:
 
 
 func emit(seed: int, origin_x: float, origin_y: float, aim_rad: float, volley_index: int) -> Array[PatternBullet]:
-	if type == "hazard" or type == "beam" or type == "wall":
+	if type == "hazard" or type == "beam" or type == "wall" or type == "tether":
 		return []
 	if type == "echo":
 		if child == null:
