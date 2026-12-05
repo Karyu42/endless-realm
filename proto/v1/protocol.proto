@@ -189,6 +189,9 @@ message InstanceInfo {
   bool closed = 9;
   // "The Hearth" for the Hearth; unset for other worlds unless a name exists.
   string display_name = 10;
+  // Packed dungeon id of a dungeon instance (for example "hollowmere_vault");
+  // unset for the overworld. Public to every viewer who can see the row.
+  string dungeon_id = 11;
 }
 
 message OpenPortalOk {
