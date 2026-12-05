@@ -38,6 +38,7 @@
         "android": {"type": "string", "minLength": 1},
         "unskippable": {"type": "boolean"},
         "shows_after_skip": {"type": "boolean"},
+        "holds_beat": {"type": "boolean"},
         "complete_after_ticks": {"type": "integer", "minimum": 1}
       }
     }

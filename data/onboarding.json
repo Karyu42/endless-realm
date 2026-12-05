@@ -23,11 +23,13 @@
         },
         {
           "id": "hardcore_mode",
-          "desktop": "Standard lets you return to the Hearth if you fall. Hardcore is permanent. Pick Standard for your first character if you're new."
+          "desktop": "Standard lets you return to the Hearth if you fall. Hardcore is permanent. Pick Standard for your first character if you're new.",
+          "holds_beat": false
         },
         {
           "id": "hearth_change",
-          "desktop": "A class change here keeps your level. Health is capped to the new class maximum."
+          "desktop": "A class change here keeps your level. Health is capped to the new class maximum.",
+          "holds_beat": false
         }
       ]
     },
@@ -183,7 +185,8 @@
       "lines": [
         {
           "id": "prompt",
-          "desktop": "The player who opens a portal sets its multiplier, M. A found portal is always M 1.00. Higher M means stronger enemies and better rewards. Patterns do not change."
+          "desktop": "The player who opens a portal sets its multiplier, M. A found portal is always M 1.00. Higher M means stronger enemies and better rewards. Patterns do not change.",
+          "complete_after_ticks": 120
         },
         {
           "id": "m_picker",

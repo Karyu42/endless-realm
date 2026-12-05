@@ -92,20 +92,44 @@ func test_class_creation_line_cannot_be_dismissed() -> void:
 
 func test_beats_one_to_six_are_offered_in_order() -> void:
 	var p := _presenter()
-	assert_false(p.offer("movement"), "beat 3 waits for beat 1 and 2")
-	assert_true(p.offer("hearth_spawn"))
-	p.complete()
-	assert_false(p.offer("movement"), "beat 2 is still open")
+	# Creation is before first spawn (onboarding §3) and is not gated on beat 1.
 	assert_true(p.offer("class_pick", "creation"))
 	p.complete("class_pick", "creation")
-	# Other class_pick lines are still unseen, so the beat is not terminal yet.
-	# A later ordered beat should still wait. Completing or skipping the rest opens beat 3.
-	p.offer("class_pick", "hardcore_mode")
-	p.dismiss()
-	p.offer("class_pick", "hearth_change")
-	p.dismiss()
+	assert_true(p.is_terminal("class_pick"), "optional class_pick lines do not hold the beat open")
+	assert_eq(p.line_state("class_pick", "hardcore_mode"), HintPresenter.STATE_UNSEEN)
+	assert_eq(p.line_state("class_pick", "hearth_change"), HintPresenter.STATE_UNSEEN)
+	assert_false(p.offer("movement"), "movement waits for beat 1, not beat 2")
+	assert_true(p.offer("hearth_spawn"))
+	p.complete()
+	assert_true(p.offer("movement"), "movement opens once beat 1 is terminal")
+	p.complete()
+	assert_true(p.offer("aim_fire"))
+	p.complete()
+	assert_true(p.offer("ability"))
+	p.complete()
+	assert_true(p.offer("gate", "pre_cross"))
+
+
+func test_creation_can_be_offered_before_beat_one() -> void:
+	var p := _presenter()
+	assert_true(p.offer("class_pick", "creation"), "creation is before first spawn")
+	assert_eq(p.active_beat_id, "class_pick")
+	assert_eq(p.state_of("hearth_spawn"), HintPresenter.STATE_UNSEEN)
+	# Beat 1 is not gated on beat 2.
+	assert_true(p.offer("hearth_spawn"))
+	assert_eq(p.active_beat_id, "hearth_spawn")
+
+
+func test_movement_opens_after_beat_one_and_creation_alone() -> void:
+	var p := _presenter()
+	assert_false(p.offer("movement"), "beat 1 is still open")
+	assert_true(p.offer("class_pick", "creation"))
+	p.complete("class_pick", "creation")
 	assert_true(p.is_terminal("class_pick"))
-	assert_true(p.offer("movement"))
+	assert_false(p.offer("movement"), "creation alone does not open movement")
+	assert_true(p.offer("hearth_spawn"))
+	p.complete()
+	assert_true(p.offer("movement"), "unused hardcore_mode and hearth_change do not block movement")
 
 
 func test_hide_hints_skips_remaining_but_not_creation() -> void:
@@ -143,6 +167,25 @@ func test_placeholders_fill_fee_and_level() -> void:
 	# with a new {level} before the line is completed.
 	assert_true(p.offer("first_band", "level_up", false, {"level": 3}))
 	assert_eq(p.visible_text(), "You reached level 3. Your health and power grew. There is no level cap.")
+
+
+func test_fee_and_level_placeholders_take_host_integers_only() -> void:
+	# {fee} and {level} are host-provided integers (GE-4). The presenter does
+	# not compute them, and a non-integer value is not interpolated.
+	var packed := _def().text("first_death", "fee_paid", false)
+	assert_true(packed.contains("{fee}"), "pack placeholder is {fee}")
+	assert_false(packed.contains("{n}"))
+	var fee_bad := _presenter()
+	assert_true(fee_bad.offer("first_death", "fee_paid", false, {"fee": "12"}))
+	assert_true(fee_bad.visible_text().contains("{fee}"), "non-integer fee is left unfilled")
+	assert_false(fee_bad.visible_text().contains("12"))
+	var fee_ok := _presenter()
+	assert_true(fee_ok.offer("first_death", "fee_paid", false, {"fee": 12}))
+	assert_true(fee_ok.visible_text().contains("12"))
+	assert_false(fee_ok.visible_text().contains("{fee}"))
+	var level_bad := _presenter()
+	assert_true(level_bad.offer("first_band", "level_up", false, {"level": "3"}))
+	assert_true(level_bad.visible_text().contains("{level}"), "non-integer level is left unfilled")
 
 
 func test_presenter_never_blocks_the_world() -> void:
@@ -232,13 +275,109 @@ func test_gate_approach_near_uses_the_four_tile_range() -> void:
 	var layout := HearthLayout.load_default()
 	assert_true(layout.is_valid())
 	var gate: Vector2 = layout.landmark("gate")["pos"]
-	var far := _presenter()
-	assert_false(far.offer_gate_approach_near(gate + Vector2(4.01, 0.0), layout))
-	assert_false(far.has_visible_hint())
-	var near := _presenter()
-	assert_true(near.offer_gate_approach_near(gate + Vector2(3.99, 0.0), layout))
-	assert_eq(near.active_beat_id, "gate")
-	assert_false(near.offer_gate_approach_near(gate, null), "no layout, no trigger")
+	var p := _presenter()
+	assert_false(p.offer_gate_approach_near(gate + Vector2(4.01, 0.0), layout), "outside arms, does not fire")
+	assert_true(p.gate_approach_armed())
+	assert_false(p.has_visible_hint())
+	assert_true(p.offer_gate_approach_near(gate + Vector2(3.99, 0.0), layout), "back inside after arming")
+	assert_eq(p.active_beat_id, "gate")
+	assert_false(p.offer_gate_approach_near(gate, null), "no layout, no trigger")
+
+
+func test_gate_approach_arrival_does_not_arm_or_fire() -> void:
+	var layout := HearthLayout.load_default()
+	assert_true(layout.is_valid())
+	var gate: Vector2 = layout.landmark("gate")["pos"]
+	var arrival: Vector2 = layout.arrival
+	assert_true(arrival.distance_to(gate) <= HintPresenter.GATE_APPROACH_RANGE, "packed arrival is inside the range")
+	var p := _presenter()
+	assert_false(p.offer_gate_approach_near(arrival, layout), "arrival must not fire on the first tick")
+	assert_false(p.gate_approach_armed(), "arrival does not arm")
+	assert_false(p.has_visible_hint())
+	# Still inside the circle, never been outside: still no fire.
+	assert_false(p.offer_gate_approach_near(gate + Vector2(3.99, 0.0), layout), "unarmed, inside, no fire")
+	assert_false(p.gate_approach_armed())
+	assert_eq(p.line_state("gate", "pre_cross"), HintPresenter.STATE_UNSEEN)
+	# A new presenter starts unarmed, same as other per-character beat state.
+	var q := _presenter()
+	assert_false(q.gate_approach_armed())
+	assert_false(q.offer_gate_approach_near(arrival, layout))
+	assert_false(q.gate_approach_armed())
+
+
+func test_gate_approach_fires_at_inclusive_four_after_arming() -> void:
+	var layout := HearthLayout.load_default()
+	assert_true(layout.is_valid())
+	var gate: Vector2 = layout.landmark("gate")["pos"]
+	var p := _presenter()
+	assert_false(p.offer_gate_approach_near(gate + Vector2(4.01, 0.0), layout), "4.01 arms and does not fire")
+	assert_true(p.gate_approach_armed())
+	assert_false(p.has_visible_hint())
+	# Still at 4.01: armed but out of range.
+	assert_false(p.offer_gate_approach_near(gate + Vector2(4.01, 0.0), layout), "4.01 stays outside")
+	# Exactly 4.0 is inclusive. A mutant that uses >= (exclusive) fails here.
+	assert_true(p.offer_gate_approach_near(gate + Vector2(4.0, 0.0), layout), "exactly 4.0 fires after arming")
+	assert_eq(p.active_beat_id, "gate")
+	assert_eq(p.active_line_id, "pre_cross")
+
+
+func test_gate_approach_edges_four_does_not_arm_and_four_oh_one_does() -> void:
+	# Both edges, on one presenter: 4.0 does not arm (and does not fire
+	# until later); 4.01 arms and does not fire; then 4.0 fires.
+	var layout := HearthLayout.load_default()
+	assert_true(layout.is_valid())
+	var gate: Vector2 = layout.landmark("gate")["pos"]
+	var p := _presenter()
+	assert_eq(HintPresenter.GATE_APPROACH_RANGE_SQ, 16.0)
+	assert_false(p.offer_gate_approach_near(gate + Vector2(4.0, 0.0), layout), "4.0 does not fire before arming")
+	assert_false(p.gate_approach_armed(), "4.0 does not arm")
+	assert_false(p.has_visible_hint())
+	assert_false(p.offer_gate_approach_near(gate + Vector2(4.01, 0.0), layout), "4.01 arms but does not fire")
+	assert_true(p.gate_approach_armed())
+	assert_false(p.has_visible_hint())
+	assert_true(p.offer_gate_approach_near(gate + Vector2(4.0, 0.0), layout), "4.0 fires after arming")
+	assert_eq(p.active_line_id, "pre_cross")
+
+
+func test_beat_five_alternate_offers_approach_while_in_hearth() -> void:
+	var p := _presenter()
+	_pass_ordered_through(p, "ability")
+	assert_true(p.is_terminal("ability"))
+	assert_false(p.gate_approach_armed(), "the beat-5 path does not use the armed trigger")
+	assert_true(p.offer("gate", "pre_cross"), "beat 5 complete or skipped, still in the Hearth")
+	assert_eq(p.active_line_id, "pre_cross")
+	assert_eq(p.visible_text(), "The Gate leads to the Wilds. Walk through when you're ready.")
+
+
+func test_straight_walk_from_arrival_to_gate_skips_approach() -> void:
+	var layout := HearthLayout.load_default()
+	assert_true(layout.is_valid())
+	var gate: Vector2 = layout.landmark("gate")["pos"]
+	var arrival: Vector2 = layout.arrival
+	var p := _presenter()
+	# Every step from arrival to the Gate stays inside 4 tiles, so the
+	# approach trigger never arms and never fires.
+	var steps: Array[Vector2] = [
+		arrival,
+		Vector2(arrival.x, (arrival.y + gate.y) * 0.5),
+		gate,
+	]
+	for pos in steps:
+		assert_true(pos.distance_to(gate) <= HintPresenter.GATE_APPROACH_RANGE)
+		assert_false(p.offer_gate_approach_near(pos, layout), "straight walk must not offer the approach line")
+	assert_false(p.gate_approach_armed())
+	assert_eq(p.line_state("gate", "pre_cross"), HintPresenter.STATE_UNSEEN)
+	assert_false(p.has_visible_hint())
+	# The first-crossing line is still available when they walk through
+	# (earlier clock beats marked already-done, without offering pre_cross).
+	p.offer("hearth_spawn", "prompt", true)
+	p.offer("class_pick", "creation", true)
+	p.offer("movement", "prompt", true)
+	p.offer("aim_fire", "prompt", true)
+	p.offer("ability", "prompt", true)
+	assert_true(p.offer("gate", "first_crossing"), "crossing still shows after a straight walk")
+	assert_eq(p.active_line_id, "first_crossing")
+	assert_eq(p.line_state("gate", "pre_cross"), HintPresenter.STATE_UNSEEN)
 
 
 func test_hide_hints_skips_the_gate_approach() -> void:
@@ -386,3 +525,14 @@ func test_only_lines_with_a_clock_complete_on_advance() -> void:
 	p.advance(10000)
 	assert_true(p.has_visible_hint(), "lines without complete_after_ticks wait for GE-2")
 	assert_eq(int(_def().line("first_band", "level_up")["complete_after_ticks"]), 120)
+	assert_eq(int(_def().line("portal_multiplier", "prompt")["complete_after_ticks"]), 120)
+
+
+func test_portal_multiplier_first_prompt_completes_after_six_seconds() -> void:
+	var p := _presenter()
+	assert_true(p.offer("portal_multiplier", "prompt"))
+	p.advance(119)
+	assert_true(p.has_visible_hint(), "119 ticks is under 6 s")
+	p.advance(1)
+	assert_false(p.has_visible_hint(), "120 ticks (6 s) completes the first prompt")
+	assert_eq(p.line_state("portal_multiplier", "prompt"), HintPresenter.STATE_COMPLETE)

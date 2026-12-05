@@ -11,8 +11,13 @@ const STATE_SHOWN := OnboardingDef.STATE_SHOWN
 const STATE_COMPLETE := OnboardingDef.STATE_COMPLETE
 const STATE_SKIPPED := OnboardingDef.STATE_SKIPPED
 
-## Beat 6's second trigger: first time within this many tiles of the Gate.
+## Beat 6's armed approach trigger (onboarding §3, GD ruling):
+## the character must first be more than this many tiles from the Gate
+## center; coming back within this range (inclusive) then offers the
+## approach line, even if beats 1-5 are still open. Arrival is already
+## inside the range and must not arm or fire.
 const GATE_APPROACH_RANGE := 4.0
+const GATE_APPROACH_RANGE_SQ := GATE_APPROACH_RANGE * GATE_APPROACH_RANGE
 const GATE_BEAT := "gate"
 const GATE_APPROACH_LINE := "pre_cross"
 
@@ -41,6 +46,9 @@ var _line_age: Dictionary = {}
 ## Line keys in the order each line first became `shown`; the oldest line that
 ## is still `shown` comes back first when the replacing hint ends.
 var _shown_order: Array[String] = []
+## Armed once this character has been more than GATE_APPROACH_RANGE from the
+## Gate. Resets with the presenter (per character / session), like other beat state.
+var _gate_approach_armed: bool = false
 
 
 func _init(pack: OnboardingDef = null) -> void:
@@ -93,19 +101,30 @@ func offer(beat_id: String, line_id: String = "", already_done: bool = false, va
 	return _offer(beat_id, line_id, already_done, vars, false)
 
 
-## Beat 6's second trigger (onboarding §3): the character's first approach
-## within 4 tiles of the Gate offers the Gate hint even when beats 1-5 are
-## still open. Returns true if the hint is now visible. Later calls do nothing
-## once the line has been shown, completed or skipped. already_crossed marks it
-## complete with no prompt. OB-GE-2 calls this.
+## Beat 6's armed approach trigger: once the character has been more than
+## 4 tiles from the Gate, a later position within 4 tiles (inclusive) offers
+## the Gate hint even when beats 1-5 are still open. Returns true if the hint
+## is now visible. Later calls do nothing once the line has been shown,
+## completed or skipped. already_crossed marks it complete with no prompt.
+## The in-order trigger (beat 5 complete or skipped, still in the Hearth)
+## stays on offer("gate", "pre_cross") and does not use this path. OB-GE-2
+## calls this.
 func offer_gate_approach(already_crossed: bool = false) -> bool:
 	if line_state(GATE_BEAT, GATE_APPROACH_LINE) != STATE_UNSEEN:
 		return false
 	return _offer(GATE_BEAT, GATE_APPROACH_LINE, already_crossed, {}, true)
 
 
-## Position form of offer_gate_approach: fires only when the player is within
-## GATE_APPROACH_RANGE tiles of the Gate landmark in the Hearth layout.
+func gate_approach_armed() -> bool:
+	return _gate_approach_armed
+
+
+## Position form of offer_gate_approach. Distance is measured to the Gate
+## landmark with a squared compare: d*d > 16.0 (d > 4.0) arms and does not
+## fire; once armed, d*d <= 16.0 (d <= 4.0, exactly 4.0 included) fires.
+## Arrival starts inside the range and neither arms nor fires. A walk that
+## never leaves the circle never arms, so a straight arrival-to-Gate path
+## does not show the approach line.
 func offer_gate_approach_near(player_pos: Vector2, layout: HearthLayout, already_crossed: bool = false) -> bool:
 	if layout == null or not layout.is_valid():
 		return false
@@ -113,7 +132,11 @@ func offer_gate_approach_near(player_pos: Vector2, layout: HearthLayout, already
 	if gate.is_empty():
 		return false
 	var gate_pos: Vector2 = gate["pos"]
-	if player_pos.distance_to(gate_pos) > GATE_APPROACH_RANGE:
+	var dist_sq := player_pos.distance_squared_to(gate_pos)
+	if dist_sq > GATE_APPROACH_RANGE_SQ:
+		_gate_approach_armed = true
+		return false
+	if not _gate_approach_armed:
 		return false
 	return offer_gate_approach(already_crossed)
 
@@ -289,10 +312,18 @@ func _reoffer_oldest_shown() -> void:
 		return
 
 
+## Ordered prereqs follow onboarding §3, not raw sequence numbers. class_pick
+## (beat 2) is creation, before the first spawn: it may be offered with no
+## prior beat, and it does not gate beat 1 or beats 3-6. Movement opens once
+## beat 1 is terminal. Beats 4-6 wait on the previous clock beat (3, 4, 5).
 func _ordered_prereqs_met(beat: Dictionary) -> bool:
+	if String(beat["id"]) == "class_pick":
+		return true
 	var seq: int = int(beat["sequence"])
 	for other in def.ordered_beats():
 		if int(other["sequence"]) >= seq:
+			continue
+		if String(other["id"]) == "class_pick":
 			continue
 		if not is_terminal(String(other["id"])):
 			return false
@@ -317,9 +348,14 @@ func _refresh_beat(beat_id: String) -> void:
 	var all_skipped := true
 	var any_complete := false
 	for item in beat["lines"]:
-		var lid := String((item as Dictionary)["id"])
-		# After-skip lines do not hold the beat open once the main lines are done.
-		if bool((item as Dictionary).get("shows_after_skip", false)):
+		var row: Dictionary = item
+		var lid := String(row["id"])
+		# After-skip lines, and lines packed with holds_beat=false (Hardcore
+		# copy and the Hearth class-change reminder), do not hold the beat open.
+		# A normal new character never needs those class_pick lines to be terminal.
+		if bool(row.get("shows_after_skip", false)):
+			continue
+		if not bool(row.get("holds_beat", true)):
 			continue
 		var s := line_state(beat_id, lid)
 		if s == STATE_UNSEEN:
@@ -348,6 +384,10 @@ func _line_key(beat_id: String, line_id: String) -> String:
 	return "%s/%s" % [beat_id, line_id]
 
 
+## Fill packed placeholders from the offer's vars. {fee} and {level} take
+## host-provided integers only (GE-4); the presenter does not compute the
+## fee or the new Lp. Non-integer values are ignored so untrusted strings
+## cannot enter the banner.
 func _apply_vars(raw: String, vars: Dictionary) -> String:
 	var out := raw
 	var use: Dictionary = vars.duplicate()
@@ -355,5 +395,10 @@ func _apply_vars(raw: String, vars: Dictionary) -> String:
 	if not use.has("level"):
 		use["level"] = 2
 	for key in use.keys():
-		out = out.replace("{%s}" % String(key), str(use[key]))
+		var k := String(key)
+		var v: Variant = use[key]
+		if k == "fee" or k == "level":
+			if typeof(v) != TYPE_INT:
+				continue
+		out = out.replace("{%s}" % k, str(v))
 	return out
