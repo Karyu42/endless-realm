@@ -150,10 +150,27 @@ if loot_path.exists():
         sum_ok("loot.json slot_weights", [sw.get("weapon", 0), sw.get("armor", 0), sw.get("charm", 0)])
     ww = loot.get("weapon_class_weights") or {}
     if ww:
-        # own + 2 × other_each (three classes)
-        total = int(ww.get("own", 0)) + 2 * int(ww.get("other_each", 0))
-        if total != 100:
-            err(f"loot.json weapon_class_weights own + 2×other_each = {total}, expected 100")
+        # own + (N − 1) × other_each = 100, with N from class_order, else classes.json.
+        order = loot.get("class_order") or []
+        n = len(order) if isinstance(order, list) else 0
+        if n == 0:
+            classes_for_n = root / "classes.json"
+            if classes_for_n.exists():
+                classes_doc = json.loads(classes_for_n.read_text(encoding="utf-8"))
+                n = sum(
+                    1
+                    for c in (classes_doc.get("classes") or [])
+                    if isinstance(c, dict) and c.get("id")
+                )
+        if n <= 0:
+            err("loot.json weapon_class_weights need a class count (class_order or classes.json)")
+        else:
+            total = int(ww.get("own", 0)) + (n - 1) * int(ww.get("other_each", 0))
+            if total != 100:
+                err(
+                    f"loot.json weapon_class_weights own + (N-1)×other_each = {total}, "
+                    f"expected 100 (N={n})"
+                )
     lines = loot.get("charm_lines") or []
     if lines:
         sum_ok("loot.json charm_lines", [e.get("w", 0) for e in lines if isinstance(e, dict)])
