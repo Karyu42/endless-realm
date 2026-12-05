@@ -399,8 +399,8 @@ Small issues, each ending with its tests from §10. **GE** = Gameplay Engineer, 
 
 Suggested order: C2-G1 first (everything reads it), then C2-G2 to C2-G5 in parallel (they don't touch each other) with C2-S1 and C2-S2, then C2-G6, C2-S3, C2-G7, C2-Q1.
 
-## 12. Open questions (direction or money only)
+## 12. Decisions
 
-1. **Unlock rule.** Recommend both classes are available at character creation, like the first three, with no unlock gate and no paid unlock (consistent with "no pay-to-win" in vision §1). Vision §2 marks class unlocks as **[Later]**, and nothing here changes that. Needs Karyu's direction only if he wants unlocks earned in play.
+**Unlock rule.** Decided by Chief of Staff, Dec 5, 2026. The Spindlewright and the Kilnsworn are available at character creation like the other three, with no gate and no paid unlock. Unlocks stay **[Later]** (vision §2).
 
 Everything else here is a tuning number or a design detail that Design owns (vision §10).

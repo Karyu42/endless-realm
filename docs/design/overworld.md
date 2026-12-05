@@ -818,7 +818,7 @@ These blocks follow the schemas in content §5. They are validated against today
 
 ## 8. Integration
 This file is new because other PRs edit `vision.md` and `content-v0.1.md`. The later docs PR needs these changes, **none of which changes a formula**:
-- vision §1 step 2 ("top ring = base level 20 in v0.1") and content §2.1: the four rings are Reach 0 of an endless set of Reaches.
+- vision §1 step 2 now points here (Reaches replace the old "top ring = base level 20 in v0.1" cap; decided in §10). content §2.1 still describes the four rings, which are Reach 0 of that set.
 - vision §6 found portals: add the Briarhorn Stag (10%, Vault) and the Gravelamp Sexton (6%, Orrery).
 - content §2.1 population note: the `f(n)` rule, and §2.2 for the new enemies.
 - content §5 data list: `wilds.json` and its schema.
@@ -837,5 +837,9 @@ This file is new because other PRs edit `vision.md` and `content-v0.1.md`. The l
 | S-OW4 | SE | **Portal drops:** a per-enemy loot table key (`loot_table` on an enemy, replacing the single `elite` rank mapping), the two new tables, `B = max(base, elite level)`, the `found_portal_dungeon` check in `validate-data`. Tests 11, 12. | G-OW1, dungeon-2 SE-4 |
 | QA-OW1 | QA | **Golden and model tests:** tests 1–14, including the §4.2 time model as a seeded script. | S-OW1..S-OW4 |
 | QA-OW2 | QA | **First playtest:** time to first portal for a ring 2 and a ring 4 hunter, solo and in a party, against the §4.2 table; population at 1, 8 and 24 players. | QA-OW1 |
+
+## 10. Decisions
+
+**Reaches replace vision §1 step 2.** Decided by Chief of Staff, Dec 5, 2026. Vision §1 step 2 said the top ring is base level 20 in v0.1. Reaches replace that cap. Reach 0 keeps today's Wilds geometry and existing rosters, and gains the additions listed at the start of §1 (`f(n)`, the Briarhorn Stag and the Gravelamp Sexton, the 15-tile gate-free zone, and the surplus despawn).
 
 **Open design questions (Design's own calls, no direction needed):** the Tidewrack elites could get their own look per biome (art only); the Reach Board could remember the last Reach per mode.
