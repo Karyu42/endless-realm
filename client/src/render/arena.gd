@@ -1202,6 +1202,9 @@ func _draw_hazards() -> void:
 		return
 	var tick: int = GameSession.curr_snapshot.tick
 	for h in GameSession.curr_snapshot.hazards:
+		if h.shape == "cell":
+			# Cell telegraphs land in GE-8; do not draw them as pools.
+			continue
 		var px: float = h.x * SimConstants.TILE_PX
 		var py: float = h.y * SimConstants.TILE_PX
 		var r: float = h.radius * SimConstants.TILE_PX
