@@ -116,6 +116,50 @@ func test_a_doorway_shot_before_the_seal_deals_no_damage_and_starts_no_seal() ->
 	assert_gt(fired, 0, "shots were in flight")
 
 
+## The last doorway tile: its far edge touches the arena's west bound.
+func _doorway_edge(def: DungeonDef) -> Vector2:
+	return Vector2(float(_sanctum(def)["origin"][0]) - 0.01, 6.0)
+
+
+func test_a_shooter_on_the_last_doorway_tile_whose_shot_flies_inside_deals_no_damage() -> void:
+	# The rule is measured from the shooter's position on the fire tick, not from where
+	# the shot is when it connects: this shot is inside the arena after its first tick.
+	var ctx := _setup(func(def): return _doorway_edge(def))
+	var sim: LocalSim = ctx["sim"]
+	var boss: EnemyState = ctx["boss"]
+	var def: DungeonDef = ctx["def"]
+	_add_keeper(sim, def)
+	var start_hp: int = boss.hp
+	assert_true(sim._is_outside_boss_arena(_doorway_edge(def).x, 6.0), "the shooter's tile is outside")
+	_fire(sim, ctx["pid"], 1, true)
+	sim.step()
+	_fire(sim, ctx["pid"], 2, false)
+	assert_gt(sim._projectiles.size(), 0)
+	var pos := Vector2(boss.x, boss.y)
+	var flew_inside := false
+	for i in range(12):
+		_park(boss, pos)
+		sim.step()
+		for shot in sim._projectiles:
+			var travelled: float = shot.speed * float(sim.tick() - shot.spawn_tick) * SimConstants.TICK_DT
+			var x: float = shot.origin_x + shot.dir_x * travelled
+			var y: float = shot.origin_y + shot.dir_y * travelled
+			if not sim._is_outside_boss_arena(x, y):
+				flew_inside = true
+	assert_true(flew_inside, "the shot was inside the arena while in flight")
+	assert_eq(boss.hp, start_hp, "no damage")
+	assert_false(sim.arena_sealed(), "no seal")
+	assert_eq(boss.seal_tick, -1)
+	assert_true(boss.damaged_by.is_empty())
+	# One tick later the same shooter stands inside and fires: that shot counts.
+	_place(sim, ctx["pid"], _doorway_edge(def) + Vector2(0.02, 0.0))
+	assert_false(sim._is_outside_boss_arena(_doorway_edge(def).x + 0.02, 6.0))
+	_hold_and_step(ctx, 12, 10)
+	assert_lt(boss.hp, boss.scaled_max_hp, "a shot fired from just inside damages the boss")
+	assert_true(boss.damaged_by.has(ctx["pid"]))
+	assert_true(sim.arena_sealed())
+
+
 func test_an_inside_shot_damages_the_boss_and_seals() -> void:
 	var ctx := _setup(func(def): return _inside(def))
 	var sim: LocalSim = ctx["sim"]
