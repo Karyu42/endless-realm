@@ -169,7 +169,7 @@ Existing rows come from dungeon-2 §2.1 and are owned by that doc's data. The Br
 
 **Undertow Hulk** (a barnacled giant that wades slowly)
 - AI: walks at 1.0 tile/s and hovers 4 tiles from the target. Aggro radius 8.
-- `hulk_surge`: a ring of 10 bullets (36° apart), rotated +18° on each new ring, speed 4.5, range 8, size M, 22 damage, every 2.5 s.
+- `hulk_surge`: a ring of 10 bullets (36° apart), rotated +18° on each new ring (this pattern's own volley count), speed 4.5, range 8, size M, 22 damage, every 2.5 s.
 
 **Time-to-kill check** (the content §1.4 method: a solo player with on-level gear, hit rates 60/80/70%, per-hit half-up rounding), over `E ∈ {1, 3, 5, 6, 10, 11, 15, 16, 20, 100, 1000, 5000}`:
 
@@ -194,9 +194,9 @@ Portal chance is set **per elite** (vision §6). Every elite is `rank: elite`, u
 | Glasswater Seer | 1500 | 16 | 30 | 20 sweep / 22 echo | 1.5 | 0.90 | sequence, `seer_sweep` / `seer_echo_fan` |
 All four use the elite XP rule (×5) and the Glint rule `ceil(m(E))` (vision §3.4, §5). The Stag and the Sexton are new. The Matron's and the Seer's numbers are in content §2.2 and dungeon-2 §6.1.
 
-**Briarhorn Stag** (a broad-antlered stag with briar in its crown): ring 2, 3 lairs at `(r, angle)` = (62, 30°), (75, 150°) and (88, 270°), levels `e` = 10, 8 and 6. Two are alive at a time, at 2 of the 3 lairs. A hunter runs the sequence `stag_antlers` (a fan of 5 bullets, 60° spread, aimed, speed 7, range 9, size M, 20 damage) every 1.8 s, with `stag_hoofbeat` (a ring of 12, rotated +15° each time, speed 5, range 9, size M, 22 damage) in place of every third fan. Announcement: "Antlers rattle in the Fernmoor."
+**Briarhorn Stag** (a broad-antlered stag with briar in its crown): ring 2, 3 lairs at `(r, angle)` = (62, 30°), (75, 150°) and (88, 270°), levels `e` = 10, 8 and 6. Two are alive at a time, at 2 of the 3 lairs. A hunter runs the sequence `stag_antlers` (a fan of 5 bullets, 60° spread, aimed, speed 7, range 9, size M, 20 damage) every 1.8 s, with `stag_hoofbeat` (a ring of 12, rotated +15° each time this pattern fires, on its own volley count, not the shared antlers-and-hoofbeat count, speed 5, range 9, size M, 22 damage) in place of every third fan. Announcement: "Antlers rattle in the Fernmoor."
 
-**Gravelamp Sexton** (a gravedigger who carries a lit lamp on a pole): ring 3, 2 lairs at (36, 210°) and (54, 330°), levels `e` = 14 and 11. Two alive. `sexton_embers` (a 2-arm spiral, 1 bullet per arm every 0.2 s for 3.0 s, +20° per emit, aimed, speed 4, range 8, size S, 16 damage) alternates with `sexton_toll` (a ring of 10, rotated +18° each time, speed 5, range 9, size M, 22 damage). Announcement: "A lamp is lit in the Ashen Glade."
+**Gravelamp Sexton** (a gravedigger who carries a lit lamp on a pole): ring 3, 2 lairs at (36, 210°) and (54, 330°), levels `e` = 14 and 11. Two alive. `sexton_embers` (a 2-arm spiral, 1 bullet per arm every 0.2 s for 3.0 s, aim locked at the first emit, then +20° per emit from that angle, speed 4, range 8, size S, 16 damage) alternates with `sexton_toll` (a ring of 10, rotated +18° each time this pattern fires, on its own volley count, speed 5, range 9, size M, 22 damage). Announcement: "A lamp is lit in the Ashen Glade."
 
 **Mirebell Matron** (existing, content §2.1–§2.3): ring 4, 4 lairs at `(r, angle)` = (5, 200°), (10, 290°), (21, 80°) and (28, 350°), levels `e` = 20, 19, 17 and 16. Two are alive at a time, at 2 of the 4 lairs. Stats and patterns stay as in content §2.2–§2.3. Announcement: "The Matron's bells ring in the Hollow Heart."
 

@@ -69,8 +69,8 @@ All normal enemies are inside the 1–5 s target and the Seer is inside the 20�
 
 **Lumen Eel** (a long glowing eel swimming through the flooded floor)
 - AI: keeps 4–6 tiles away, then darts. Aggro radius 8.
-- Dart: a 0.5 s telegraph (a lane on the floor), then it dashes 11 tiles/s for 0.5 s toward the target's position at the end of the telegraph. Contact damage applies during the dash. Then it wanders for 2.0 s.
-- `eel_wake`: during the dash, every 0.1 s (5 times), 2 bullets go out backward at +150° and −150° from its heading. Speed 3, range 3.5, size S, 12 damage. That leaves a short trail of bullets behind the eel.
+- Dart: a 0.5 s telegraph (a lane on the floor), then it dashes 11 tiles/s for 0.5 s (10 ticks) toward the target's position at the end of the telegraph. The dash runs the full 10 ticks and can overshoot that position; a wall collision stops it early. Contact damage applies during the dash. Then it wanders for 2.0 s.
+- `eel_wake`: during the dash, every 0.1 s (5 times), 2 bullets go out backward at +150° and −150° from its heading. Speed 3, range 3.5, size S, 12 damage. That leaves a short trail of bullets behind the eel. The wake keeps emitting on that schedule even if the dash stops early at a wall.
 
 **Spyglass Sentry** (a brass spyglass on a pedestal)
 - AI: never moves. It wakes when a player is within 10 tiles.
@@ -401,7 +401,7 @@ These blocks follow the schema in content §5 and use the same field names as th
 ] }
 ```
 
-`enemies.json` (new rows, with the trash, the elite and the boss)
+`enemies.json` (new rows, with the trash, the elite and the boss). The Seer uses the Matron's leash rule from content §2.3, not `no_leash`: it doesn't leash while any eligible player is within 20 tiles, otherwise `leash` 16; `deaggro_radius` is 20.
 ```json
 { "enemies": [
   {"id": "gearclaw_crab", "name": "Gearclaw Crab", "rank": "normal", "base": {"hp": 200, "ward": 14, "contact": 24, "damage": {"clack": 18}}, "move_speed": 3.0, "radius": 0.5, "aggro_radius": 8, "deaggro_radius": 12, "leash": 16, "ai": {"type": "chase_hover", "pattern": "crab_clack", "fire_interval_ticks": 36}, "hover_radius": 4.0, "strafe_switch_ticks": 40},
@@ -506,7 +506,7 @@ Small, independently mergeable issues. Each lists its own acceptance tests from 
 - **GE-3 · `wall` pattern.** The row, the gap roll and shift, `one_hit_per_target`, plus fixtures. Tests 13, 14, 21.
 - **GE-4 · `hazard` shape `cell`.** Grid placement and the cell-choice rule (the no-repeat and edge limits). Test 17.
 - **GE-5 · `tether` mechanic.** Picking, damage, ending rules and the solo case. Test 18.
-- **GE-6 · Trash enemies.** Crab, Eel, Sentry, Cantor, Seer: stats, AI types and `damage_key`s from §9, using the existing `chase_hover` and `rooted` AI. Test 5, 6.
+- **GE-6 · Trash enemies.** Crab, Eel, Sentry, Cantor, Seer: stats, AI types and `damage_key`s from §9. The trash needs a minimal `sequence` AI and `line_drop` (the Eel), not only the existing `chase_hover` and `rooted` AI. Test 5, 6.
 - **GE-7 · Regent boss.** `orbit_center` movement, phases, loops, transitions with the `cancel` list, enrage in P3 and the HP golden values. Tests 1–4, 7, 19, 20.
 - **GE-8 · Client telegraphs.** The wedge, the line, the gap markers on the edge, the shimmering cells, the tether line and the lens points. They need to read from ticks, not from timers.
 
