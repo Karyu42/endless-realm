@@ -336,3 +336,126 @@ func test_a_cast_counts_for_activity_and_not_for_boss_eligibility_rule_b() -> vo
 	assert_eq(p.last_activity_tick, 0)
 	assert_eq(sim._ability_of(1).ally_ability_heals, 0)
 	assert_true(sim._boss_ally_heals.is_empty())
+
+
+# --- follow-ups: sidestep, door and seal clips, room-reset containment ----------
+
+func test_a_sidestep_is_slowed() -> void:
+	# The movement multiplier also scales a sidestep (classes-2.md §4.2).
+	var def := _walker(0.0)
+	def.sidestep_tiles = 2.0
+	def.sidestep_interval_ticks = 60
+	def.sidestep_duration_ticks = 10
+	var slowed := _sidestep_distance(def, true)
+	var full := _sidestep_distance(def, false)
+	assert_almost_eq(full, 2.0, 1e-6, "unslowed sidestep covers sidestep_tiles")
+	assert_almost_eq(slowed, 1.0, 1e-6, "a normal enemy's sidestep is halved")
+
+
+func _sidestep_distance(def: EnemyDef, with_pool: bool) -> float:
+	var sim := _sim()
+	var eid: int = sim.spawn_enemy_from_def(def, 6.5, 0.5)
+	sim.step()
+	var e: EnemyState = sim.get_enemy(eid)
+	assert_true(e.aggro, "in aggro range of the caster")
+	if with_pool:
+		_cast(sim, 1)
+		sim.step()
+		assert_not_null(_pool(sim))
+	e.x = 6.5
+	e.y = 0.5
+	e.sidestep_cooldown = 0
+	e.sidestep_left = 0
+	var x0: float = e.x
+	var y0: float = e.y
+	for i in range(def.sidestep_duration_ticks):
+		sim.step()
+	return Vector2(e.x - x0, e.y - y0).length()
+
+
+func _sanctum_origin_x(def: DungeonDef) -> float:
+	for room in def.rooms:
+		if String(room.get("id", "")) == "warden_sanctum":
+			return float(room["origin"][0])
+	return -1.0
+
+
+func _vault_pool(open_door: bool, sealed: bool) -> SlagPool:
+	# Cast from just outside the sanctum doorway, aimed east, so a 6-tile
+	# placement would land inside the arena if nothing clips it.
+	var def := _catalog.dungeon("hollowmere_vault")
+	var sim := LocalSim.new(SimConfig.new(), 6.0, 6.0, _catalog)
+	sim.set_lobby_settings(LobbySettings.new())
+	var pid: int = sim.player_ids()[0]
+	sim.configure_dungeon(def, 42, 100, 1, 1, pid, 1, def.grants_persistent)
+	sim.set_player_class_for(pid, "kilnsworn")
+	if open_door:
+		for rid in LocalSim._SANCTUM_PREP_ROOMS:
+			sim._room_cleared[rid] = true
+	var ox: float = _sanctum_origin_x(def)
+	var p := sim.get_player(pid)
+	p.x = ox - 0.5
+	p.prev_x = ox - 0.5
+	p.y = 6.0
+	p.prev_y = 6.0
+	p.aim = 0.0
+	p.hp = 999999
+	if sealed:
+		sim._set_arena_sealed(true)
+	var st := sim._ability_of(pid)
+	st.focus = 100.0
+	st.ability_def = _catalog.ability("slagpool")
+	sim._apply_slagpool(pid, st, 0)
+	return _pool(sim)
+
+
+func test_a_closed_sanctum_door_clips_the_pool() -> void:
+	var closed := _vault_pool(false, false)
+	assert_not_null(closed)
+	assert_gt(closed.x, 98.9)
+	assert_lt(closed.x, 99.0, "stops at the closed door, not inside the sanctum")
+	var opened := _vault_pool(true, false)
+	assert_almost_eq(opened.x, 98.5 + 6.0, 1e-6, "control: the door is open")
+
+
+func test_a_sealed_arena_bound_clips_the_pool() -> void:
+	# A sealed arena bound counts as a closed door for the pool's free distance.
+	# The door is open so only the sealed bound can be what stops the placement.
+	var sealed := _vault_pool(true, true)
+	assert_not_null(sealed)
+	assert_gt(sealed.x, 98.9)
+	assert_lt(sealed.x, 99.0, "stops at the sealed bound, not inside the arena")
+	var open := _vault_pool(true, false)
+	assert_almost_eq(open.x, 98.5 + 6.0, 1e-6, "control: unsealed")
+
+
+func test_a_room_reset_leaves_pools_in_other_rooms() -> void:
+	var def := _catalog.dungeon("hollowmere_vault")
+	var ante: Dictionary = def.rooms[0]
+	var other: Dictionary = def.rooms[1]
+	var sim := LocalSim.new(SimConfig.new(), 6.0, 6.0, _catalog)
+	sim.set_lobby_settings(LobbySettings.new())
+	var pid: int = sim.player_ids()[0]
+	sim.configure_dungeon(def, 42, 100, 1, 1, pid, 1, def.grants_persistent)
+	var other_id: int = sim.alloc_player_id()
+	sim.add_player(other_id, {"class_id": "kilnsworn", "x": 6.0, "y": 6.0})
+	var in_ante := SlagPool.new()
+	in_ante.owner_id = pid
+	in_ante.x = float(ante["origin"][0]) + 1.0
+	in_ante.y = float(ante["origin"][1]) + 1.0
+	in_ante.radius = 2.5
+	in_ante.duration_ticks = 80
+	var in_other := SlagPool.new()
+	in_other.owner_id = other_id
+	in_other.x = float(other["origin"][0]) + 1.0
+	in_other.y = float(other["origin"][1]) + 1.0
+	in_other.radius = 2.5
+	in_other.duration_ticks = 80
+	sim._slag_pools[pid] = in_ante
+	sim._slag_pools[other_id] = in_other
+	sim._reset_abandoned_room(ante)
+	assert_false(sim._slag_pools.has(pid), "the pool in the reset room goes")
+	assert_true(sim._slag_pools.has(other_id), "a pool in another room stays")
+	assert_almost_eq(sim._slag_pools[other_id].x, in_other.x, 1e-9)
+	assert_almost_eq(sim._slag_pools[other_id].y, in_other.y, 1e-9)
+

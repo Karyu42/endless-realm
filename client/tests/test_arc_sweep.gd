@@ -275,3 +275,46 @@ func test_the_same_swing_from_just_inside_the_arena_does_hurt_the_boss() -> void
 	var ox: float = _sanctum_origin_x(_catalog.dungeon("hollowmere_vault"))
 	var r := _boss_swing(ox + 0.2, ox + 2.5)
 	assert_eq(r["lost"], 28)
+
+
+# --- line of sight through a door or sealed bound --------------------------------
+
+func _vault_line_swing(open_door: bool, sealed: bool) -> int:
+	# One east-facing swing across the sanctum doorway (caster just outside,
+	# a dummy just inside). Reach is 2.6; the gap is 1.0 tile.
+	var def := _catalog.dungeon("hollowmere_vault")
+	var sim := LocalSim.new(SimConfig.new(), 6.0, 6.0, _catalog)
+	sim.set_lobby_settings(LobbySettings.new())
+	var pid: int = sim.player_ids()[0]
+	sim.configure_dungeon(def, 42, 100, 1, 1, pid, 1, def.grants_persistent)
+	sim.set_player_class_for(pid, "kilnsworn")
+	sim.apply_class_motion()
+	var ox: float = _sanctum_origin_x(def)
+	if open_door:
+		for rid in LocalSim._SANCTUM_PREP_ROOMS:
+			sim._room_cleared[rid] = true
+	var p := sim.get_player(pid)
+	p.x = ox - 0.5
+	p.prev_x = ox - 0.5
+	p.y = 6.0
+	p.prev_y = 6.0
+	p.hp = 999999
+	var id: int = sim.spawn_enemy_from_def(_dummy(), ox + 0.5, 6.0)
+	if sealed:
+		sim._set_arena_sealed(true)
+	var before: int = _hp_of(sim, id)
+	sim.apply_input(pid, _intent(1, true, 0.0))
+	sim.step()
+	return before - _hp_of(sim, id)
+
+
+func test_a_closed_sanctum_door_blocks_the_swing() -> void:
+	assert_eq(_vault_line_swing(false, false), 0, "closed door")
+	assert_eq(_vault_line_swing(true, false), 28, "control: the door is open")
+
+
+func test_a_sealed_arena_bound_blocks_the_swing() -> void:
+	# The door is open so only the sealed bound can be what stops the line.
+	assert_eq(_vault_line_swing(true, true), 0, "sealed")
+	assert_eq(_vault_line_swing(true, false), 28, "control: unsealed")
+

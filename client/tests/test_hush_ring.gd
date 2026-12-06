@@ -229,3 +229,61 @@ func test_focus_and_cooldown_survive_a_wilds_pack_reset() -> void:
 	assert_eq(sim.enemy_target_id(eid), 0, "the pack reset fired")
 	assert_gt(sim.ability_cooldown_ticks(1), 150, "cooldown is still running")
 	assert_lt(sim.focus(1), 80.0, "Focus stays spent")
+
+
+func test_the_radius_is_measured_from_the_caster() -> void:
+	# Existing radius tests leave the caster at the world origin, so they
+	# would still pass if the ring ignored the caster's position.
+	var sim := _sim()
+	sim.place_player(1, 10.0, 5.0)
+	var near := _bullet(sim, 13.0, 5.0)
+	var far := _bullet(sim, 14.51, 5.0)
+	var at_world_origin := _bullet(sim, 3.0, 0.0)
+	_cast(sim, 1)
+	sim.step()
+	assert_false(_live(sim, near), "3.0 tiles from the caster is inside")
+	assert_true(_live(sim, far), "4.51 tiles from the caster is outside")
+	assert_true(_live(sim, at_world_origin), "near the world origin, not the caster")
+
+
+func test_a_moving_bullet_is_read_at_the_previous_tick() -> void:
+	# The ring uses the bullet's position at sim_tick-1. A shot whose
+	# previous-tick center is at 3.0 is removed; an inbound shot still at
+	# 4.5 then is kept, even if it would be inside on the cast tick.
+	var sim := _sim()
+	sim.place_player(1, 10.0, 5.0)
+	const CAST_TICK := 10
+	const SPEED := 30.0
+	var near := PatternBullet.new()
+	near.id = sim._alloc_id()
+	near.spawn_tick = 0
+	near.origin_x = 13.0
+	near.origin_y = 5.0
+	near.speed = 0.0
+	near.range_tiles = 100.0
+	near.lifetime_ticks = 1000
+	sim._pattern_bullets.append(near)
+	var inbound := PatternBullet.new()
+	inbound.id = sim._alloc_id()
+	inbound.spawn_tick = 0
+	inbound.origin_x = 28.0
+	inbound.origin_y = 5.0
+	inbound.angle_rad = PI
+	inbound.speed = SPEED
+	inbound.range_tiles = 100.0
+	inbound.lifetime_ticks = 1000
+	sim._pattern_bullets.append(inbound)
+	var at := SimVec2.new()
+	near.write_position_at_time(float(CAST_TICK - 1), at)
+	assert_almost_eq(at.x, 13.0, 1e-6)
+	assert_almost_eq(at.y, 5.0, 1e-6)
+	inbound.write_position_at_time(float(CAST_TICK - 1), at)
+	assert_almost_eq(at.x, 14.5, 1e-6, "4.5 tiles from the caster on the previous tick")
+	inbound.write_position_at_time(float(CAST_TICK), at)
+	assert_almost_eq(at.x, 13.0, 1e-6, "would be inside on the cast tick")
+	var st := sim._ability_of(1)
+	st.focus = 100.0
+	sim._apply_hush_ring(1, st, CAST_TICK)
+	assert_false(_live(sim, near), "3.0 tiles on the previous tick is removed")
+	assert_true(_live(sim, inbound), "4.5 tiles on the previous tick stays")
+
