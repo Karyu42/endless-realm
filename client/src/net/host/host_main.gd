@@ -30,6 +30,9 @@ extends SceneTree
 ##   --warden-log           DEV ONLY: enable the sim Warden fight log (stdout).
 ##                          Off by default; refused in a release export.
 ##                          Never sent to clients.
+##   --onboard-log          DEV ONLY: enable the ONBOARD_* onboarding log on
+##                          stdout (slot and class only). Off by default;
+##                          refused in a release export. Never sent to clients.
 ##   --ledger-db PATH       keep the persistent ledger in this SQLite file. The host
 ##                          holds the file's lock; a second host on it exits 2.
 ##                          A file that is missing or cannot be trusted leaves the
@@ -89,6 +92,8 @@ func _initialize() -> void:
 				_host.playtest_vault = true
 			"--warden-log":
 				_host.warden_log = true
+			"--onboard-log":
+				_host.onboard_log = true
 			"--ledger-db":
 				_host.ledger_db_path = v; i += 1
 			"--ledger-db-create":
@@ -123,7 +128,7 @@ func _initialize() -> void:
 	var err := _host.start()
 	if err != OK:
 		if err == ERR_UNAVAILABLE:
-			printerr("HOST_ERROR --warden-log and --playtest-vault are not available in release exports")
+			printerr("HOST_ERROR --warden-log, --onboard-log and --playtest-vault are not available in release exports")
 			_host = null
 			quit(2)
 			return
