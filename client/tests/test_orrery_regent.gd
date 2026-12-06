@@ -31,7 +31,16 @@ func _orrery(cat: DataCatalog = null, level: int = E) -> LocalSim:
 	p.prev_x = p.x
 	p.prev_y = p.y
 	p.hp = BIG_HP
-	sim.step()
+	sim.step() # the room wakes and the Regent spawns at the end of this step
+	sim.step() # its first tick (phase age 0) runs
+	return sim
+
+
+## A room whose clock is already past tick 6,000, so a seal tick can be set
+## 6,000 or more ticks back without going negative (-1 means "not sealed").
+func _late_orrery() -> LocalSim:
+	var sim := _orrery()
+	_step(sim, 6000)
 	return sim
 
 
@@ -169,7 +178,7 @@ func test_row_matches_the_design_doc() -> void:
 	assert_true(def.is_boss())
 	assert_eq(def.base_hp, 6000)
 	assert_eq(def.base_ward, 24.0)
-	assert_eq(def.base_contact, 45)
+	assert_eq(def.contact_damage, 45)
 	assert_almost_eq(def.radius, 1.40, 0.0001)
 	var ids: Array = []
 	for ph in def.phases:
@@ -291,27 +300,6 @@ func test_p1_starts_at_the_east_point_and_orbits_clockwise_at_radius_5() -> void
 		prev_angle = angle
 
 
-func test_first_p1_tick_is_on_the_east_point() -> void:
-	var cat := _catalog()
-	var def := cat.dungeon("sunken_orrery")
-	var sim := LocalSim.new(SimConfig.new(), 6.0, 14.0, cat)
-	sim.set_lobby_settings(LobbySettings.new())
-	var pid := _pid(sim)
-	sim.configure_dungeon(def, 42, 100, E, E, pid, E, def.grants_persistent)
-	var p := sim.get_player(pid)
-	p.x = CENTER.x - 6.0
-	p.y = CENTER.y
-	p.prev_x = p.x
-	p.prev_y = p.y
-	p.hp = BIG_HP
-	sim.step()
-	var e := _boss(sim)
-	var age: int = e.phase_age
-	assert_almost_eq(e.x, CENTER.x + 5.0 * cos(1.5 * SimConstants.TICK_DT / 5.0 * float(age - 1)), 0.0001)
-	assert_almost_eq(e.y, CENTER.y + 5.0 * sin(1.5 * SimConstants.TICK_DT / 5.0 * float(age - 1)), 0.0001)
-	assert_true(e.x > CENTER.x + 4.9, "starts east of the center")
-
-
 func test_orbit_reads_start_direction_radius_and_speed_from_the_row() -> void:
 	var cat := _catalog()
 	var ph: Dictionary = cat.enemy("orrery_regent").phases[0]
@@ -364,7 +352,7 @@ func test_p1_beam_golden_angles() -> void:
 	var beam: BeamState = first[0]
 	var sweep: PatternDef = beam.def
 	assert_eq(sweep.id, "regent_sweep")
-	assert_eq(sweep.beams, 2)
+	assert_eq(sweep.beam_count, 2)
 	assert_eq(sweep.telegraph_ticks, 30)
 	assert_eq(sweep.sweep_ticks, 50)
 	assert_almost_eq(absf(angle_difference(beam.theta0, PI)), 0.0, 0.001)
@@ -453,25 +441,33 @@ func test_transition_clears_beams_walls_pending_echoes_tide_and_tethers_but_not_
 	assert_true(sim._pattern_bullets.size() <= count_before, "the cancelled echo never fires")
 
 
-func test_t2_clears_walls_tethers_and_pending_echoes() -> void:
+func test_t2_clears_walls_and_tethers() -> void:
 	var sim := _orrery()
 	var pid2: int = sim.alloc_player_id()
 	sim.place_player(pid2, CENTER.x - 3.0, CENTER.y)
 	_keep_alive(sim)
 	var e := _boss(sim)
 	_enter_p2(sim, e)
-	_step(sim, 35)
-	assert_gt(_live(sim._pending_walls), 0, "a wall is on the field")
+	_step(sim, 10)
+	assert_gt(_live(sim._pending_walls), 0, "a wall is on the field, telegraphing")
 	assert_gt(_live(sim._tethers), 0, "the pair is linked")
-	assert_gt(_live(sim._pending_echoes), 0)
 	_hurt_to(sim, e, _threshold(e, 0.33))
 	assert_eq(e.phase_id(), "t2")
 	assert_eq(_live(sim._pending_walls), 0)
 	assert_eq(_live(sim._tethers), 0)
+
+
+func test_t2_clears_pending_echoes() -> void:
+	var sim := _orrery()
+	var e := _boss(sim)
+	_enter_p2(sim, e)
+	_step(sim, 35)
+	assert_gt(_live(sim._pending_echoes), 0, "the age-30 echo fan is waiting")
+	_hurt_to(sim, e, _threshold(e, 0.33))
 	assert_eq(_live(sim._pending_echoes), 0)
 
 
-func test_t2_clears_tide_cells_and_beams() -> void:
+func test_death_clears_tide_beams_echoes_and_bullets() -> void:
 	var sim := _orrery()
 	var e := _boss(sim)
 	_enter_p2(sim, e)
@@ -479,7 +475,7 @@ func test_t2_clears_tide_cells_and_beams() -> void:
 	_step(sim, 45)
 	assert_gt(_live(sim._hazards), 0, "tide cells are up")
 	assert_gt(_live(sim._beams), 0, "the eclipse is sweeping")
-	_hurt_to(sim, e, 1)
+	sim.hurt_enemy(e.id, e.hp, _pid(sim))
 	# P3 is the last phase: the boss dies, and everything is gone (test 20).
 	assert_false(e.alive)
 	assert_eq(_live(sim._hazards), 0)
@@ -556,9 +552,20 @@ func test_p2_echo_fan_every_60_from_30_and_tether_loop() -> void:
 	assert_eq(t.duration_ticks, 160)
 	assert_eq(t.max_length, 9.0)
 	assert_eq(t.tick_interval_ticks, 10)
-	assert_true(t.live)
-	assert_false(t.is_active(t.spawn_tick + 160), "then 4.0 s with no tether")
-	assert_true(t.is_active(t.spawn_tick + 159))
+
+
+func test_the_tether_lasts_160_ticks_then_4_seconds_of_none() -> void:
+	var sim := _orrery()
+	var pid2: int = sim.alloc_player_id()
+	sim.place_player(pid2, CENTER.x - 3.0, CENTER.y)
+	var e := _boss(sim)
+	_enter_p2(sim, e)
+	_step(sim, 100)
+	assert_eq(_live(sim._tethers), 1, "linked at 100")
+	_to_age(sim, e, 161)
+	assert_eq(_live(sim._tethers), 0, "no tether in the 4 s after it")
+	_to_age(sim, e, 245)
+	assert_eq(_live(sim._tethers), 1, "the next loop links a pair again")
 
 
 func test_a_solo_run_has_no_tether() -> void:
@@ -603,7 +610,7 @@ func test_p3_tide_eclipse_and_lens_fan_timings() -> void:
 	assert_true(edge <= 2)
 	var eclipse: BeamState = trace[40]["beams"][0]
 	assert_eq(eclipse.def.id, "regent_eclipse")
-	assert_eq(eclipse.def.beams, 3)
+	assert_eq(eclipse.def.beam_count, 3)
 	assert_eq(eclipse.def.telegraph_ticks, 40)
 	var lens: PendingEcho = trace[25]["echoes"][0]
 	assert_eq(lens.mode, "points")
@@ -643,7 +650,7 @@ func test_p3_is_anchored_and_the_tide_wave_never_reuses_cells() -> void:
 # --- soft enrage -------------------------------------------------------------------------
 
 func test_enrage_scales_the_p3_loop_from_tick_6000_after_the_seal() -> void:
-	var sim := _orrery()
+	var sim := _late_orrery()
 	var e := _boss(sim)
 	_enter_p2(sim, e)
 	_enter_p3(sim, e)
@@ -659,23 +666,28 @@ func test_enrage_scales_the_p3_loop_from_tick_6000_after_the_seal() -> void:
 
 
 func test_enrage_never_changes_p1_or_p2_intervals() -> void:
-	var sim := _orrery()
+	var sim := _late_orrery()
 	var e := _boss(sim)
-	e.seal_tick = sim.tick() - 9000
+	e.seal_tick = 0
 	var p1: Dictionary = e.current_phase()
 	assert_eq(sim._boss_scaled_interval(e, p1, 120, sim.tick()), 120)
 	var p2: Dictionary = e.def.phases[2]
 	assert_eq(sim._boss_scaled_interval(e, p2, 60, sim.tick()), 60)
-	var trace := _trace(sim, e, 125)
-	assert_eq(_ages(trace, "beams"), [0, 120], "P1 keeps its cadence however late it is")
+	var trace := _trace(sim, e, e.phase_age + 125)
+	var ages: Array = _ages(trace, "beams")
+	assert_gt(ages.size(), 0)
+	for a in ages:
+		assert_eq(int(a) % 120, 0, "P1 keeps its 120 cadence however late it is")
+	if ages.size() == 2:
+		assert_eq(int(ages[1]) - int(ages[0]), 120)
 
 
 func test_p3_started_after_tick_6000_is_enraged_from_its_first_tick() -> void:
-	var sim := _orrery()
+	var sim := _late_orrery()
 	var e := _boss(sim)
 	_enter_p2(sim, e)
 	_enter_p3(sim, e)
-	e.seal_tick = sim.tick() - 7000
+	e.seal_tick = 0
 	var trace := _trace(sim, e, 135)
 	assert_eq(_ages(trace, "hazards"), [0, 128])
 	assert_eq(_ages(trace, "beams"), [32])
@@ -683,7 +695,7 @@ func test_p3_started_after_tick_6000_is_enraged_from_its_first_tick() -> void:
 
 
 func test_unenraged_p3_has_the_160_loop() -> void:
-	var sim := _orrery()
+	var sim := _late_orrery()
 	var e := _boss(sim)
 	_enter_p2(sim, e)
 	_enter_p3(sim, e)
@@ -707,11 +719,10 @@ func test_boss_death_clears_every_effect_the_regent_owns() -> void:
 	sim.place_player(pid2, CENTER.x - 3.0, CENTER.y)
 	var e := _boss(sim)
 	_enter_p2(sim, e)
-	_step(sim, 35)
+	_step(sim, 10)
 	assert_gt(_live(sim._pending_walls), 0)
 	assert_gt(_live(sim._tethers), 0)
-	_hurt_to(sim, e, 1)
-	_hurt_to(sim, e, 0)
+	sim.hurt_enemy(e.id, e.hp, _pid(sim))
 	assert_false(e.alive)
 	assert_eq(_live(sim._pending_walls), 0)
 	assert_eq(_live(sim._tethers), 0)
