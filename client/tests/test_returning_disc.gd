@@ -7,6 +7,8 @@ var _catalog: DataCatalog
 
 func before_all() -> void:
 	_catalog = DataCatalog.load_default()
+	for id in ["spindlewright", "kilnsworn"]:
+		_catalog.class_def(id).enabled = true
 
 
 func _sim(class_id: String = "spindlewright", x: float = 0.0, y: float = 0.0, cfg: SimConfig = null) -> LocalSim:
