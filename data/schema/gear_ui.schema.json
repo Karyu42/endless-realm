@@ -9,6 +9,7 @@
     "bag_colors",
     "ledger_commands",
     "ledger_request_timeout_ms",
+    "confirm",
     "ledger_keys",
     "strings",
     "ledger_results"
@@ -119,7 +120,19 @@
         "key_tier_up_batch",
         "key_salvage",
         "key_sell",
-        "key_vendor_buy"
+        "key_vendor_buy",
+        "hold_sell",
+        "hold_salvage",
+        "hold_sell_prompt",
+        "hold_sell_prompt_yield",
+        "hold_salvage_prompt",
+        "hold_salvage_prompt_yield",
+        "button_sell",
+        "button_salvage",
+        "confirm_sell",
+        "confirm_sell_yield",
+        "confirm_salvage",
+        "confirm_salvage_yield"
       ],
       "properties": {
         "no_extra_power": {
@@ -247,6 +260,54 @@
           "minLength": 1
         },
         "ledger_timeout": {
+          "type": "string",
+          "minLength": 1
+        },
+        "hold_sell": {
+          "type": "string",
+          "minLength": 1
+        },
+        "hold_salvage": {
+          "type": "string",
+          "minLength": 1
+        },
+        "hold_sell_prompt": {
+          "type": "string",
+          "minLength": 1
+        },
+        "hold_sell_prompt_yield": {
+          "type": "string",
+          "minLength": 1
+        },
+        "hold_salvage_prompt": {
+          "type": "string",
+          "minLength": 1
+        },
+        "hold_salvage_prompt_yield": {
+          "type": "string",
+          "minLength": 1
+        },
+        "button_sell": {
+          "type": "string",
+          "minLength": 1
+        },
+        "button_salvage": {
+          "type": "string",
+          "minLength": 1
+        },
+        "confirm_sell": {
+          "type": "string",
+          "minLength": 1
+        },
+        "confirm_sell_yield": {
+          "type": "string",
+          "minLength": 1
+        },
+        "confirm_salvage": {
+          "type": "string",
+          "minLength": 1
+        },
+        "confirm_salvage_yield": {
           "type": "string",
           "minLength": 1
         }
@@ -377,6 +438,38 @@
       "type": "integer",
       "minimum": 1,
       "description": "Milliseconds a pending inspect-panel ledger request may wait for a host result before it is cleared and can be retried."
+    },
+    "confirm": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "hold_ms",
+        "tap_window_ms",
+        "touch_min_dp",
+        "touch_gap_dp"
+      ],
+      "properties": {
+        "hold_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Milliseconds a desktop Sell or Salvage key must be held, on the same selected item, before the request is sent."
+        },
+        "tap_window_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Milliseconds after the first Android Sell or Salvage tap in which a second tap confirms."
+        },
+        "touch_min_dp": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Minimum width and height of an Android Sell or Salvage button, in dp."
+        },
+        "touch_gap_dp": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Gap between the Android Sell and Salvage buttons, in dp."
+        }
+      }
     }
   }
 }

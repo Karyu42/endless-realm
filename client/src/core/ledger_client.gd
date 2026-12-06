@@ -12,7 +12,6 @@ var send: Callable
 var last_message: String = ""
 var catalog: DataCatalog
 var _next_id: int = 1
-static var _session_seq: int = 0
 static var _packed_tiers: GearTiers
 ## request_id -> {command, item_uid, offer_id, steps, fingerprint}
 var _pending: Dictionary = {}
@@ -32,7 +31,8 @@ func clear_pending() -> void:
 	_pending.clear()
 
 
-## Drop one pending row without applying a result (a timed-out request).
+## Drop one pending row without applying a result. Not for a UI timeout: the
+## row must stay so a retry reuses its id and the host can replay the result.
 func abandon(request_id: int) -> bool:
 	if request_id <= 0 or not _pending.has(request_id):
 		return false
@@ -45,13 +45,21 @@ func seed_request_ids(start: int) -> void:
 	_next_id = start if start > 0 else 1
 
 
-## A fresh per-session start that is never 0 or 1, unique in this process.
+## A fresh per-session start: random in [2, 2^52 - 2^20], so two sessions
+## (bots, load tests, identity-stable reconnects) never share an id range.
+## The headroom keeps the counter inside 52 bits for a million requests.
 static func new_session_start_id() -> int:
-	_session_seq += 1
-	var start: int = 1000000 + int(Time.get_ticks_usec() % 1000000000) + _session_seq
-	if start <= 1:
-		start = 2 + _session_seq
-	return start
+	var bytes: PackedByteArray = Crypto.new().generate_random_bytes(8)
+	var v: int = 0
+	for i in range(8):
+		v = (v << 8) | int(bytes[i])
+	v &= (1 << 52) - 1
+	var top: int = (1 << 52) - (1 << 20)
+	if v > top:
+		v = v % top
+	if v < 2:
+		v += 2
+	return v
 
 
 func pending_count() -> int:

@@ -171,16 +171,30 @@ func action_rows(item: ItemState, content_level: int, player_level: int, offer_i
 					GearFormat.format_amount(int(batch["glint"]), ui),
 				]
 				rows.append(_action_row("tier_up:%d" % k, GearPreview.CMD_TIER_UP, k, "", bline, "key_tier_up_batch"))
+	# Salvage and Sell are hold-to-confirm (GD): the row is a hint with the key,
+	# not a click target, and it shows no yield (the host's value appears in
+	# the confirm prompt when the host supplies one).
 	if ui.command_ready(GearPreview.CMD_SALVAGE):
-		var sline: String = ui.text("salvage") % GearFormat.format_amount(preview.salvage_dust(item.tier), ui)
-		rows.append(_action_row("salvage", GearPreview.CMD_SALVAGE, 0, "", sline, "key_salvage"))
+		var sline: String = ui.text("hold_salvage") % ui.text("key_salvage")
+		rows.append(_hold_row("salvage", GearPreview.CMD_SALVAGE, sline))
 	if ui.command_ready(GearPreview.CMD_SELL):
-		var eline: String = ui.text("sell") % GearFormat.format_amount(preview.sell_glint(item.tier), ui)
-		rows.append(_action_row("sell", GearPreview.CMD_SELL, 0, "", eline, "key_sell"))
+		var eline: String = ui.text("hold_sell") % ui.text("key_sell")
+		rows.append(_hold_row("sell", GearPreview.CMD_SELL, eline))
 	if offer_id != "" and ui.command_ready(GearPreview.CMD_VENDOR_BUY) and preview.vendor_offers(item.tier, player_level):
 		var vline: String = ui.text("vendor_price") % GearFormat.format_amount(preview.vendor_glint(item.tier), ui)
 		rows.append(_action_row("vendor_buy:%s" % offer_id, GearPreview.CMD_VENDOR_BUY, 0, offer_id, vline, "key_vendor_buy"))
 	return rows
+
+
+func _hold_row(action_id: String, command: String, line: String) -> Dictionary:
+	return {
+		"id": action_id,
+		"command": command,
+		"steps": 0,
+		"offer_id": "",
+		"text": line,
+		"hold": true,
+	}
 
 
 func _action_row(action_id: String, command: String, steps: int, offer_id: String, line: String, key_name: String) -> Dictionary:
@@ -196,53 +210,74 @@ func _action_row(action_id: String, command: String, steps: int, offer_id: Strin
 
 
 ## Inspect panel for the hook: header, keyed action rows, then flags and status.
-## When as_bbcode is true, action rows are wrapped in [url] tags for clicks.
-func inspect_panel(item: ItemState, equipped: ItemState, content_level: int, player_level: int, in_hearth: bool, wire_ready: bool, offer_id: String, status: String, as_bbcode: bool = false) -> String:
+## When as_bbcode is true, clickable action rows are wrapped in [url] tags and
+## every other line is escaped so an item name cannot inject markup.
+## Hold-to-confirm rows (Sell, Salvage) are never clickable; on touch they are
+## left out because the panel has Sell and Salvage buttons instead.
+func inspect_panel(item: ItemState, equipped: ItemState, content_level: int, player_level: int, in_hearth: bool, wire_ready: bool, offer_id: String, status: String, as_bbcode: bool = false, touch: bool = false) -> String:
 	if not is_ready() or item == null:
 		return ""
 	var lines: PackedStringArray = PackedStringArray()
-	lines.append(item_display_name(item))
+	lines.append(_plain(item_display_name(item), as_bbcode))
 	for line in _stat_lines(item):
-		lines.append(line)
+		lines.append(_plain(line, as_bbcode))
 	if preview.no_extra_power(item.tier, content_level):
-		lines.append(ui.text("no_extra_power"))
+		lines.append(_plain(ui.text("no_extra_power"), as_bbcode))
 	for line in comparison_lines(item, equipped):
-		lines.append(line)
+		lines.append(_plain(line, as_bbcode))
 	if in_hearth:
 		var one: Dictionary = preview.batch_cost(item.tier, 1)
 		if String(one["refused"]) == GearPreview.REFUSED_TIER_MAX:
-			lines.append(ui.text("tier_up_max") % GearFormat.format_tier(catalog.gear_tiers.t_max, ui))
+			lines.append(_plain(ui.text("tier_up_max") % GearFormat.format_tier(catalog.gear_tiers.t_max, ui), as_bbcode))
 		# no_extra_power for a one-step raise, matching preview_lines.
 		if String(one["refused"]) != GearPreview.REFUSED_TIER_MAX \
 				and preview.step_has_no_extra_power(item.tier, 1, content_level) \
 				and not preview.no_extra_power(item.tier, content_level):
-			lines.append(ui.text("no_extra_power"))
+			lines.append(_plain(ui.text("no_extra_power"), as_bbcode))
 		for row in action_rows(item, content_level, player_level, offer_id):
 			var d: Dictionary = row
 			var labelled: String = String(d["text"])
-			if as_bbcode:
+			if bool(d.get("hold", false)):
+				if not touch:
+					lines.append(_plain(labelled, as_bbcode))
+			elif as_bbcode:
 				lines.append("[url=%s]%s[/url]" % [String(d["id"]), _bbcode_escape(labelled)])
 			else:
 				lines.append(labelled)
 		var vmax: int = preview.vendor_max_tier(player_level)
 		if vmax >= 0:
-			lines.append(ui.text("vendor_max") % GearFormat.format_tier(vmax, ui))
+			lines.append(_plain(ui.text("vendor_max") % GearFormat.format_tier(vmax, ui), as_bbcode))
 		if offer_id == "":
 			if preview.vendor_offers(item.tier, player_level):
-				lines.append(ui.text("vendor_price") % GearFormat.format_amount(preview.vendor_glint(item.tier), ui))
+				lines.append(_plain(ui.text("vendor_price") % GearFormat.format_amount(preview.vendor_glint(item.tier), ui), as_bbcode))
 			else:
-				lines.append(ui.text("vendor_too_high") % GearFormat.format_tier(item.tier, ui))
+				lines.append(_plain(ui.text("vendor_too_high") % GearFormat.format_tier(item.tier, ui), as_bbcode))
 		if not actions_available():
-			lines.append(ui.text("action_unavailable"))
+			lines.append(_plain(ui.text("action_unavailable"), as_bbcode))
 		if not wire_ready:
-			lines.append(ui.text("ledger_offline"))
+			lines.append(_plain(ui.text("ledger_offline"), as_bbcode))
 	if status != "":
-		lines.append(status)
+		lines.append(_plain(status, as_bbcode))
 	return "\n".join(lines)
 
 
+static func _plain(s: String, as_bbcode: bool) -> String:
+	return _bbcode_escape(s) if as_bbcode else s
+
+
+## One pass: replacing "[" first and then "]" would also hit the "]" inside
+## the "[lb]" it just wrote.
 static func _bbcode_escape(s: String) -> String:
-	return s.replace("[", "[lb]").replace("]", "[rb]")
+	var out: String = ""
+	for i in range(s.length()):
+		var ch: String = s[i]
+		if ch == "[":
+			out += "[lb]"
+		elif ch == "]":
+			out += "[rb]"
+		else:
+			out += ch
+	return out
 
 
 func _stat_lines(item: ItemState) -> PackedStringArray:

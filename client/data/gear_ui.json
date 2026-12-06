@@ -16,6 +16,12 @@
     "vendor_buy": true
   },
   "ledger_request_timeout_ms": 10000,
+  "confirm": {
+    "hold_ms": 600,
+    "tap_window_ms": 3000,
+    "touch_min_dp": 48,
+    "touch_gap_dp": 8
+  },
   "strings": {
     "no_extra_power": "no extra power at your current level",
     "action_unavailable": "Unavailable",
@@ -45,10 +51,22 @@
     "ledger_offline": "Ledger actions need a hosted session.",
     "key_tier_up": "T",
     "key_tier_up_batch": "B",
-    "key_salvage": "R",
-    "key_sell": "F",
+    "key_salvage": "C",
+    "key_sell": "X",
     "key_vendor_buy": "V",
-    "ledger_timeout": "No reply. You can try again."
+    "ledger_timeout": "No reply. You can try again.",
+    "hold_sell": "Sell: hold %s",
+    "hold_salvage": "Salvage: hold %s",
+    "hold_sell_prompt": "Keep holding to sell",
+    "hold_sell_prompt_yield": "Keep holding to sell for %s Glint",
+    "hold_salvage_prompt": "Keep holding to salvage",
+    "hold_salvage_prompt_yield": "Keep holding to salvage for %s Dust",
+    "button_sell": "Sell",
+    "button_salvage": "Salvage",
+    "confirm_sell": "Tap again to sell",
+    "confirm_sell_yield": "Tap again to sell for %s Glint",
+    "confirm_salvage": "Tap again to salvage",
+    "confirm_salvage_yield": "Tap again to salvage for %s Dust"
   },
   "ledger_results": {
     "UNSPECIFIED": "The request could not be completed.",

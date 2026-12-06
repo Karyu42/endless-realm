@@ -66,6 +66,10 @@ var _gear_hud: GearHudFormat
 var _ledger_actions: GearLedgerActions
 var _ledger_bound: LobbyClient = null
 var _gear_inspect_slot: int = 0
+var _gear_ring: GearHoldRing
+var _gear_buttons: HBoxContainer
+var _gear_sell_btn: Button
+var _gear_salvage_btn: Button
 var _bags: Node2D
 var _bag_views: Dictionary = {}
 var _bag_free: Array[Polygon2D] = []
@@ -196,6 +200,8 @@ func _ready() -> void:
 	_gear.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_gear.visible = false
 	_gear.meta_clicked.connect(_on_gear_meta_clicked)
+	_gear_ring = GearHoldRing.new()
+	_gear_ring.name = "GearHoldRing"
 	_ability = Label.new()
 	_ability.name = "Ability"
 	_ability.add_theme_font_size_override("font_size", 14)
@@ -248,6 +254,8 @@ func _ready() -> void:
 	vbox.add_child(_xp_bar)
 	vbox.add_child(_inv)
 	vbox.add_child(_gear)
+	vbox.add_child(_gear_ring)
+	_build_gear_buttons(vbox)
 	vbox.add_child(_ability)
 	vbox.add_child(_prompt)
 	vbox.add_child(_loot_btn)
@@ -858,6 +866,12 @@ func _refresh_instance_list() -> void:
 	_instance_list.visible = _instance_list.item_count > 0
 
 
+func _selected_gear_item(snap: WorldSnapshot) -> ItemState:
+	if snap != null and _gear_inspect_slot >= 1 and _gear_inspect_slot <= snap.inventory.size():
+		return snap.inventory[_gear_inspect_slot - 1]
+	return null
+
+
 func _update_gear_inspect(snap: WorldSnapshot) -> void:
 	if _gear == null:
 		return
@@ -868,22 +882,97 @@ func _update_gear_inspect(snap: WorldSnapshot) -> void:
 		_gear_hud = GearHudFormat.new(GameSession.catalog, _gear_ui)
 	if _ledger_actions == null and _gear_ui != null and _gear_ui.is_valid():
 		_ledger_actions = GearLedgerActions.new(_gear_ui, null, false)
-	var item: ItemState = null
-	if snap != null and _gear_inspect_slot >= 1 and _gear_inspect_slot <= snap.inventory.size():
-		item = snap.inventory[_gear_inspect_slot - 1]
+	var item: ItemState = _selected_gear_item(snap)
+	var uid: String = item.drop_id if item != null else ""
+	if _ledger_actions != null:
+		_ledger_actions.confirm.note_selection(uid)
 	if item == null or _gear_hud == null:
 		_gear.text = ""
 		_gear.visible = false
+		_update_gear_confirm_views(null, snap)
 		return
 	var equipped: ItemState = _equipped_for_slot(snap, item.slot)
-	var status: String = _ledger_actions.status if _ledger_actions != null else ""
-	var ready: bool = _ledger_actions.can_send() if _ledger_actions != null else false
+	var status: String = ""
+	var ready: bool = false
+	if _ledger_actions != null:
+		status = _ledger_actions.hold_prompt(uid)
+		if status == "":
+			status = _ledger_actions.status_for(uid)
+		ready = _ledger_actions.can_send()
+	var touch: bool = _sticks != null and _sticks.using_touch
 	var text: String = _gear_hud.inspect_panel(
 		item, equipped, _gear_content_level(snap), snap.player_level, _in_hearth(snap),
-		ready, "", status, true,
+		ready, "", status, true, touch,
 	)
 	_gear.text = text
 	_gear.visible = text != ""
+	_update_gear_confirm_views(item, snap)
+
+
+## Fill ring (desktop hold) and the Sell / Salvage buttons (touch).
+func _update_gear_confirm_views(item: ItemState, snap: WorldSnapshot) -> void:
+	if _gear_ring != null:
+		var p: float = 0.0
+		if _ledger_actions != null and item != null and _ledger_actions.confirm.hold_uid() == item.drop_id:
+			p = _ledger_actions.confirm.hold_progress(Time.get_ticks_msec())
+		_gear_ring.progress = p
+	if _gear_buttons == null:
+		return
+	var show: bool = item != null and _ledger_actions != null and _sticks != null and _sticks.using_touch \
+		and _gear_ui != null and _gear_ui.is_valid() and _in_hearth(snap)
+	_gear_buttons.visible = show
+	if not show:
+		return
+	var uid: String = item.drop_id
+	_gear_sell_btn.visible = _gear_ui.command_ready(LedgerWire.CMD_SELL)
+	_gear_salvage_btn.visible = _gear_ui.command_ready(LedgerWire.CMD_SALVAGE)
+	_gear_sell_btn.text = _ledger_actions.button_label(GearConfirm.ACTION_SELL, uid)
+	_gear_salvage_btn.text = _ledger_actions.button_label(GearConfirm.ACTION_SALVAGE, uid)
+
+
+## Android Sell and Salvage buttons: at least touch_min_dp square, touch_gap_dp
+## apart, below the panel and away from the stick cluster. First tap arms,
+## second tap inside the window confirms (GearConfirm).
+func _build_gear_buttons(parent: Control) -> void:
+	_gear_buttons = HBoxContainer.new()
+	_gear_buttons.name = "GearConfirmButtons"
+	_gear_buttons.visible = false
+	var dp: float = _dp_scale()
+	var min_dp: int = _gear_ui.touch_min_dp if _gear_ui != null else 48
+	var gap_dp: int = _gear_ui.touch_gap_dp if _gear_ui != null else 8
+	_gear_buttons.add_theme_constant_override("separation", int(ceil(float(gap_dp) * dp)))
+	var min_px: float = ceil(float(min_dp) * dp)
+	_gear_sell_btn = _make_confirm_button("GearSellButton", GearConfirm.ACTION_SELL, min_px)
+	_gear_salvage_btn = _make_confirm_button("GearSalvageButton", GearConfirm.ACTION_SALVAGE, min_px)
+	_gear_buttons.add_child(_gear_sell_btn)
+	_gear_buttons.add_child(_gear_salvage_btn)
+	parent.add_child(_gear_buttons)
+
+
+func _make_confirm_button(node_name: String, action: String, min_px: float) -> Button:
+	var b := Button.new()
+	b.name = node_name
+	b.custom_minimum_size = Vector2(min_px, min_px)
+	b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	b.focus_mode = Control.FOCUS_NONE
+	b.pressed.connect(_on_gear_confirm_button.bind(action))
+	return b
+
+
+## dp -> pixels: 1 dp is 1 px at 160 dpi.
+func _dp_scale() -> float:
+	return maxf(1.0, float(DisplayServer.screen_get_dpi()) / 160.0)
+
+
+func _on_gear_confirm_button(action: String) -> void:
+	if _ledger_actions == null:
+		return
+	var snap: WorldSnapshot = GameSession.curr_snapshot
+	var item: ItemState = _selected_gear_item(snap)
+	if item == null:
+		return
+	_ledger_actions.tap(action, item, snap)
+	_update_gear_inspect(snap)
 
 
 func _bind_ledger_client() -> void:
@@ -908,18 +997,25 @@ func _on_ledger_result(request_id: int, code: int, command: String, message: Str
 		_update_gear_inspect(GameSession.curr_snapshot)
 
 
+## Tier-up keys fire on a press. Sell (X) and Salvage (C) are hold-to-confirm:
+## a single press does nothing; GearLedgerActions.hold_step sends the request
+## only after the packed hold time on the same selected item.
 func _poll_ledger_keys() -> void:
-	if _gear_inspect_slot < 1 or _gear_ui == null or not _gear_ui.is_valid():
+	if _gear_ui == null or not _gear_ui.is_valid() or _ledger_actions == null:
 		return
-	var names: PackedStringArray = PackedStringArray(["tier_up", "tier_up_batch", "salvage", "sell", "vendor_buy"])
-	for name in names:
+	var snap: WorldSnapshot = GameSession.curr_snapshot
+	var item: ItemState = _selected_gear_item(snap) if _gear_inspect_slot >= 1 else null
+	var sell_action: String = _gear_ui.input_action(LedgerWire.CMD_SELL)
+	var salvage_action: String = _gear_ui.input_action(LedgerWire.CMD_SALVAGE)
+	var sell_down: bool = sell_action != "" and Input.is_action_pressed(sell_action)
+	var salvage_down: bool = salvage_action != "" and Input.is_action_pressed(salvage_action)
+	_ledger_actions.hold_step(sell_down, salvage_down, item, snap)
+	if _gear_inspect_slot < 1:
+		return
+	for name in ["tier_up", "tier_up_batch"]:
 		var action: String = _gear_ui.input_action(name)
 		if action == "" or not Input.is_action_just_pressed(action):
 			continue
-		# Vendor buy is only offered when an offer id exists; the inspect
-		# snapshot has none, so the key is ignored here.
-		if name == LedgerWire.CMD_VENDOR_BUY:
-			return
 		var action_id: String = name
 		if name == LedgerWire.CMD_TIER_UP:
 			action_id = "tier_up:1"
@@ -935,14 +1031,11 @@ func _activate_gear_action(action_id: String) -> void:
 	if action_id == "" or _ledger_actions == null:
 		return
 	var snap: WorldSnapshot = GameSession.curr_snapshot
-	var item: ItemState = null
-	if snap != null and _gear_inspect_slot >= 1 and _gear_inspect_slot <= snap.inventory.size():
-		item = snap.inventory[_gear_inspect_slot - 1]
+	var item: ItemState = _selected_gear_item(snap)
 	if item == null:
 		return
 	_ledger_actions.activate(action_id, item, snap)
 	_update_gear_inspect(snap)
-
 
 
 func _equipped_for_slot(snap: WorldSnapshot, slot: String) -> ItemState:

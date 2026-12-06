@@ -38,12 +38,30 @@ const REQUIRED_STRINGS: PackedStringArray = [
 	"key_salvage",
 	"key_sell",
 	"key_vendor_buy",
+	"hold_sell",
+	"hold_salvage",
+	"hold_sell_prompt",
+	"hold_sell_prompt_yield",
+	"hold_salvage_prompt",
+	"hold_salvage_prompt_yield",
+	"button_sell",
+	"button_salvage",
+	"confirm_sell",
+	"confirm_sell_yield",
+	"confirm_salvage",
+	"confirm_salvage_yield",
 ]
 
 var tier_prefix: String = ""
 var thousands_separator: String = ""
 var default_batch_steps: int = 0
 var ledger_request_timeout_ms: int = 0
+## Sell / Salvage confirm rules (GD): desktop hold time, Android second-tap
+## window, and Android button size and gap in dp.
+var hold_confirm_ms: int = 0
+var tap_confirm_window_ms: int = 0
+var touch_min_dp: int = 0
+var touch_gap_dp: int = 0
 var bag_colors: Dictionary = {}
 var ledger_commands: Dictionary = {}
 var ledger_keys: Dictionary = {}
@@ -94,6 +112,22 @@ static func from_json(d: Dictionary) -> GearUiSettings:
 	u.ledger_request_timeout_ms = int(d["ledger_request_timeout_ms"])
 	if u.ledger_request_timeout_ms < 1:
 		push_error("GearUiSettings: invalid ledger_request_timeout_ms")
+		return u
+	var confirm: Variant = d.get("confirm", null)
+	if not (confirm is Dictionary):
+		push_error("GearUiSettings: missing confirm")
+		return u
+	var cf: Dictionary = confirm
+	for key in ["hold_ms", "tap_window_ms", "touch_min_dp", "touch_gap_dp"]:
+		if not cf.has(key) or typeof(cf[key]) != TYPE_FLOAT and typeof(cf[key]) != TYPE_INT:
+			push_error("GearUiSettings: missing confirm.%s" % key)
+			return u
+	u.hold_confirm_ms = int(cf["hold_ms"])
+	u.tap_confirm_window_ms = int(cf["tap_window_ms"])
+	u.touch_min_dp = int(cf["touch_min_dp"])
+	u.touch_gap_dp = int(cf["touch_gap_dp"])
+	if u.hold_confirm_ms < 1 or u.tap_confirm_window_ms < 1 or u.touch_min_dp < 1 or u.touch_gap_dp < 0:
+		push_error("GearUiSettings: invalid confirm values")
 		return u
 	var cd: Dictionary = colors
 	for key in ["brown", "teal", "gold"]:
