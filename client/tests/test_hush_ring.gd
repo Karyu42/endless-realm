@@ -201,3 +201,31 @@ func test_a_dead_caster_casts_nothing() -> void:
 	_cast(sim, 1)
 	sim.step()
 	assert_true(_live(sim, near))
+
+
+func test_focus_and_cooldown_survive_a_wilds_pack_reset() -> void:
+	# GD ruling for #155: player-owned effects are not touched by a pack reset.
+	var sim := _sim()
+	var def := EnemyDef.new()
+	def.aggro_radius = 8.0
+	def.leash = 16.0
+	def.move_speed = 0.0
+	def.wander_speed = 0.0
+	def.fire_interval_ticks = 100000
+	def.base_hp = 1000
+	def.radius = 0.35
+	sim.place_player(1, 5.0, 0.0)
+	var eid: int = sim.spawn_enemy_from_def(def, 0.0, 0.0)
+	sim.step()
+	assert_eq(sim.enemy_target_id(eid), 1, "aggroed")
+	_cast(sim, 1)
+	sim.step()
+	var cd: int = sim.ability_cooldown_ticks(1)
+	var foc: float = sim.focus(1)
+	assert_gt(cd, 150)
+	assert_lt(foc, 80.0)
+	sim.place_player(1, 30.0, 0.0)
+	sim.step()
+	assert_eq(sim.enemy_target_id(eid), 0, "the pack reset fired")
+	assert_gt(sim.ability_cooldown_ticks(1), 150, "cooldown is still running")
+	assert_lt(sim.focus(1), 80.0, "Focus stays spent")
