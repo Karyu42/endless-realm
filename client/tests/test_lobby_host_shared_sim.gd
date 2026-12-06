@@ -696,6 +696,11 @@ func test_dead_local_rejoin_with_another_class_respawns_in_it() -> void:
 			"a respawn has full Focus, also in the new class")
 	assert_eq(_host.hearth.sim.ability_cooldown_ticks(sid), 0, "and its ability ready")
 	assert_eq(_host._find_player(b).class_id, "gleamwright", "host class record follows the sim")
+	for i in 6:
+		_host.run_tick()
+		assert_eq(_host.hearth.sim.focus(sid), float(_host.hearth.sim.focus_max(sid)),
+				"full Focus after the arrival tick")
+		assert_eq(_host.hearth.sim.ability_cooldown_ticks(sid), 0, "ability still ready after the arrival tick")
 
 
 func test_damaged_local_player_readded_same_tick_keeps_hp() -> void:
