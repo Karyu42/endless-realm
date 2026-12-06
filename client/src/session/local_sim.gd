@@ -40,6 +40,9 @@ const BOSS_RESET_UNTOUCHED_TICKS: int = 100
 const CLASS_CHANGE_REFUSED_LOG := "LocalSim: class change refused outside town"
 ## Host-set zone id. Only ZONE_HEARTH is town; the default (empty) is not.
 const ZONE_HEARTH := "hearth"
+
+## Tolerance on the inclusive Hush Ring edge (distance squared).
+const HUSH_EDGE_EPS := 1e-9
 const CLASS_REFUSAL_LOG_CAP: int = 64
 ## Damage source kinds for `_hurt_player`. Player-source damage is refused
 ## in every zone.
@@ -2692,7 +2695,7 @@ func _tick_ability_clocks() -> void:
 		st.tick_clocks()
 
 
-func _apply_ability(player_id: int, intent: InputIntent, _sim_tick: int) -> bool:
+func _apply_ability(player_id: int, intent: InputIntent, sim_tick: int) -> bool:
 	if intent == null or not intent.ability_pressed:
 		return false
 	# seq 0 is never applied (host-api rejects it; game_session skips 0 on wrap).
@@ -2723,7 +2726,51 @@ func _apply_ability(player_id: int, intent: InputIntent, _sim_tick: int) -> bool
 	elif aid == "slipstep":
 		_apply_slipstep(player_id, st)
 		st.invuln_ticks = st.ability_def.invuln_ticks
+	elif aid == "hush_ring":
+		_apply_hush_ring(player_id, st, sim_tick)
 	return true
+
+
+## classes-2.md §3.2 (C2-G4): on the cast tick, every enemy bullet whose center
+## is within bullet_clear_radius_tiles of the caster (distance^2 <= r^2, both
+## edges inclusive) is removed. It runs in the ability step, before enemy
+## patterns spawn and bullets move, so a bullet spawned later in the tick is
+## kept, and a bullet is read where it stood at the end of the previous tick.
+## Not removed: beams, walls (the bullets of a wall pattern), tethers, hazards
+## and pools, contact damage, and an echo that has not been emitted yet. An echo
+## bullet already emitted is a bullet and goes. No cast lock, no invulnerability.
+## In the Hearth it only spends Focus and cooldown. It does not count toward
+## boss eligibility rule (b): only Kindle Pulse bumps ally_ability_heals.
+## No bullet owns children in this sim (a burst or echo child is spawned by its
+## enemy's job, which this does not cancel), so a removed bullet leaves none.
+func _apply_hush_ring(player_id: int, st: PlayerAbilityState, sim_tick: int) -> void:
+	if is_town() or st.ability_def == null:
+		return
+	var caster: SimPlayerState = _players.get(player_id, null) as SimPlayerState
+	if caster == null:
+		return
+	var r: float = st.ability_def.bullet_clear_radius_tiles
+	var limit: float = r * r + HUSH_EDGE_EPS
+	var at := SimVec2.new()
+	var write: int = 0
+	for b in _pattern_bullets:
+		if not _is_wall_bullet(b):
+			b.write_position_at_time(float(sim_tick - 1), at)
+			var dx: float = at.x - caster.x
+			var dy: float = at.y - caster.y
+			if dx * dx + dy * dy <= limit:
+				continue
+		_pattern_bullets[write] = b
+		write += 1
+	_pattern_bullets.resize(write)
+
+
+## True for a bullet emitted by a wall pattern (dungeon-2.md §3.3).
+func _is_wall_bullet(b: PatternBullet) -> bool:
+	if _catalog == null:
+		return false
+	var def: PatternDef = _catalog.pattern(b.pattern_id)
+	return def != null and def.type == "wall"
 
 
 func _apply_kindle_pulse(player_id: int, st: PlayerAbilityState) -> void:
