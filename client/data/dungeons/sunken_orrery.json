@@ -251,7 +251,14 @@
         "x": 116.5,
         "y": 14.0,
         "radius": 0.75
-      }
+      },
+      "spawns": [
+        {
+          "enemy_id": "orrery_regent",
+          "x": 116.5,
+          "y": 14.0
+        }
+      ]
     }
   ],
   "corridors": [

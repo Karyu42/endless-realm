@@ -174,6 +174,8 @@ func test_room_spawns_match_the_room_table() -> void:
 		for s in room.get("spawns", []):
 			var eid: String = String(s["enemy_id"])
 			assert_not_null(cat.enemy(eid), "%s spawns a known enemy %s" % [rid, eid])
+			if cat.enemy(eid) != null and cat.enemy(eid).is_boss():
+				continue # a boss is not trash; its own tests cover its spawn
 			counts[eid] = int(counts.get(eid, 0)) + 1
 			total += 1
 			assert_true(float(s["x"]) > float(origin[0]) and float(s["x"]) < float(origin[0]) + float(size[0]), "%s x in room" % rid)
@@ -478,6 +480,27 @@ func test_eel_wake_does_not_keep_emitting_after_a_wilds_deaggro() -> void:
 
 func test_eel_wake_does_not_keep_emitting_after_a_dungeon_deaggro() -> void:
 	_check_eel_wake_stops_after_deaggro(_sim_with("lumen_eel", 30.0, 30.0, 35.0, 30.0))
+
+
+
+func test_a_dungeon_deaggro_leaves_hp_and_n_peak_untouched() -> void:
+	# The HP and n_peak reset is a Wilds rule only; a dungeon de-aggro keeps both.
+	var sim := _sim_with("gearclaw_crab", 30.0, 30.0, 35.0, 30.0)
+	var e: EnemyState = sim._enemies[0]
+	_step_to_aggro(sim, e)
+	assert_eq(e.n_peak, 1)
+	var start_max: int = e.max_hp()
+	sim.hurt_enemy(e.id, 40, _pid(sim))
+	assert_lt(e.hp, start_max)
+	# Raise n_peak the same way a second in-room player would (the manually
+	# spawned crab is not on a room wave, so the room sampler would miss it).
+	sim._apply_n_peak(e, 2)
+	assert_eq(e.n_peak, 2)
+	assert_gt(e.max_hp(), start_max)
+	var after_scale: int = e.hp
+	_drop_aggro(sim, e)
+	assert_eq(e.n_peak, 2, "a dungeon de-aggro does not reset n_peak")
+	assert_eq(e.hp, after_scale, "a dungeon de-aggro does not restore HP")
 
 
 func test_deaggro_resets_the_eel_sequence() -> void:
