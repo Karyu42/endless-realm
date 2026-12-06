@@ -28,6 +28,8 @@ CREATE TABLE ledger_tx (
   mode            TEXT NOT NULL CHECK (mode IN ('STANDARD', 'HARDCORE')),
   tick            INTEGER NOT NULL,
   utc             INTEGER NOT NULL,
+  -- One key space per wallet (profile, mode) across command types;
+  -- see docs/tech/ledger.md.
   idempotency_key TEXT NOT NULL UNIQUE,
   payload         TEXT NOT NULL,
   reason          TEXT NOT NULL DEFAULT '',

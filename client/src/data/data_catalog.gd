@@ -33,6 +33,10 @@ static func load_from(data_dir: String) -> DataCatalog:
 	cat._load_dungeons(data_dir.path_join("dungeons"))
 	cat.scaling = SimScaling.from_json(DataCatalog._read_json(data_dir.path_join("scaling.json")))
 	cat.loot = LootTables.from_json(DataCatalog._read_json(data_dir.path_join("loot.json")))
+	for cid in cat.classes.keys():
+		var cdef: ClassDef = cat.classes[cid] as ClassDef
+		if cdef != null and not cdef.enabled:
+			cat.loot.hidden_classes[String(cid)] = true
 	cat.feel = FeelSettings.from_json(DataCatalog._read_json(data_dir.path_join("feel.json")))
 	cat.gear_tiers = GearTiers.from_json(DataCatalog._read_json(data_dir.path_join("gear_tiers.json")))
 	cat.scaling.bind_gear_tiers(cat.gear_tiers)
