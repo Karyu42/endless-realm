@@ -2231,9 +2231,7 @@ func configure_wilds_elites(reserved_top: int = 0) -> void:
 			"generation": 0,
 		}
 		_wilds_elites.append(row)
-		var cap: int = int(src.get("alive", 1))
-		for _i in range(maxi(cap, 0)):
-			_spawn_wilds_elite(row, 0, false)
+		_spawn_wilds_elite(row, 0, false)
 
 
 func _despawn_configured_wilds_elites() -> void:

@@ -79,6 +79,14 @@ func _elite_alive_cap(enemy_id: String) -> int:
 	return 0
 
 
+func _living_elites(enemy_id: String) -> int:
+	var n: int = 0
+	for e in _host.sim._enemies:
+		if e != null and e.alive and e.def != null and e.def.id == enemy_id:
+			n += 1
+	return n
+
+
 func test_content_level_matches_the_lair_ring() -> void:
 	assert_eq(_lair_level(5.0), 20)
 	assert_eq(_lair_level(15.0), 18)
@@ -374,16 +382,17 @@ func test_board_list_leaves_found_unset_on_a_board_entrance() -> void:
 
 func test_start_spawns_each_elite_once() -> void:
 	_host = _new_host()
-	assert_eq(_elite_ids("glasswater_seer").size(), 1, "one Seer after init")
-	assert_eq(_elite_ids("briarhorn_stag").size(), _elite_alive_cap("briarhorn_stag"))
+	assert_eq(_living_elites("glasswater_seer"), 1, "one Seer after init")
+	assert_eq(_living_elites("briarhorn_stag"), 1, "one starting Stag after init")
 	assert_eq(_host.start(), OK)
-	assert_eq(_elite_ids("glasswater_seer").size(), 1, "start does not spawn a second Seer")
-	assert_eq(_elite_ids("briarhorn_stag").size(), _elite_alive_cap("briarhorn_stag"), "start does not double the Stags")
+	assert_eq(_living_elites("glasswater_seer"), 1, "start does not spawn a second Seer")
+	assert_eq(_living_elites("briarhorn_stag"), 1, "start does not double the Stags")
 	for row in _host.catalog.wilds_elites:
 		var eid: String = String(row.get("enemy_id", ""))
 		if eid == "" or _host.catalog.enemy(eid) == null:
 			continue
-		assert_eq(_elite_ids(eid).size(), int(row.get("alive", 1)), "start leaves the packed living count for %s" % eid)
+		assert_eq(_living_elites(eid), _elite_ids(eid).size(), "every living %s is tracked" % eid)
+		assert_eq(_living_elites(eid), 1, "start leaves one living %s" % eid)
 
 
 func test_expired_found_portals_are_pruned() -> void:
