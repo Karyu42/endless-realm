@@ -2343,6 +2343,510 @@ class ListInstances:
 			return PB_ERR.PARSE_INCOMPLETE
 		return result
 	
+class ListBoardPortals:
+	func _init():
+		var service
+		
+	var data = {}
+	
+	func _to_string() -> String:
+		return PBPacker.message_to_string(data)
+		
+	func to_bytes() -> PackedByteArray:
+		return PBPacker.pack_message(data)
+		
+	func from_bytes(bytes : PackedByteArray, offset : int = 0, limit : int = -1) -> int:
+		var cur_limit = bytes.size()
+		if limit != -1:
+			cur_limit = limit
+		var result = PBPacker.unpack_message(data, bytes, offset, cur_limit)
+		if result == cur_limit:
+			if PBPacker.check_required(data):
+				if limit == -1:
+					return PB_ERR.NO_ERRORS
+			else:
+				return PB_ERR.REQUIRED_FIELDS
+		elif limit == -1 && result > 0:
+			return PB_ERR.PARSE_INCOMPLETE
+		return result
+	
+class OpenBoardPortal:
+	func _init():
+		var service
+		
+		__dungeon_id = PBField.new("dungeon_id", PB_DATA_TYPE.STRING, PB_RULE.OPTIONAL, 1, true, DEFAULT_VALUES_3[PB_DATA_TYPE.STRING])
+		service = PBServiceField.new()
+		service.field = __dungeon_id
+		data[__dungeon_id.tag] = service
+		
+		__m100 = PBField.new("m100", PB_DATA_TYPE.UINT32, PB_RULE.OPTIONAL, 2, true, DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32])
+		service = PBServiceField.new()
+		service.field = __m100
+		data[__m100.tag] = service
+		
+	var data = {}
+	
+	var __dungeon_id: PBField
+	func has_dungeon_id() -> bool:
+		if __dungeon_id.value != null:
+			return true
+		return false
+	func get_dungeon_id() -> String:
+		return __dungeon_id.value
+	func clear_dungeon_id() -> void:
+		data[1].state = PB_SERVICE_STATE.UNFILLED
+		__dungeon_id.value = DEFAULT_VALUES_3[PB_DATA_TYPE.STRING]
+	func set_dungeon_id(value : String) -> void:
+		__dungeon_id.value = value
+	
+	var __m100: PBField
+	func has_m100() -> bool:
+		if __m100.value != null:
+			return true
+		return false
+	func get_m100() -> int:
+		return __m100.value
+	func clear_m100() -> void:
+		data[2].state = PB_SERVICE_STATE.UNFILLED
+		__m100.value = DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32]
+	func set_m100(value : int) -> void:
+		__m100.value = value
+	
+	func _to_string() -> String:
+		return PBPacker.message_to_string(data)
+		
+	func to_bytes() -> PackedByteArray:
+		return PBPacker.pack_message(data)
+		
+	func from_bytes(bytes : PackedByteArray, offset : int = 0, limit : int = -1) -> int:
+		var cur_limit = bytes.size()
+		if limit != -1:
+			cur_limit = limit
+		var result = PBPacker.unpack_message(data, bytes, offset, cur_limit)
+		if result == cur_limit:
+			if PBPacker.check_required(data):
+				if limit == -1:
+					return PB_ERR.NO_ERRORS
+			else:
+				return PB_ERR.REQUIRED_FIELDS
+		elif limit == -1 && result > 0:
+			return PB_ERR.PARSE_INCOMPLETE
+		return result
+	
+class BoardPortalChoice:
+	func _init():
+		var service
+		
+		__dungeon_id = PBField.new("dungeon_id", PB_DATA_TYPE.STRING, PB_RULE.OPTIONAL, 1, true, DEFAULT_VALUES_3[PB_DATA_TYPE.STRING])
+		service = PBServiceField.new()
+		service.field = __dungeon_id
+		data[__dungeon_id.tag] = service
+		
+	var data = {}
+	
+	var __dungeon_id: PBField
+	func has_dungeon_id() -> bool:
+		if __dungeon_id.value != null:
+			return true
+		return false
+	func get_dungeon_id() -> String:
+		return __dungeon_id.value
+	func clear_dungeon_id() -> void:
+		data[1].state = PB_SERVICE_STATE.UNFILLED
+		__dungeon_id.value = DEFAULT_VALUES_3[PB_DATA_TYPE.STRING]
+	func set_dungeon_id(value : String) -> void:
+		__dungeon_id.value = value
+	
+	func _to_string() -> String:
+		return PBPacker.message_to_string(data)
+		
+	func to_bytes() -> PackedByteArray:
+		return PBPacker.pack_message(data)
+		
+	func from_bytes(bytes : PackedByteArray, offset : int = 0, limit : int = -1) -> int:
+		var cur_limit = bytes.size()
+		if limit != -1:
+			cur_limit = limit
+		var result = PBPacker.unpack_message(data, bytes, offset, cur_limit)
+		if result == cur_limit:
+			if PBPacker.check_required(data):
+				if limit == -1:
+					return PB_ERR.NO_ERRORS
+			else:
+				return PB_ERR.REQUIRED_FIELDS
+		elif limit == -1 && result > 0:
+			return PB_ERR.PARSE_INCOMPLETE
+		return result
+	
+class BoardPortalEntry:
+	func _init():
+		var service
+		
+		__portal_id = PBField.new("portal_id", PB_DATA_TYPE.UINT64, PB_RULE.OPTIONAL, 1, true, DEFAULT_VALUES_3[PB_DATA_TYPE.UINT64])
+		service = PBServiceField.new()
+		service.field = __portal_id
+		data[__portal_id.tag] = service
+		
+		__dungeon_id = PBField.new("dungeon_id", PB_DATA_TYPE.STRING, PB_RULE.OPTIONAL, 2, true, DEFAULT_VALUES_3[PB_DATA_TYPE.STRING])
+		service = PBServiceField.new()
+		service.field = __dungeon_id
+		data[__dungeon_id.tag] = service
+		
+		__m100 = PBField.new("m100", PB_DATA_TYPE.UINT32, PB_RULE.OPTIONAL, 3, true, DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32])
+		service = PBServiceField.new()
+		service.field = __m100
+		data[__m100.tag] = service
+		
+		__base_level = PBField.new("base_level", PB_DATA_TYPE.UINT32, PB_RULE.OPTIONAL, 4, true, DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32])
+		service = PBServiceField.new()
+		service.field = __base_level
+		data[__base_level.tag] = service
+		
+		__content_level = PBField.new("content_level", PB_DATA_TYPE.UINT32, PB_RULE.OPTIONAL, 5, true, DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32])
+		service = PBServiceField.new()
+		service.field = __content_level
+		data[__content_level.tag] = service
+		
+		__capacity = PBField.new("capacity", PB_DATA_TYPE.UINT32, PB_RULE.OPTIONAL, 6, true, DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32])
+		service = PBServiceField.new()
+		service.field = __capacity
+		data[__capacity.tag] = service
+		
+		__admitted_count = PBField.new("admitted_count", PB_DATA_TYPE.UINT32, PB_RULE.OPTIONAL, 7, true, DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32])
+		service = PBServiceField.new()
+		service.field = __admitted_count
+		data[__admitted_count.tag] = service
+		
+		__closed = PBField.new("closed", PB_DATA_TYPE.BOOL, PB_RULE.OPTIONAL, 8, true, DEFAULT_VALUES_3[PB_DATA_TYPE.BOOL])
+		service = PBServiceField.new()
+		service.field = __closed
+		data[__closed.tag] = service
+		
+		__found = PBField.new("found", PB_DATA_TYPE.BOOL, PB_RULE.OPTIONAL, 9, true, DEFAULT_VALUES_3[PB_DATA_TYPE.BOOL])
+		service = PBServiceField.new()
+		service.field = __found
+		data[__found.tag] = service
+		
+		__expire_tick = PBField.new("expire_tick", PB_DATA_TYPE.UINT32, PB_RULE.OPTIONAL, 10, true, DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32])
+		service = PBServiceField.new()
+		service.field = __expire_tick
+		data[__expire_tick.tag] = service
+		
+		__instance = PBField.new("instance", PB_DATA_TYPE.UINT64, PB_RULE.OPTIONAL, 11, true, DEFAULT_VALUES_3[PB_DATA_TYPE.UINT64])
+		service = PBServiceField.new()
+		service.field = __instance
+		data[__instance.tag] = service
+		
+	var data = {}
+	
+	var __portal_id: PBField
+	func has_portal_id() -> bool:
+		if __portal_id.value != null:
+			return true
+		return false
+	func get_portal_id() -> int:
+		return __portal_id.value
+	func clear_portal_id() -> void:
+		data[1].state = PB_SERVICE_STATE.UNFILLED
+		__portal_id.value = DEFAULT_VALUES_3[PB_DATA_TYPE.UINT64]
+	func set_portal_id(value : int) -> void:
+		__portal_id.value = value
+	
+	var __dungeon_id: PBField
+	func has_dungeon_id() -> bool:
+		if __dungeon_id.value != null:
+			return true
+		return false
+	func get_dungeon_id() -> String:
+		return __dungeon_id.value
+	func clear_dungeon_id() -> void:
+		data[2].state = PB_SERVICE_STATE.UNFILLED
+		__dungeon_id.value = DEFAULT_VALUES_3[PB_DATA_TYPE.STRING]
+	func set_dungeon_id(value : String) -> void:
+		__dungeon_id.value = value
+	
+	var __m100: PBField
+	func has_m100() -> bool:
+		if __m100.value != null:
+			return true
+		return false
+	func get_m100() -> int:
+		return __m100.value
+	func clear_m100() -> void:
+		data[3].state = PB_SERVICE_STATE.UNFILLED
+		__m100.value = DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32]
+	func set_m100(value : int) -> void:
+		__m100.value = value
+	
+	var __base_level: PBField
+	func has_base_level() -> bool:
+		if __base_level.value != null:
+			return true
+		return false
+	func get_base_level() -> int:
+		return __base_level.value
+	func clear_base_level() -> void:
+		data[4].state = PB_SERVICE_STATE.UNFILLED
+		__base_level.value = DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32]
+	func set_base_level(value : int) -> void:
+		__base_level.value = value
+	
+	var __content_level: PBField
+	func has_content_level() -> bool:
+		if __content_level.value != null:
+			return true
+		return false
+	func get_content_level() -> int:
+		return __content_level.value
+	func clear_content_level() -> void:
+		data[5].state = PB_SERVICE_STATE.UNFILLED
+		__content_level.value = DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32]
+	func set_content_level(value : int) -> void:
+		__content_level.value = value
+	
+	var __capacity: PBField
+	func has_capacity() -> bool:
+		if __capacity.value != null:
+			return true
+		return false
+	func get_capacity() -> int:
+		return __capacity.value
+	func clear_capacity() -> void:
+		data[6].state = PB_SERVICE_STATE.UNFILLED
+		__capacity.value = DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32]
+	func set_capacity(value : int) -> void:
+		__capacity.value = value
+	
+	var __admitted_count: PBField
+	func has_admitted_count() -> bool:
+		if __admitted_count.value != null:
+			return true
+		return false
+	func get_admitted_count() -> int:
+		return __admitted_count.value
+	func clear_admitted_count() -> void:
+		data[7].state = PB_SERVICE_STATE.UNFILLED
+		__admitted_count.value = DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32]
+	func set_admitted_count(value : int) -> void:
+		__admitted_count.value = value
+	
+	var __closed: PBField
+	func has_closed() -> bool:
+		if __closed.value != null:
+			return true
+		return false
+	func get_closed() -> bool:
+		return __closed.value
+	func clear_closed() -> void:
+		data[8].state = PB_SERVICE_STATE.UNFILLED
+		__closed.value = DEFAULT_VALUES_3[PB_DATA_TYPE.BOOL]
+	func set_closed(value : bool) -> void:
+		__closed.value = value
+	
+	var __found: PBField
+	func has_found() -> bool:
+		if __found.value != null:
+			return true
+		return false
+	func get_found() -> bool:
+		return __found.value
+	func clear_found() -> void:
+		data[9].state = PB_SERVICE_STATE.UNFILLED
+		__found.value = DEFAULT_VALUES_3[PB_DATA_TYPE.BOOL]
+	func set_found(value : bool) -> void:
+		__found.value = value
+	
+	var __expire_tick: PBField
+	func has_expire_tick() -> bool:
+		if __expire_tick.value != null:
+			return true
+		return false
+	func get_expire_tick() -> int:
+		return __expire_tick.value
+	func clear_expire_tick() -> void:
+		data[10].state = PB_SERVICE_STATE.UNFILLED
+		__expire_tick.value = DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32]
+	func set_expire_tick(value : int) -> void:
+		__expire_tick.value = value
+	
+	var __instance: PBField
+	func has_instance() -> bool:
+		if __instance.value != null:
+			return true
+		return false
+	func get_instance() -> int:
+		return __instance.value
+	func clear_instance() -> void:
+		data[11].state = PB_SERVICE_STATE.UNFILLED
+		__instance.value = DEFAULT_VALUES_3[PB_DATA_TYPE.UINT64]
+	func set_instance(value : int) -> void:
+		__instance.value = value
+	
+	func _to_string() -> String:
+		return PBPacker.message_to_string(data)
+		
+	func to_bytes() -> PackedByteArray:
+		return PBPacker.pack_message(data)
+		
+	func from_bytes(bytes : PackedByteArray, offset : int = 0, limit : int = -1) -> int:
+		var cur_limit = bytes.size()
+		if limit != -1:
+			cur_limit = limit
+		var result = PBPacker.unpack_message(data, bytes, offset, cur_limit)
+		if result == cur_limit:
+			if PBPacker.check_required(data):
+				if limit == -1:
+					return PB_ERR.NO_ERRORS
+			else:
+				return PB_ERR.REQUIRED_FIELDS
+		elif limit == -1 && result > 0:
+			return PB_ERR.PARSE_INCOMPLETE
+		return result
+	
+class BoardPortalList:
+	func _init():
+		var service
+		
+		var __dungeons_default: Array[BoardPortalChoice] = []
+		__dungeons = PBField.new("dungeons", PB_DATA_TYPE.MESSAGE, PB_RULE.REPEATED, 1, true, __dungeons_default)
+		service = PBServiceField.new()
+		service.field = __dungeons
+		service.func_ref = Callable(self, "add_dungeons")
+		data[__dungeons.tag] = service
+		
+		var __portals_default: Array[BoardPortalEntry] = []
+		__portals = PBField.new("portals", PB_DATA_TYPE.MESSAGE, PB_RULE.REPEATED, 2, true, __portals_default)
+		service = PBServiceField.new()
+		service.field = __portals
+		service.func_ref = Callable(self, "add_portals")
+		data[__portals.tag] = service
+		
+	var data = {}
+	
+	var __dungeons: PBField
+	func get_dungeons() -> Array[BoardPortalChoice]:
+		return __dungeons.value
+	func clear_dungeons() -> void:
+		data[1].state = PB_SERVICE_STATE.UNFILLED
+		__dungeons.value.clear()
+	func add_dungeons() -> BoardPortalChoice:
+		var element = BoardPortalChoice.new()
+		__dungeons.value.append(element)
+		return element
+	
+	var __portals: PBField
+	func get_portals() -> Array[BoardPortalEntry]:
+		return __portals.value
+	func clear_portals() -> void:
+		data[2].state = PB_SERVICE_STATE.UNFILLED
+		__portals.value.clear()
+	func add_portals() -> BoardPortalEntry:
+		var element = BoardPortalEntry.new()
+		__portals.value.append(element)
+		return element
+	
+	func _to_string() -> String:
+		return PBPacker.message_to_string(data)
+		
+	func to_bytes() -> PackedByteArray:
+		return PBPacker.pack_message(data)
+		
+	func from_bytes(bytes : PackedByteArray, offset : int = 0, limit : int = -1) -> int:
+		var cur_limit = bytes.size()
+		if limit != -1:
+			cur_limit = limit
+		var result = PBPacker.unpack_message(data, bytes, offset, cur_limit)
+		if result == cur_limit:
+			if PBPacker.check_required(data):
+				if limit == -1:
+					return PB_ERR.NO_ERRORS
+			else:
+				return PB_ERR.REQUIRED_FIELDS
+		elif limit == -1 && result > 0:
+			return PB_ERR.PARSE_INCOMPLETE
+		return result
+	
+class OpenBoardPortalOk:
+	func _init():
+		var service
+		
+		__portal_id = PBField.new("portal_id", PB_DATA_TYPE.UINT64, PB_RULE.OPTIONAL, 1, true, DEFAULT_VALUES_3[PB_DATA_TYPE.UINT64])
+		service = PBServiceField.new()
+		service.field = __portal_id
+		data[__portal_id.tag] = service
+		
+		__dungeon_id = PBField.new("dungeon_id", PB_DATA_TYPE.STRING, PB_RULE.OPTIONAL, 2, true, DEFAULT_VALUES_3[PB_DATA_TYPE.STRING])
+		service = PBServiceField.new()
+		service.field = __dungeon_id
+		data[__dungeon_id.tag] = service
+		
+		__m100 = PBField.new("m100", PB_DATA_TYPE.UINT32, PB_RULE.OPTIONAL, 3, true, DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32])
+		service = PBServiceField.new()
+		service.field = __m100
+		data[__m100.tag] = service
+		
+	var data = {}
+	
+	var __portal_id: PBField
+	func has_portal_id() -> bool:
+		if __portal_id.value != null:
+			return true
+		return false
+	func get_portal_id() -> int:
+		return __portal_id.value
+	func clear_portal_id() -> void:
+		data[1].state = PB_SERVICE_STATE.UNFILLED
+		__portal_id.value = DEFAULT_VALUES_3[PB_DATA_TYPE.UINT64]
+	func set_portal_id(value : int) -> void:
+		__portal_id.value = value
+	
+	var __dungeon_id: PBField
+	func has_dungeon_id() -> bool:
+		if __dungeon_id.value != null:
+			return true
+		return false
+	func get_dungeon_id() -> String:
+		return __dungeon_id.value
+	func clear_dungeon_id() -> void:
+		data[2].state = PB_SERVICE_STATE.UNFILLED
+		__dungeon_id.value = DEFAULT_VALUES_3[PB_DATA_TYPE.STRING]
+	func set_dungeon_id(value : String) -> void:
+		__dungeon_id.value = value
+	
+	var __m100: PBField
+	func has_m100() -> bool:
+		if __m100.value != null:
+			return true
+		return false
+	func get_m100() -> int:
+		return __m100.value
+	func clear_m100() -> void:
+		data[3].state = PB_SERVICE_STATE.UNFILLED
+		__m100.value = DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32]
+	func set_m100(value : int) -> void:
+		__m100.value = value
+	
+	func _to_string() -> String:
+		return PBPacker.message_to_string(data)
+		
+	func to_bytes() -> PackedByteArray:
+		return PBPacker.pack_message(data)
+		
+	func from_bytes(bytes : PackedByteArray, offset : int = 0, limit : int = -1) -> int:
+		var cur_limit = bytes.size()
+		if limit != -1:
+			cur_limit = limit
+		var result = PBPacker.unpack_message(data, bytes, offset, cur_limit)
+		if result == cur_limit:
+			if PBPacker.check_required(data):
+				if limit == -1:
+					return PB_ERR.NO_ERRORS
+			else:
+				return PB_ERR.REQUIRED_FIELDS
+		elif limit == -1 && result > 0:
+			return PB_ERR.PARSE_INCOMPLETE
+		return result
+	
 class InstanceInfo:
 	func _init():
 		var service
@@ -2920,6 +3424,18 @@ class ClientMessage:
 		service.func_ref = Callable(self, "new_vendor_buy")
 		data[__vendor_buy.tag] = service
 		
+		__list_board_portals = PBField.new("list_board_portals", PB_DATA_TYPE.MESSAGE, PB_RULE.OPTIONAL, 12, true, DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE])
+		service = PBServiceField.new()
+		service.field = __list_board_portals
+		service.func_ref = Callable(self, "new_list_board_portals")
+		data[__list_board_portals.tag] = service
+		
+		__open_board_portal = PBField.new("open_board_portal", PB_DATA_TYPE.MESSAGE, PB_RULE.OPTIONAL, 13, true, DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE])
+		service = PBServiceField.new()
+		service.field = __open_board_portal
+		service.func_ref = Callable(self, "new_open_board_portal")
+		data[__open_board_portal.tag] = service
+		
 	var data = {}
 	
 	enum PayloadCase {
@@ -2935,6 +3451,8 @@ class ClientMessage:
 		SALVAGE = 9,
 		SELL = 10,
 		VENDOR_BUY = 11,
+		LIST_BOARD_PORTALS = 12,
+		OPEN_BOARD_PORTAL = 13,
 	}
 	var _payload_case: int = 0
 
@@ -2969,6 +3487,10 @@ class ClientMessage:
 		data[10].state = PB_SERVICE_STATE.UNFILLED
 		__vendor_buy.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
 		data[11].state = PB_SERVICE_STATE.UNFILLED
+		__list_board_portals.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[12].state = PB_SERVICE_STATE.UNFILLED
+		__open_board_portal.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[13].state = PB_SERVICE_STATE.UNFILLED
 		__hello.value = Hello.new()
 		return __hello.value
 	
@@ -3003,6 +3525,10 @@ class ClientMessage:
 		data[10].state = PB_SERVICE_STATE.UNFILLED
 		__vendor_buy.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
 		data[11].state = PB_SERVICE_STATE.UNFILLED
+		__list_board_portals.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[12].state = PB_SERVICE_STATE.UNFILLED
+		__open_board_portal.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[13].state = PB_SERVICE_STATE.UNFILLED
 		__input.value = InputFrame.new()
 		return __input.value
 	
@@ -3037,6 +3563,10 @@ class ClientMessage:
 		data[10].state = PB_SERVICE_STATE.UNFILLED
 		__vendor_buy.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
 		data[11].state = PB_SERVICE_STATE.UNFILLED
+		__list_board_portals.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[12].state = PB_SERVICE_STATE.UNFILLED
+		__open_board_portal.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[13].state = PB_SERVICE_STATE.UNFILLED
 		__open_portal.value = OpenPortal.new()
 		return __open_portal.value
 	
@@ -3071,6 +3601,10 @@ class ClientMessage:
 		data[10].state = PB_SERVICE_STATE.UNFILLED
 		__vendor_buy.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
 		data[11].state = PB_SERVICE_STATE.UNFILLED
+		__list_board_portals.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[12].state = PB_SERVICE_STATE.UNFILLED
+		__open_board_portal.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[13].state = PB_SERVICE_STATE.UNFILLED
 		__join_instance.value = JoinInstance.new()
 		return __join_instance.value
 	
@@ -3105,6 +3639,10 @@ class ClientMessage:
 		data[10].state = PB_SERVICE_STATE.UNFILLED
 		__vendor_buy.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
 		data[11].state = PB_SERVICE_STATE.UNFILLED
+		__list_board_portals.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[12].state = PB_SERVICE_STATE.UNFILLED
+		__open_board_portal.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[13].state = PB_SERVICE_STATE.UNFILLED
 		__list_instances.value = ListInstances.new()
 		return __list_instances.value
 	
@@ -3139,6 +3677,10 @@ class ClientMessage:
 		data[10].state = PB_SERVICE_STATE.UNFILLED
 		__vendor_buy.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
 		data[11].state = PB_SERVICE_STATE.UNFILLED
+		__list_board_portals.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[12].state = PB_SERVICE_STATE.UNFILLED
+		__open_board_portal.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[13].state = PB_SERVICE_STATE.UNFILLED
 		__leave_instance.value = LeaveInstance.new()
 		return __leave_instance.value
 	
@@ -3173,6 +3715,10 @@ class ClientMessage:
 		data[10].state = PB_SERVICE_STATE.UNFILLED
 		__vendor_buy.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
 		data[11].state = PB_SERVICE_STATE.UNFILLED
+		__list_board_portals.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[12].state = PB_SERVICE_STATE.UNFILLED
+		__open_board_portal.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[13].state = PB_SERVICE_STATE.UNFILLED
 		__change_class.value = ChangeClass.new()
 		return __change_class.value
 	
@@ -3207,6 +3753,10 @@ class ClientMessage:
 		data[10].state = PB_SERVICE_STATE.UNFILLED
 		__vendor_buy.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
 		data[11].state = PB_SERVICE_STATE.UNFILLED
+		__list_board_portals.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[12].state = PB_SERVICE_STATE.UNFILLED
+		__open_board_portal.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[13].state = PB_SERVICE_STATE.UNFILLED
 		__tier_up.value = TierUp.new()
 		return __tier_up.value
 	
@@ -3241,6 +3791,10 @@ class ClientMessage:
 		data[10].state = PB_SERVICE_STATE.UNFILLED
 		__vendor_buy.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
 		data[11].state = PB_SERVICE_STATE.UNFILLED
+		__list_board_portals.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[12].state = PB_SERVICE_STATE.UNFILLED
+		__open_board_portal.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[13].state = PB_SERVICE_STATE.UNFILLED
 		__salvage.value = Salvage.new()
 		return __salvage.value
 	
@@ -3275,6 +3829,10 @@ class ClientMessage:
 		_payload_case = 10
 		__vendor_buy.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
 		data[11].state = PB_SERVICE_STATE.UNFILLED
+		__list_board_portals.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[12].state = PB_SERVICE_STATE.UNFILLED
+		__open_board_portal.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[13].state = PB_SERVICE_STATE.UNFILLED
 		__sell.value = Sell.new()
 		return __sell.value
 	
@@ -3309,8 +3867,88 @@ class ClientMessage:
 		data[10].state = PB_SERVICE_STATE.UNFILLED
 		data[11].state = PB_SERVICE_STATE.FILLED
 		_payload_case = 11
+		__list_board_portals.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[12].state = PB_SERVICE_STATE.UNFILLED
+		__open_board_portal.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[13].state = PB_SERVICE_STATE.UNFILLED
 		__vendor_buy.value = VendorBuy.new()
 		return __vendor_buy.value
+	
+	var __list_board_portals: PBField
+	func has_list_board_portals() -> bool:
+		return data[12].state == PB_SERVICE_STATE.FILLED
+	func get_list_board_portals() -> ListBoardPortals:
+		return __list_board_portals.value
+	func clear_list_board_portals() -> void:
+		data[12].state = PB_SERVICE_STATE.UNFILLED
+		__list_board_portals.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+	func new_list_board_portals() -> ListBoardPortals:
+		__hello.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[1].state = PB_SERVICE_STATE.UNFILLED
+		__input.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[2].state = PB_SERVICE_STATE.UNFILLED
+		__open_portal.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[3].state = PB_SERVICE_STATE.UNFILLED
+		__join_instance.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[4].state = PB_SERVICE_STATE.UNFILLED
+		__list_instances.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[5].state = PB_SERVICE_STATE.UNFILLED
+		__leave_instance.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[6].state = PB_SERVICE_STATE.UNFILLED
+		__change_class.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[7].state = PB_SERVICE_STATE.UNFILLED
+		__tier_up.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[8].state = PB_SERVICE_STATE.UNFILLED
+		__salvage.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[9].state = PB_SERVICE_STATE.UNFILLED
+		__sell.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[10].state = PB_SERVICE_STATE.UNFILLED
+		__vendor_buy.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[11].state = PB_SERVICE_STATE.UNFILLED
+		data[12].state = PB_SERVICE_STATE.FILLED
+		_payload_case = 12
+		__open_board_portal.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[13].state = PB_SERVICE_STATE.UNFILLED
+		__list_board_portals.value = ListBoardPortals.new()
+		return __list_board_portals.value
+	
+	var __open_board_portal: PBField
+	func has_open_board_portal() -> bool:
+		return data[13].state == PB_SERVICE_STATE.FILLED
+	func get_open_board_portal() -> OpenBoardPortal:
+		return __open_board_portal.value
+	func clear_open_board_portal() -> void:
+		data[13].state = PB_SERVICE_STATE.UNFILLED
+		__open_board_portal.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+	func new_open_board_portal() -> OpenBoardPortal:
+		__hello.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[1].state = PB_SERVICE_STATE.UNFILLED
+		__input.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[2].state = PB_SERVICE_STATE.UNFILLED
+		__open_portal.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[3].state = PB_SERVICE_STATE.UNFILLED
+		__join_instance.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[4].state = PB_SERVICE_STATE.UNFILLED
+		__list_instances.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[5].state = PB_SERVICE_STATE.UNFILLED
+		__leave_instance.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[6].state = PB_SERVICE_STATE.UNFILLED
+		__change_class.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[7].state = PB_SERVICE_STATE.UNFILLED
+		__tier_up.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[8].state = PB_SERVICE_STATE.UNFILLED
+		__salvage.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[9].state = PB_SERVICE_STATE.UNFILLED
+		__sell.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[10].state = PB_SERVICE_STATE.UNFILLED
+		__vendor_buy.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[11].state = PB_SERVICE_STATE.UNFILLED
+		__list_board_portals.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[12].state = PB_SERVICE_STATE.UNFILLED
+		data[13].state = PB_SERVICE_STATE.FILLED
+		_payload_case = 13
+		__open_board_portal.value = OpenBoardPortal.new()
+		return __open_board_portal.value
 	
 	func get_payload_case() -> int:
 		return _payload_case
@@ -3387,6 +4025,18 @@ class ServerMessage:
 		service.func_ref = Callable(self, "new_ledger_result")
 		data[__ledger_result.tag] = service
 		
+		__board_portal_list = PBField.new("board_portal_list", PB_DATA_TYPE.MESSAGE, PB_RULE.OPTIONAL, 9, true, DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE])
+		service = PBServiceField.new()
+		service.field = __board_portal_list
+		service.func_ref = Callable(self, "new_board_portal_list")
+		data[__board_portal_list.tag] = service
+		
+		__open_board_portal_ok = PBField.new("open_board_portal_ok", PB_DATA_TYPE.MESSAGE, PB_RULE.OPTIONAL, 10, true, DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE])
+		service = PBServiceField.new()
+		service.field = __open_board_portal_ok
+		service.func_ref = Callable(self, "new_open_board_portal_ok")
+		data[__open_board_portal_ok.tag] = service
+		
 	var data = {}
 	
 	enum PayloadCase {
@@ -3399,6 +4049,8 @@ class ServerMessage:
 		INSTANCE_LIST = 6,
 		ERROR = 7,
 		LEDGER_RESULT = 8,
+		BOARD_PORTAL_LIST = 9,
+		OPEN_BOARD_PORTAL_OK = 10,
 	}
 	var _payload_case: int = 0
 
@@ -3427,6 +4079,10 @@ class ServerMessage:
 		data[7].state = PB_SERVICE_STATE.UNFILLED
 		__ledger_result.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
 		data[8].state = PB_SERVICE_STATE.UNFILLED
+		__board_portal_list.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[9].state = PB_SERVICE_STATE.UNFILLED
+		__open_board_portal_ok.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[10].state = PB_SERVICE_STATE.UNFILLED
 		__welcome.value = Welcome.new()
 		return __welcome.value
 	
@@ -3455,6 +4111,10 @@ class ServerMessage:
 		data[7].state = PB_SERVICE_STATE.UNFILLED
 		__ledger_result.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
 		data[8].state = PB_SERVICE_STATE.UNFILLED
+		__board_portal_list.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[9].state = PB_SERVICE_STATE.UNFILLED
+		__open_board_portal_ok.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[10].state = PB_SERVICE_STATE.UNFILLED
 		__reject.value = Reject.new()
 		return __reject.value
 	
@@ -3483,6 +4143,10 @@ class ServerMessage:
 		data[7].state = PB_SERVICE_STATE.UNFILLED
 		__ledger_result.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
 		data[8].state = PB_SERVICE_STATE.UNFILLED
+		__board_portal_list.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[9].state = PB_SERVICE_STATE.UNFILLED
+		__open_board_portal_ok.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[10].state = PB_SERVICE_STATE.UNFILLED
 		__snapshot.value = Snapshot.new()
 		return __snapshot.value
 	
@@ -3511,6 +4175,10 @@ class ServerMessage:
 		data[7].state = PB_SERVICE_STATE.UNFILLED
 		__ledger_result.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
 		data[8].state = PB_SERVICE_STATE.UNFILLED
+		__board_portal_list.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[9].state = PB_SERVICE_STATE.UNFILLED
+		__open_board_portal_ok.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[10].state = PB_SERVICE_STATE.UNFILLED
 		__open_portal_ok.value = OpenPortalOk.new()
 		return __open_portal_ok.value
 	
@@ -3539,6 +4207,10 @@ class ServerMessage:
 		data[7].state = PB_SERVICE_STATE.UNFILLED
 		__ledger_result.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
 		data[8].state = PB_SERVICE_STATE.UNFILLED
+		__board_portal_list.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[9].state = PB_SERVICE_STATE.UNFILLED
+		__open_board_portal_ok.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[10].state = PB_SERVICE_STATE.UNFILLED
 		__join_instance_ok.value = JoinInstanceOk.new()
 		return __join_instance_ok.value
 	
@@ -3567,6 +4239,10 @@ class ServerMessage:
 		data[7].state = PB_SERVICE_STATE.UNFILLED
 		__ledger_result.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
 		data[8].state = PB_SERVICE_STATE.UNFILLED
+		__board_portal_list.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[9].state = PB_SERVICE_STATE.UNFILLED
+		__open_board_portal_ok.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[10].state = PB_SERVICE_STATE.UNFILLED
 		__instance_list.value = InstanceList.new()
 		return __instance_list.value
 	
@@ -3595,6 +4271,10 @@ class ServerMessage:
 		_payload_case = 7
 		__ledger_result.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
 		data[8].state = PB_SERVICE_STATE.UNFILLED
+		__board_portal_list.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[9].state = PB_SERVICE_STATE.UNFILLED
+		__open_board_portal_ok.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[10].state = PB_SERVICE_STATE.UNFILLED
 		__error.value = ErrorReply.new()
 		return __error.value
 	
@@ -3623,8 +4303,76 @@ class ServerMessage:
 		data[7].state = PB_SERVICE_STATE.UNFILLED
 		data[8].state = PB_SERVICE_STATE.FILLED
 		_payload_case = 8
+		__board_portal_list.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[9].state = PB_SERVICE_STATE.UNFILLED
+		__open_board_portal_ok.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[10].state = PB_SERVICE_STATE.UNFILLED
 		__ledger_result.value = LedgerResult.new()
 		return __ledger_result.value
+	
+	var __board_portal_list: PBField
+	func has_board_portal_list() -> bool:
+		return data[9].state == PB_SERVICE_STATE.FILLED
+	func get_board_portal_list() -> BoardPortalList:
+		return __board_portal_list.value
+	func clear_board_portal_list() -> void:
+		data[9].state = PB_SERVICE_STATE.UNFILLED
+		__board_portal_list.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+	func new_board_portal_list() -> BoardPortalList:
+		__welcome.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[1].state = PB_SERVICE_STATE.UNFILLED
+		__reject.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[2].state = PB_SERVICE_STATE.UNFILLED
+		__snapshot.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[3].state = PB_SERVICE_STATE.UNFILLED
+		__open_portal_ok.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[4].state = PB_SERVICE_STATE.UNFILLED
+		__join_instance_ok.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[5].state = PB_SERVICE_STATE.UNFILLED
+		__instance_list.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[6].state = PB_SERVICE_STATE.UNFILLED
+		__error.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[7].state = PB_SERVICE_STATE.UNFILLED
+		__ledger_result.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[8].state = PB_SERVICE_STATE.UNFILLED
+		data[9].state = PB_SERVICE_STATE.FILLED
+		_payload_case = 9
+		__open_board_portal_ok.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[10].state = PB_SERVICE_STATE.UNFILLED
+		__board_portal_list.value = BoardPortalList.new()
+		return __board_portal_list.value
+	
+	var __open_board_portal_ok: PBField
+	func has_open_board_portal_ok() -> bool:
+		return data[10].state == PB_SERVICE_STATE.FILLED
+	func get_open_board_portal_ok() -> OpenBoardPortalOk:
+		return __open_board_portal_ok.value
+	func clear_open_board_portal_ok() -> void:
+		data[10].state = PB_SERVICE_STATE.UNFILLED
+		__open_board_portal_ok.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+	func new_open_board_portal_ok() -> OpenBoardPortalOk:
+		__welcome.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[1].state = PB_SERVICE_STATE.UNFILLED
+		__reject.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[2].state = PB_SERVICE_STATE.UNFILLED
+		__snapshot.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[3].state = PB_SERVICE_STATE.UNFILLED
+		__open_portal_ok.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[4].state = PB_SERVICE_STATE.UNFILLED
+		__join_instance_ok.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[5].state = PB_SERVICE_STATE.UNFILLED
+		__instance_list.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[6].state = PB_SERVICE_STATE.UNFILLED
+		__error.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[7].state = PB_SERVICE_STATE.UNFILLED
+		__ledger_result.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[8].state = PB_SERVICE_STATE.UNFILLED
+		__board_portal_list.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[9].state = PB_SERVICE_STATE.UNFILLED
+		data[10].state = PB_SERVICE_STATE.FILLED
+		_payload_case = 10
+		__open_board_portal_ok.value = OpenBoardPortalOk.new()
+		return __open_board_portal_ok.value
 	
 	func get_payload_case() -> int:
 		return _payload_case

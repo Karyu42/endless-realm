@@ -170,7 +170,7 @@ func test_fault_before_commit_leaves_no_partial_state() -> void:
 	assert_eq(l.balance(P, M, HostLedger.GLINT), 1000)
 	assert_false(st.balances.has("S|STANDARD|GLINT"), "no sink entry either")
 	assert_eq(st.write_count, writes)
-	assert_true(st.replay_of("%s:%s:req1" % [P, M]).is_empty())
+	assert_true(st.replay_of(HostLedger.idem_key(P, M, "req1")).is_empty())
 	st.fault_hook = Callable()
 	assert_true(l.tier_up(P, M, "i1", "req1")["ok"])
 
@@ -387,7 +387,7 @@ func test_batch_k_boundaries_and_fault_atomicity() -> void:
 	assert_eq(l.balance(P, M, HostLedger.DUST), dust)
 	assert_eq(l.balance(P, M, HostLedger.GLINT), glint)
 	assert_eq(st.write_count, writes)
-	assert_true(st.replay_of("%s:%s:fault10" % [P, M]).is_empty())
+	assert_true(st.replay_of(HostLedger.idem_key(P, M, "fault10")).is_empty())
 	st.fault_hook = Callable()
 	assert_true(l.tier_up_batch(P, M, "i2", 10, "fault10")["ok"])
 	assert_eq(st.items["i2"]["tier"], 10)
@@ -502,6 +502,44 @@ func test_repeated_request_is_still_gated_by_zone() -> void:
 	assert_true(l.tier_up(P, M, "i1", "r1")["replayed"])
 	assert_true(l.salvage(P, M, "i2", "r2")["replayed"])
 	assert_true(l.vendor_buy(P, M, "v1", "weapon", "thorn", 0, "r3")["replayed"])
+
+
+func test_mismatched_repeat_outside_the_hearth_stays_a_conflict() -> void:
+	var l := _ledger()
+	_fund(l, 1000, 1000)
+	l.register_item("i1", P, M, "weapon", "thorn", 0)
+	l.register_item("i2", P, M, "armor", "ward", 1)
+	assert_true(l.tier_up(P, M, "i1", "m1")["ok"])
+	assert_true(l.salvage(P, M, "i2", "m2")["ok"])
+	var writes: int = l.persistent.write_count
+	# A different payload or command under a used id is a conflict, and the
+	# zone rule does not change that answer.
+	assert_eq(l.tier_up(P, M, "i2", "m1", false, false)["error"], "IDEMPOTENCY_CONFLICT")
+	assert_eq(l.tier_up_batch(P, M, "i1", 2, "m1", false, false)["error"], "IDEMPOTENCY_CONFLICT")
+	assert_eq(l.sell(P, M, "i1", "m1", false, false)["error"], "IDEMPOTENCY_CONFLICT")
+	assert_eq(l.salvage(P, M, "i1", "m2", false, false)["error"], "IDEMPOTENCY_CONFLICT")
+	assert_eq(l.vendor_buy(P, M, "v1", "weapon", "thorn", 0, "m2", false, false)["error"], "IDEMPOTENCY_CONFLICT")
+	# An unused id outside the zone is still just not allowed.
+	assert_eq(l.tier_up(P, M, "i1", "fresh", false, false)["error"], "COMMAND_NOT_ALLOWED")
+	assert_eq(l.persistent.write_count, writes)
+
+
+func test_idempotency_keys_are_unambiguous() -> void:
+	var l := _ledger()
+	# Fields that contain the old separator cannot be made to collide.
+	assert_ne(HostLedger.idem_key("p", M, "x:STANDARD:y"), HostLedger.idem_key("p:STANDARD:x", M, "y"))
+	assert_ne(HostLedger.idem_key("a:1", M, "b"), HostLedger.idem_key("a", M, "1:b"))
+	assert_ne(HostLedger.idem_key("ab", M, "c"), HostLedger.idem_key("a", M, "bc"))
+	assert_eq(HostLedger.idem_key("p", M, "r"), HostLedger.idem_key("p", M, "r"))
+	var crafted: String = "p:STANDARD:x"
+	assert_true(l.open_wallet("p", M))
+	assert_true(l.open_wallet(crafted, M))
+	assert_true(l.grant("p", M, HostLedger.GLINT, 5, "x:STANDARD:y")["ok"])
+	var other: Dictionary = l.grant(crafted, M, HostLedger.GLINT, 7, "y")
+	assert_true(other["ok"], "a different profile is never a repeat")
+	assert_false(other["replayed"])
+	assert_eq(l.balance(crafted, M, HostLedger.GLINT), 7)
+	assert_eq(l.balance("p", M, HostLedger.GLINT), 5)
 
 
 func _store_tx(mode: String, entries: Array, ops: Array = [], key: String = "x1") -> Dictionary:
