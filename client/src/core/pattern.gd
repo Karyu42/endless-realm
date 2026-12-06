@@ -55,6 +55,8 @@ var gap_max: float = 0.0
 var gap_step: float = 0.0
 var gap_shift_max: float = 0.0
 var one_hit_per_target: bool = false
+var emits: int = 0
+var angles_rel_heading: Array[float] = []
 var pairs: int = 0
 var max_length: float = 0.0
 var min_living: int = 0
@@ -158,6 +160,11 @@ static func from_json(d: Dictionary) -> PatternDef:
 	p.gap_step = float(d.get("gap_step", 0.0))
 	p.gap_shift_max = float(d.get("gap_shift_max", 0.0))
 	p.one_hit_per_target = bool(d.get("one_hit_per_target", false))
+	p.emits = int(d.get("emits", 0))
+	var rel_raw: Variant = d.get("angles_rel_heading_deg", [])
+	if rel_raw is Array:
+		for item in rel_raw:
+			p.angles_rel_heading.append(float(item))
 	p.pairs = int(d.get("pairs", 0))
 	p.max_length = float(d.get("max_length", 0.0))
 	p.min_living = int(d.get("min_living", 0))
@@ -207,6 +214,8 @@ func emit(seed: int, origin_x: float, origin_y: float, aim_rad: float, volley_in
 			if b.pattern_id == "":
 				b.pattern_id = id
 		return bullets
+	if type == "line_drop":
+		return _emit_line_drop(origin_x, origin_y, aim_rad)
 	if type == "burst":
 		return _emit_burst(seed, origin_x, origin_y, aim_rad, volley_index)
 	var base: float = _base_angle(aim_rad, volley_index)
@@ -216,6 +225,15 @@ func emit(seed: int, origin_x: float, origin_y: float, aim_rad: float, volley_in
 	if type == "spiral":
 		return _emit_spiral(origin_x, origin_y, base, volley_index)
 	return _emit_fan(origin_x, origin_y, base)
+
+
+## One emit of a line_drop: a bullet per relative angle, from the source's
+## position, measured from its heading (`aim_rad`).
+func _emit_line_drop(ox: float, oy: float, heading: float) -> Array[PatternBullet]:
+	var out: Array[PatternBullet] = []
+	for i in angles_rel_heading.size():
+		out.append(_bullet(i, heading + deg_to_rad(angles_rel_heading[i]), ox, oy))
+	return out
 
 
 func _base_angle(aim_rad: float, volley_index: int) -> float:

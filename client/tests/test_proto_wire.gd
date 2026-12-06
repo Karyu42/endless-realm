@@ -302,3 +302,77 @@ func test_old_snapshot_has_no_telegraphs_and_unknown_body_is_skipped() -> void:
 	var t = PB.Telegraph.new()
 	assert_eq(t.from_bytes(PackedByteArray([0x32, 0x02, 0x08, 0x01])), PB.PB_ERR.NO_ERRORS)
 	assert_false(t.has_beam() or t.has_echo() or t.has_wall() or t.has_cell() or t.has_tether())
+const GOLDEN_LIST_BOARD_PORTALS := "6200"
+const GOLDEN_OPEN_BOARD_PORTAL := "6a140a10686f6c6c6f776d6572655f7661756c741064"
+const GOLDEN_BOARD_PORTAL_LIST := "4a390a120a10686f6c6c6f776d6572655f7661756c74122308071210686f6c6c6f776d6572655f7661756c741864200a280a3004380150e0125803"
+const GOLDEN_OPEN_BOARD_PORTAL_OK := "521608071210686f6c6c6f776d6572655f7661756c741864"
+
+
+func test_list_board_portals_round_trip_matches_go() -> void:
+	var m = PB.ClientMessage.new()
+	m.new_list_board_portals()
+	assert_eq(m.to_bytes().hex_encode(), GOLDEN_LIST_BOARD_PORTALS, "encodes like Go")
+	var d = PB.ClientMessage.new()
+	assert_eq(d.from_bytes(GOLDEN_LIST_BOARD_PORTALS.hex_decode()), PB.PB_ERR.NO_ERRORS)
+	assert_true(d.has_list_board_portals())
+
+
+func test_open_board_portal_round_trip_matches_go() -> void:
+	var m = PB.ClientMessage.new()
+	var req = m.new_open_board_portal()
+	req.set_dungeon_id("hollowmere_vault")
+	req.set_m100(100)
+	assert_eq(m.to_bytes().hex_encode(), GOLDEN_OPEN_BOARD_PORTAL, "encodes like Go")
+	var d = PB.ClientMessage.new()
+	assert_eq(d.from_bytes(GOLDEN_OPEN_BOARD_PORTAL.hex_decode()), PB.PB_ERR.NO_ERRORS)
+	assert_true(d.has_open_board_portal())
+	assert_eq(d.get_open_board_portal().get_dungeon_id(), "hollowmere_vault")
+	assert_eq(d.get_open_board_portal().get_m100(), 100)
+
+
+func test_board_portal_list_round_trip_matches_go() -> void:
+	var m = PB.ServerMessage.new()
+	var listing = m.new_board_portal_list()
+	listing.add_dungeons().set_dungeon_id("hollowmere_vault")
+	var entry = listing.add_portals()
+	entry.set_portal_id(7)
+	entry.set_dungeon_id("hollowmere_vault")
+	entry.set_m100(100)
+	entry.set_base_level(10)
+	entry.set_content_level(10)
+	entry.set_capacity(4)
+	entry.set_admitted_count(1)
+	entry.set_expire_tick(2400)
+	entry.set_instance(3)
+	assert_eq(m.to_bytes().hex_encode(), GOLDEN_BOARD_PORTAL_LIST, "encodes like Go")
+	var d = PB.ServerMessage.new()
+	assert_eq(d.from_bytes(GOLDEN_BOARD_PORTAL_LIST.hex_decode()), PB.PB_ERR.NO_ERRORS)
+	assert_true(d.has_board_portal_list())
+	var got = d.get_board_portal_list()
+	assert_eq(got.get_dungeons()[0].get_dungeon_id(), "hollowmere_vault")
+	var e = got.get_portals()[0]
+	assert_eq(e.get_portal_id(), 7)
+	assert_eq(e.get_dungeon_id(), "hollowmere_vault")
+	assert_eq(e.get_m100(), 100)
+	assert_eq(e.get_base_level(), 10)
+	assert_eq(e.get_content_level(), 10)
+	assert_eq(e.get_capacity(), 4)
+	assert_eq(e.get_admitted_count(), 1)
+	assert_false(e.get_found())
+	assert_eq(e.get_expire_tick(), 2400)
+	assert_eq(e.get_instance(), 3)
+
+
+func test_open_board_portal_ok_round_trip_matches_go() -> void:
+	var m = PB.ServerMessage.new()
+	var ok = m.new_open_board_portal_ok()
+	ok.set_portal_id(7)
+	ok.set_dungeon_id("hollowmere_vault")
+	ok.set_m100(100)
+	assert_eq(m.to_bytes().hex_encode(), GOLDEN_OPEN_BOARD_PORTAL_OK, "encodes like Go")
+	var d = PB.ServerMessage.new()
+	assert_eq(d.from_bytes(GOLDEN_OPEN_BOARD_PORTAL_OK.hex_decode()), PB.PB_ERR.NO_ERRORS)
+	assert_true(d.has_open_board_portal_ok())
+	assert_eq(d.get_open_board_portal_ok().get_portal_id(), 7)
+	assert_eq(d.get_open_board_portal_ok().get_dungeon_id(), "hollowmere_vault")
+	assert_eq(d.get_open_board_portal_ok().get_m100(), 100)

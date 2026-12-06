@@ -384,6 +384,28 @@ if enemies_path.exists():
     }
 dungeons_dir = root / "dungeons"
 
+
+def check_summon_refs(enemies, known_ids, where="enemies.json"):
+    """Messages for sequence `summon` steps whose `enemy` is not an enemies.json id."""
+    msgs = []
+    for e in enemies or []:
+        if not isinstance(e, dict):
+            continue
+        ai = e.get("ai") if isinstance(e.get("ai"), dict) else {}
+        for i, step in enumerate(ai.get("steps") or []):
+            if isinstance(step, dict) and step.get("action") == "summon":
+                sid = step.get("enemy")
+                if sid not in known_ids:
+                    msgs.append(f"{where}: {e.get('id')}.ai.steps[{i}] summons unknown enemy {sid!r}")
+    return msgs
+
+
+if enemies_path.exists():
+    for m in check_summon_refs(enemies_doc.get("enemies"), enemy_ids):
+        err(m)
+    if check_summon_refs([{"id": "x", "ai": {"steps": [{"action": "summon", "enemy": "zz"}]}}], enemy_ids) == []:
+        err("check_summon_refs accepted an unknown summon enemy id")
+
 # --- dungeon-2 SE-6: pattern types, found-portal dungeon, dungeon file ids ---
 # The pattern type table: content-v0.1 §5 plus the additions in dungeon-2 §3.
 # `patterns.schema.json` still decides which of these a file may use today.
@@ -408,6 +430,9 @@ PATTERN_TYPE_FIELDS = {
     },
     "burst": _PATTERN_BASE_FIELDS | {
         "child", "interval_ticks", "repeats", "reaim", "angle_offset_per_repeat_deg",
+    },
+    "line_drop": _PATTERN_BASE_FIELDS | _PATTERN_SHOT_FIELDS | {
+        "angles_rel_heading_deg", "emit_interval_ticks", "emits",
     },
     "hazard": _PATTERN_BASE_FIELDS | {
         "damage_key", "duration_ticks", "max_targets", "placement", "radius", "shape",
@@ -491,13 +516,8 @@ def check_dungeon_doc(doc, stem, enemy_ids):
 # waiting on the claim named here. An id in this set may be unresolved; any other roster or elite
 # id must resolve (§7 test 5). Remove an id once its row lands: it then resolves like the rest.
 WILDS_ENEMY_IDS_PENDING = frozenset({
-    # G-OW1 (client/ow-enemies, #158)
-    "brine_skitter", "undertow_hulk", "briarhorn_stag", "gravelamp_sexton",
     # dungeon-2 GE-6 (client/orrery-trash, #155)
     "lumen_eel", "mirror_cantor", "gearclaw_crab", "spyglass_sentry", "glasswater_seer",
-    # content §2.2 Verdant enemies and the Matron: no enemies.json rows yet (they need the charge,
-    # kite and dive AI of content §3)
-    "mossback_boar", "reedling_slinger", "thornwing_harrier", "mirebell_matron",
 })
 
 
