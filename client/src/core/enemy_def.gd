@@ -36,6 +36,8 @@ var on_death_pattern_id: String = ""
 var party_scaling: String = "normal"
 var target_rule: String = ""
 var phases: Array[Dictionary] = []
+## ai.steps for ai.type "sequence"; each step is the packed dictionary.
+var steps: Array[Dictionary] = []
 var _ai_fields: Dictionary = {}
 
 
@@ -77,6 +79,11 @@ static func from_json(d: Dictionary) -> EnemyDef:
 		if e._ai_fields.has("sidestep_duration_ticks"):
 			e.sidestep_duration_ticks = int(ai.get("sidestep_duration_ticks", 10))
 		e.on_death_pattern_id = String(ai.get("on_death_pattern", ""))
+		var raw_steps: Variant = ai.get("steps", [])
+		if raw_steps is Array:
+			for step in raw_steps:
+				if step is Dictionary:
+					e.steps.append(step)
 	e.party_scaling = String(d.get("party_scaling", "normal"))
 	e.target_rule = String(d.get("target_rule", ""))
 	var raw_phases: Variant = d.get("phases", [])
@@ -85,6 +92,10 @@ static func from_json(d: Dictionary) -> EnemyDef:
 			if phase is Dictionary:
 				e.phases.append(phase)
 	return e
+
+
+func is_sequence() -> bool:
+	return ai_type == "sequence"
 
 
 func is_rooted() -> bool:
@@ -107,6 +118,11 @@ func pattern_ids() -> PackedStringArray:
 	if on_death_pattern_id != "" and not seen.has(on_death_pattern_id):
 		out.append(on_death_pattern_id)
 		seen[on_death_pattern_id] = true
+	for step in steps:
+		var step_pid: String = String(step.get("pattern", ""))
+		if step_pid != "" and not seen.has(step_pid):
+			out.append(step_pid)
+			seen[step_pid] = true
 	for phase in phases:
 		var loops: Variant = phase.get("loops", [])
 		if loops is Array:

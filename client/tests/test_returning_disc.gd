@@ -316,7 +316,7 @@ func test_a_disc_survives_a_wilds_pack_reset() -> void:
 # --- the other classes keep their code paths ------------------------------------
 
 func test_other_classes_still_fire_the_generic_shot() -> void:
-	for class_id in ["thornguard", "gleamwright"]:
+	for class_id in ["thornguard", "kilnsworn"]:
 		var sim := _sim(class_id)
 		sim.apply_input(1, _intent(1, true))
 		sim.step()

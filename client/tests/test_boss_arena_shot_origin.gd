@@ -237,3 +237,35 @@ func test_after_the_seal_shots_from_either_side_behave_as_before() -> void:
 	assert_true(sim.arena_sealed(), "the seal stays on")
 	assert_lt(boss.hp, hp, "post-seal doorway shots are unchanged")
 	assert_gt(int(sim._boss_damage_by.get(second, 0)), 0, "the doorway shooter is credited")
+
+
+func test_a_direct_hurt_from_outside_the_arena_does_not_seal() -> void:
+	# The test-helper path follows the same pre-seal rule as a projectile:
+	# a shooter outside the arena (doorway tiles included) neither damages
+	# the boss nor starts the seal, so an empty arena cannot seal-and-lift
+	# in the same tick.
+	var ctx := _setup(func(def): return _doorway(def))
+	var sim: LocalSim = ctx["sim"]
+	var boss: EnemyState = ctx["boss"]
+	# No keeper: the arena is empty, so a seal would lift on the next step.
+	var start_hp: int = boss.hp
+	assert_true(sim._is_outside_boss_arena(_doorway(ctx["def"]).x, 6.0))
+	sim.hurt_enemy(boss.id, 50, ctx["pid"])
+	assert_eq(boss.hp, start_hp, "no damage from a direct hurt outside the arena")
+	assert_false(sim.arena_sealed(), "no seal")
+	assert_eq(boss.seal_tick, -1)
+	assert_true(boss.damaged_by.is_empty())
+	sim.step()
+	assert_eq(boss.hp, start_hp)
+	assert_false(sim.arena_sealed())
+	assert_eq(boss.seal_tick, -1)
+	assert_lt(sim._boss_untouched_until, 0, "the empty-arena lift did not run")
+	# The same helper from just inside still damages and seals.
+	_add_keeper(sim, ctx["def"])
+	_place(sim, ctx["pid"], _inside(ctx["def"]))
+	sim.hurt_enemy(boss.id, 50, ctx["pid"])
+	assert_lt(boss.hp, start_hp)
+	assert_true(sim.arena_sealed())
+	assert_gte(boss.seal_tick, 0)
+	assert_true(boss.damaged_by.has(ctx["pid"]))
+

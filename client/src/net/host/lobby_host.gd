@@ -117,6 +117,7 @@ class HostConn:
 	var error_window_start: int = 0
 	var errors_in_window: int = 0
 	var last_instance_list_tick: int = -1000
+	var last_board_list_tick: int = -1000
 	## Last tick a ChangeClass from this peer was considered.
 	var last_change_class_tick: int = -1000
 
@@ -258,8 +259,8 @@ class HostPlayer:
 	## otherwise; {} once applied.
 	var restore_ability: Dictionary = {}
 	var imported_character := PackedByteArray()
-	## After a collapse during the Standard death wait: no sim body and no
-	## world position until the original respawn tick.
+	## No sim body and no world position until the Standard respawn tick:
+	## a collapse during the wait, or a rejoin before the deadline.
 	var unplaced: bool = false
 	var unplaced_carry: PlayerCarry = null
 	var unplaced_max_hp: int = 0
@@ -364,12 +365,16 @@ const GATE_COOLDOWN_TICKS: int = 5 * SimConstants.TICK_HZ
 ## vision §6.1 rule 10: after a character opens a portal, they wait this
 ## long before opening another, in any dungeon.
 const OPEN_PORTAL_COOLDOWN_TICKS: int = 60 * SimConstants.TICK_HZ
-## Hearth board entrances, clear of the gate at (8, 2) and the arrival at (8, 4).
-const HEARTH_BOARD := Vector2(12.0, 10.0)
-## Floor slots for board entrances: 1.5 tiles apart, on the Hearth floor, clear of the gate and arrival.
-const BOARD_SLOT_COLUMNS: Array[int] = [0, 1, 2, -1, -2, -3, -4, -5, -6]
-const BOARD_SLOT_ROWS: int = 4
+## The portal board in the Hearth (matches data/hearth.json's portal_board).
+const HEARTH_BOARD := Vector2(8.0, 11.0)
+## Landmark footprints entrances keep clear of: gate, vendor, stash, board, practice door.
+const HEARTH_KEEP_CLEAR: Array = [
+	[Vector2(8.0, 2.0), 1.0], [Vector2(3.5, 7.0), 1.0], [Vector2(12.5, 7.0), 1.0],
+	[Vector2(8.0, 11.0), 1.2], [Vector2(13.0, 12.5), 1.2]]
+const BOARD_ENTRANCE_RADIUS := 0.75
+## Floor slots for board entrances sit on a 1.5-tile grid.
 const BOARD_SLOT_SPACING := 1.5
+var _board_slots: Array[Vector2] = []
 var _instance_by_portal: Dictionary = {}  # portal_key -> HostInstance
 var portal_rejections: int = 0
 var catalog: DataCatalog
@@ -384,6 +389,11 @@ var _ability_stash_order: Array[String] = []
 ## Host-session Standard respawn deadlines, keyed by the same identity as
 ## the rejoin store. A dropped rejoin snapshot does not drop these.
 var _pending_respawns: Dictionary = {}
+## Insertion order of _pending_respawns, so ready records can be pruned
+## when the store would otherwise grow without bound.
+var _pending_respawn_order: Array[String] = []
+## Test hook: the next Hearth seat is refused once, then this is cleared.
+var refuse_next_hearth_seat: bool = false
 ## Overworld player ids this host issued that are still in use: a player in
 ## the lobby or a rejoin snapshot. Only these are ever re-added. Bounded by
 ## the lobby plus MAX_ABILITY_STASH; pruned on leave, eviction and stop().
@@ -528,16 +538,35 @@ func place_in_hearth_for_test(player_id: int) -> bool:
 	return p != null and not p.is_lingering() and _enter_hearth(p)
 
 
+## True when the player is in the Hearth and within accept range of the board.
+func _at_portal_board(p: HostPlayer) -> bool:
+	if p == null or p.is_lingering() or p.instance != hearth:
+		return false
+	var body := hearth.sim.get_player(p.sim_id)
+	var sc := hearth.sim.scaling()
+	if body == null or sc == null:
+		return false
+	return sc.in_accept_range(SimConstants.interact_distance(body.x, body.y, HEARTH_BOARD.x, HEARTH_BOARD.y))
+
+
+func _board_command_refusal(p: HostPlayer) -> Array:
+	if p == null or p.is_lingering() or p.instance != hearth:
+		return [PB.ErrorCode.COMMAND_NOT_ALLOWED, "the portal board is only in the Hearth"]
+	if not _at_portal_board(p):
+		return [PB.ErrorCode.COMMAND_NOT_ALLOWED, "you are not close enough to the portal board"]
+	return [0, ""]
+
+
 ## Opens a dungeon entrance from the Hearth board (vision §6.1 rule 10).
 ## The reserved OpenPortal command stays refused. Sigil payment is a later claim.
 ## Returns [ErrorCode or 0, reason, portal_id].
 func open_board_portal(player_id: int, dungeon_id: String, m100: int = 100) -> Array:
 	var p := _find_player(player_id)
-	if p == null or p.is_lingering() or p.instance != hearth:
-		var who: HostPlayer = p
-		if who != null:
-			_reject_portal(who, PB.ErrorCode.COMMAND_NOT_ALLOWED, "the portal board is only in the Hearth")
-		return [PB.ErrorCode.COMMAND_NOT_ALLOWED, "the portal board is only in the Hearth", 0]
+	var place := _board_command_refusal(p)
+	if int(place[0]) != 0:
+		if p != null:
+			_reject_portal(p, int(place[0]), String(place[1]))
+		return [place[0], place[1], 0]
 	var def: DungeonDef = catalog.dungeon(dungeon_id) if catalog != null else null
 	if def == null:
 		_reject_portal(p, PB.ErrorCode.INSTANCE_NOT_FOUND, "dungeon is not available")
@@ -586,16 +615,36 @@ func open_board_portal(player_id: int, dungeon_id: String, m100: int = 100) -> A
 
 
 func _board_slot_count() -> int:
-	return BOARD_SLOT_COLUMNS.size() * BOARD_SLOT_ROWS
+	return _board_slot_table().size()
 
 
 func _board_slot_position(slot: int) -> Vector2:
-	var cols := BOARD_SLOT_COLUMNS.size()
-	var col: int = BOARD_SLOT_COLUMNS[slot % cols]
-	var row: int = slot / cols
-	return Vector2(
-		HEARTH_BOARD.x + float(col) * BOARD_SLOT_SPACING,
-		HEARTH_BOARD.y + float(row) * BOARD_SLOT_SPACING)
+	return _board_slot_table()[slot]
+
+
+## Grid cells on the Hearth floor clear of every landmark, nearest the board first.
+func _board_slot_table() -> Array[Vector2]:
+	if not _board_slots.is_empty():
+		return _board_slots
+	var cells: Array[Vector2] = []
+	for j in range(5):
+		for i in range(9):
+			var at := Vector2(2.0 + BOARD_SLOT_SPACING * float(i), 9.0 + BOARD_SLOT_SPACING * float(j))
+			if at.y > HEARTH_SIZE - 1.0:
+				continue
+			var clear := true
+			for row in HEARTH_KEEP_CLEAR:
+				if at.distance_to(row[0]) < float(row[1]) + BOARD_ENTRANCE_RADIUS + 0.05:
+					clear = false
+					break
+			if clear:
+				cells.append(at)
+	cells.sort_custom(func(a: Vector2, b: Vector2) -> bool:
+		var da := a.distance_to(HEARTH_BOARD)
+		var db := b.distance_to(HEARTH_BOARD)
+		return da < db if not is_equal_approx(da, db) else (a.y < b.y if a.y != b.y else a.x < b.x))
+	_board_slots = cells
+	return _board_slots
 
 
 ## Lowest slot not held by an entrance still in the Hearth, or -1 when full.
@@ -669,6 +718,65 @@ func _live_board_portal_count() -> int:
 			continue
 		n += 1
 	return n
+
+
+func _on_list_board_portals(c: HostConn) -> void:
+	if tick - c.last_board_list_tick < SimConstants.TICK_HZ / 2:
+		return
+	c.last_board_list_tick = tick
+	var p: HostPlayer = c.player
+	var place := _board_command_refusal(p)
+	if int(place[0]) != 0:
+		_send_error(c, int(place[0]), String(place[1]))
+		return
+	c.ws.put_packet(_encode_board_portal_list())
+
+
+func _on_open_board_portal(c: HostConn, dungeon_id: String, m100: int) -> void:
+	var p: HostPlayer = c.player
+	var result: Array = open_board_portal(p.id if p != null else 0, dungeon_id, m100)
+	if int(result[0]) != 0:
+		return
+	var out = PB.ServerMessage.new()
+	var ok = out.new_open_board_portal_ok()
+	ok.set_portal_id(int(result[2]))
+	ok.set_dungeon_id(dungeon_id)
+	ok.set_m100(m100)
+	c.ws.put_packet(out.to_bytes())
+
+
+func _encode_board_portal_list() -> PackedByteArray:
+	var msg = PB.ServerMessage.new()
+	var listing = msg.new_board_portal_list()
+	if catalog != null:
+		var ids: Array = catalog.dungeons.keys()
+		ids.sort()
+		for did in ids:
+			var choice = listing.add_dungeons()
+			choice.set_dungeon_id(String(did))
+	for value in _portal_records.values():
+		var rec: PortalRecord = value
+		# A board entrance stays in the list while it holds a floor slot,
+		# including after its lifetime if a live instance still uses it.
+		# Closed entrances stay listed while they still hold a floor slot.
+		if not rec.is_board or rec.board_slot < 0 or rec.persistent:
+			continue
+		var portal: PortalSnapshot = rec.source.sim.portal_by_id(rec.portal_id) if rec.source != null and rec.source.sim != null else null
+		if portal == null:
+			continue
+		var entry = listing.add_portals()
+		entry.set_portal_id(portal.id)
+		entry.set_dungeon_id(portal.dungeon_id)
+		entry.set_m100(portal.m100)
+		entry.set_base_level(portal.base_level)
+		entry.set_content_level(portal.content_level)
+		entry.set_capacity(rec.capacity)
+		entry.set_admitted_count(_admitted_count(rec))
+		entry.set_closed(_entrance_closed(rec))
+		entry.set_expire_tick(rec.created_tick + _entrance_lifetime_ticks(rec))
+		if rec.instance != null:
+			entry.set_instance(rec.instance.index)
+	return msg.to_bytes()
 
 
 ## Moves a body into the Hearth, carrying the character. `respawn` is the
@@ -1019,6 +1127,7 @@ func stop() -> void:
 	_issued_player_ids.clear()
 	_ability_stash_order.clear()
 	_pending_respawns.clear()
+	_pending_respawn_order.clear()
 	_tcp.stop()
 
 
@@ -1574,6 +1683,11 @@ func _on_packet(c: HostConn, data: PackedByteArray) -> void:
 		if tick - c.last_instance_list_tick >= SimConstants.TICK_HZ / 2:
 			c.last_instance_list_tick = tick
 			c.ws.put_packet(_encode_instance_list(c.player))
+	elif c.player != null and msg.has_list_board_portals():
+		_on_list_board_portals(c)
+	elif c.player != null and msg.has_open_board_portal():
+		var req = msg.get_open_board_portal()
+		_on_open_board_portal(c, String(req.get_dungeon_id()), int(req.get_m100()))
 	elif c.player != null and msg.has_change_class():
 		_on_change_class(c, String(msg.get_change_class().get_class_id()))
 	elif c.player != null and (msg.has_tier_up() or msg.has_salvage() \
@@ -1581,8 +1695,8 @@ func _on_packet(c: HostConn, data: PackedByteArray) -> void:
 		_on_ledger_command(c, msg)
 	elif c.player != null and (msg.has_open_portal() or msg.has_join_instance() \
 			or msg.has_leave_instance()):
-		# vision §6.1 rule 11: entry only at an entrance portal, no command
-		# to leave an instance, portals are opened in the world.
+		# vision §6.1 rule 11: entry only at an entrance portal, JoinInstance
+		# by id stays disabled, and the reserved OpenPortal command stays refused.
 		_send_error(c, PB.ErrorCode.COMMAND_NOT_ALLOWED, "command is not allowed")
 
 
@@ -1736,9 +1850,14 @@ func _add_player(character: Variant = null, identity: String = "", ready_if_new:
 		p.id = sim.alloc_player_id()
 	_issued_player_ids[p.id] = true
 	if not saved_usable:
+		var had_pending := identity != "" and _pending_respawns.has(identity)
 		var pending_seat := _seat_pending_respawn(p, character, class_id, identity, arrival_class)
 		if pending_seat != null:
 			return pending_seat
+		if had_pending:
+			# A refused pending seat must not fall through to a fresh join.
+			_rollback_seat(p, takes_builtin)
+			return null
 	if to_hearth:
 		return _seat_in_hearth(p, character, class_id, saved, identity, arrival_class)
 	# vision §7.1: a join with no body in the Wilds to continue (a fresh
@@ -1818,9 +1937,17 @@ func _add_player(character: Variant = null, identity: String = "", ready_if_new:
 ## progression, HP, Focus and cooldown (adjusted only for the time since)
 ## are restored after the step that adds it, then the class-change arrival
 ## and the Hearth entry follow (_finish_arrival).
+## A rejoin still inside the death wait is not seated here: it has no world
+## position until the original deadline (_seat_unplaced_waiting).
 func _seat_in_hearth(p: HostPlayer, character: Variant, class_id: String, saved: Dictionary,
 		identity: String, arrival_class: String) -> HostPlayer:
 	var dead := int(saved.get("hp", -1)) == 0
+	if dead and p.respawn_tick > tick:
+		return _seat_unplaced_waiting(p, character, class_id, saved, identity, arrival_class)
+	if refuse_next_hearth_seat:
+		refuse_next_hearth_seat = false
+		_rollback_seat(p, false)
+		return null
 	if not hearth.sim_ids.has(p.id):
 		hearth.sim_ids[p.id] = hearth.sim.alloc_player_id()
 	var sid: int = int(hearth.sim_ids[p.id])
@@ -1835,11 +1962,9 @@ func _seat_in_hearth(p: HostPlayer, character: Variant, class_id: String, saved:
 		return null
 	if dead and class_id != String(saved.get("class_id", class_id)):
 		p.restore_ability = CONSERVATIVE  # the old class's cooldown does not carry
-	var waiting := dead and p.respawn_tick > tick
-	p.arrival = {"hp": 0 if waiting else (FULL_HP if dead or saved.get("respawn_ready", false) else p.restore_hp),
-			"class_id": arrival_class, "hearth_entry": not waiting}
-	if not waiting:
-		p.respawn_tick = -1
+	p.arrival = {"hp": FULL_HP if dead or saved.get("respawn_ready", false) else p.restore_hp,
+			"class_id": arrival_class, "hearth_entry": true}
+	p.respawn_tick = -1
 	p.restore_hp = -1
 	p.instance = hearth
 	p.sim_id = sid
@@ -1849,6 +1974,7 @@ func _seat_in_hearth(p: HostPlayer, character: Variant, class_id: String, saved:
 	p.y = HEARTH_ARRIVAL.y
 	_ability_stash.erase(identity)
 	_ability_stash_order.erase(identity)
+	_forget_pending_respawn(identity)
 	p.join_tick = tick
 	players.append(p)
 	return p
@@ -2050,7 +2176,7 @@ func _end_linger(p: HostPlayer) -> void:
 ## that died there respawns in the Hearth at full HP in the new class.
 ## False if there is no body to carry (the player then leaves as usual).
 func _class_change_arrival(p: HostPlayer) -> bool:
-	var cls := p.pending_class_id
+	var cls: String = p.pending_class_id
 	p.pending_class_id = ""
 	var body := p.instance.sim.get_player(p.sim_id)
 	if body == null:
@@ -2158,6 +2284,8 @@ func _remember_pending_respawn(identity: String, saved: Dictionary) -> void:
 	var ready := bool(saved.get("respawn_ready", false))
 	if deadline < 0 and not ready:
 		return
+	if _pending_respawns.has(identity):
+		_pending_respawn_order.erase(identity)
 	_pending_respawns[identity] = {
 		"respawn_tick": deadline,
 		"death_event_tick": int(saved.get("death_event_tick", -1)),
@@ -2165,6 +2293,8 @@ func _remember_pending_respawn(identity: String, saved: Dictionary) -> void:
 		"class_id": String(saved.get("class_id", "")),
 		"open_portal_ready_tick": int(saved.get("open_portal_ready_tick", 0)),
 	}
+	_pending_respawn_order.append(identity)
+	_prune_ready_pending_respawns()
 
 
 func _mark_pending_respawn_ready(identity: String) -> void:
@@ -2173,10 +2303,35 @@ func _mark_pending_respawn_ready(identity: String) -> void:
 	var rec: Dictionary = _pending_respawns[identity]
 	rec["respawn_tick"] = -1
 	rec["respawn_ready"] = true
+	_prune_ready_pending_respawns()
+
+
+## Drops the host-session record once a rejoin of this identity is seated,
+## so the deadline lives only on the player and is not counted again.
+func _forget_pending_respawn(identity: String) -> void:
+	if identity != "":
+		_pending_respawns.erase(identity)
+		_pending_respawn_order.erase(identity)
+
+
+## Drops the oldest ready records if they exceed the rejoin-store cap.
+## Waiting deadlines are not evicted.
+func _prune_ready_pending_respawns() -> void:
+	var ready: Array[String] = []
+	for key in _pending_respawn_order:
+		var rec: Dictionary = _pending_respawns.get(key, {})
+		if bool(rec.get("respawn_ready", false)):
+			ready.append(key)
+	var overflow := ready.size() - MAX_ABILITY_STASH
+	if overflow <= 0:
+		return
+	for i in range(overflow):
+		_forget_pending_respawn(ready[i])
 
 
 ## A rejoin whose snapshot was dropped but whose Standard respawn is still
-## pending (or already ready) waits out the original deadline in the Hearth.
+## pending (or already ready) waits out the original deadline with no world
+## position, or arrives in the Hearth at once if the deadline has passed.
 func _seat_pending_respawn(p: HostPlayer, character: Variant, class_id: String, identity: String,
 		arrival_class: String) -> HostPlayer:
 	if identity == "" or not _pending_respawns.has(identity):
@@ -2194,9 +2349,8 @@ func _seat_pending_respawn(p: HostPlayer, character: Variant, class_id: String, 
 	var saved := {"hp": 0, "respawn_ready": ready, "class_id": class_id}
 	if ready:
 		p.respawn_tick = -1
-	var seated := _seat_in_hearth(p, character, class_id, saved, identity, arrival_class)
-	_pending_respawns.erase(identity)
-	return seated
+	# The pending record is dropped only if the seat succeeds.
+	return _seat_in_hearth(p, character, class_id, saved, identity, arrival_class)
 
 
 ## Logout of a connected character with no sim body. No linger; the deadline
@@ -2969,7 +3123,11 @@ func _respawn_dead() -> void:
 		if p.respawn_tick < 0 or tick < p.respawn_tick:
 			continue
 		if p.is_unplaced() or p.instance == null:
-			if _enter_hearth(p, true):
+			var cls: String = p.pending_class_id
+			p.pending_class_id = ""
+			if cls == "":
+				cls = p.class_id
+			if _enter_hearth(p, true, cls):
 				respawns += 1
 			continue
 		var body: SimPlayerState = p.instance.sim.get_player(p.sim_id)
@@ -2977,6 +3135,55 @@ func _respawn_dead() -> void:
 			continue
 		if _enter_hearth(p, true):
 			respawns += 1
+
+
+## Mid-wait rejoin of a dead character: no position in any sim until the
+## original deadline, same as a collapse during the wait. The client keeps
+## the death-screen view; a requested class change is applied at respawn.
+func _seat_unplaced_waiting(p: HostPlayer, character: Variant, class_id: String, saved: Dictionary,
+		identity: String, arrival_class: String) -> HostPlayer:
+	p.character = character
+	p.class_id = class_id
+	p.instance = null
+	p.sim_id = 0
+	p.in_sim = false
+	p.unplaced = true
+	p.hp = 0
+	p.x = 0.0
+	p.y = 0.0
+	p.arrival = {}
+	p.restore_hp = -1
+	if arrival_class != "":
+		p.pending_class_id = arrival_class
+	p.unplaced_carry = _carry_from_saved(p, class_id, saved)
+	# Progression is already on unplaced_carry; drop stale restores so they
+	# cannot overwrite the Standard respawn on the next tick.
+	p.restore_ability = {}
+	p.restore_progression = {}
+	var level := p.unplaced_carry.level if p.unplaced_carry != null else 1
+	p.unplaced_max_hp = _class_max_hp(class_id, level)
+	_ability_stash.erase(identity)
+	_ability_stash_order.erase(identity)
+	_forget_pending_respawn(identity)
+	p.join_tick = tick
+	players.append(p)
+	return p
+
+
+## Progression held for a later Standard respawn, from the rejoin snapshot.
+func _carry_from_saved(p: HostPlayer, class_id: String, saved: Dictionary) -> PlayerCarry:
+	var carry := PlayerCarry.new()
+	carry.player_id = p.id
+	carry.class_id = class_id
+	carry.hp = 0
+	var fields: Dictionary = p.restore_progression
+	if fields.is_empty() and saved.get("progression") is Dictionary:
+		fields = saved["progression"]
+	if not fields.is_empty():
+		_apply_progression(carry, fields)
+		if carry.class_id == "":
+			carry.class_id = class_id
+	return carry
 
 
 func _move_waiting_to_hearth(p: HostPlayer, class_id: String = "") -> bool:
@@ -3000,7 +3207,7 @@ func _unplace_waiting(p: HostPlayer) -> void:
 	var from := src.get_player(p.sim_id)
 	if from != null:
 		var view := src.world_view(p.sim_id)
-		p.unplaced_max_hp = view.player_max_hp if view != null else START_HP
+		p.unplaced_max_hp = view.player_max_hp if view != null else _class_max_hp(p.class_id)
 		var carry := PlayerCarry.from_sim(from, src.ability_state(p.sim_id))
 		_restore_entry_progression(p, carry)
 		if from.inventory != null:
@@ -3048,6 +3255,14 @@ func _arrive_unplaced_in_hearth(p: HostPlayer, class_id: String = "") -> bool:
 	_finish_arrival(p, {"hp": FULL_HP, "class_id": class_id, "hearth_entry": true})
 	p.respawn_tick = -1
 	return true
+
+
+## Class max HP for the death-screen view (level-scaled; gear is omitted
+## when there is no sim body to read it from).
+func _class_max_hp(class_id: String, level: int = 1, gear_hp: int = 0) -> int:
+	var def: ClassDef = catalog.class_def(class_id) if class_id != "" and catalog != null else null
+	var base: int = def.base_hp if def != null else START_HP
+	return SimScaling.new().scaled_hp(base, level, gear_hp)
 
 
 ## Death-screen view for a connected character with no world position:

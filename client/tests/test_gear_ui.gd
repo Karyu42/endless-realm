@@ -36,10 +36,10 @@ func test_pack_loads_without_code_defaults() -> void:
 	assert_eq(ui.thousands_separator, ",")
 	assert_eq(ui.default_batch_steps, 10)
 	assert_eq(ui.text("no_extra_power"), "no extra power at your current level")
-	assert_false(ui.command_ready("tier_up"))
-	assert_false(ui.command_ready("salvage"))
-	assert_false(ui.command_ready("sell"))
-	assert_false(ui.command_ready("vendor_buy"))
+	assert_true(ui.command_ready("tier_up"))
+	assert_true(ui.command_ready("salvage"))
+	assert_true(ui.command_ready("sell"))
+	assert_true(ui.command_ready("vendor_buy"))
 	var brown: Color = ui.bag_color("brown")
 	assert_gt(brown.a, 0.0)
 
@@ -211,16 +211,17 @@ func test_no_extra_power_hint_range() -> void:
 	assert_false(p.no_extra_power(5, 10))
 
 
-func test_actions_hidden_or_disabled() -> void:
+func test_actions_enabled_only_in_the_hearth() -> void:
 	var hud := _hud()
-	assert_false(hud.actions_available())
+	assert_true(hud.actions_available())
 	assert_true(hud.show_actions(true))
 	assert_false(hud.show_actions(false))
-	assert_false(hud.action_enabled("tier_up", true))
-	assert_false(hud.action_enabled("salvage", true))
-	assert_false(hud.action_enabled("sell", true))
-	assert_false(hud.action_enabled("vendor_buy", true))
+	assert_true(hud.action_enabled("tier_up", true))
+	assert_true(hud.action_enabled("salvage", true))
+	assert_true(hud.action_enabled("sell", true))
+	assert_true(hud.action_enabled("vendor_buy", true))
 	assert_false(hud.action_enabled("tier_up", false))
+	assert_false(hud.action_enabled("sell", false))
 	var item := _item(ItemState.SLOT_WEAPON, "lumen_rod", "Lumen Rod", 4)
 	var outside: String = hud.panel_text(item, null, 20, 20, false)
 	assert_eq(hud.panel_text(null, null, 20, 20, true), "")
@@ -239,13 +240,24 @@ func test_actions_hidden_or_disabled() -> void:
 	assert_true(inside.contains("Salvage:"))
 	assert_true(inside.contains("Sell:"))
 	assert_true(inside.contains("Vendor"))
-	assert_true(inside.contains("Unavailable"))
+	assert_false(inside.contains("Unavailable"))
 	assert_false(inside.contains("Only in the Hearth"))
 	# At T_MAX the one-step preview is a refusal, not a cost.
 	var cap := _item(ItemState.SLOT_WEAPON, "lumen_rod", "Lumen Rod", 250000)
 	var capped: String = hud.panel_text(cap, null, 20, 20, true)
 	assert_true(capped.contains("Cannot raise this past T250000"))
-	assert_true(capped.contains("Unavailable"))
+	assert_false(capped.contains("Unavailable"))
+
+
+func test_disabled_pack_flags_show_unavailable_and_no_actions() -> void:
+	var ui := _ui()
+	for key in ["tier_up", "salvage", "sell", "vendor_buy"]:
+		ui.ledger_commands[key] = false
+	var hud := GearHudFormat.new(_catalog(), ui)
+	assert_false(hud.actions_available())
+	assert_false(hud.action_enabled("tier_up", true))
+	var item := _item(ItemState.SLOT_WEAPON, "lumen_rod", "Lumen Rod", 4)
+	assert_true(hud.panel_text(item, null, 20, 20, true).contains("Unavailable"))
 
 
 func test_hearth_previews_match_formatted_goldens() -> void:
