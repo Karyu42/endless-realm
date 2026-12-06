@@ -1,14 +1,15 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://endless-realm.local/schema/gear_ui.schema.json",
-  "title": "Endless Realm gear UI strings, bag colours and number format",
+  "title": "Endless Realm gear UI strings, bag colours, number format and ledger result copy",
   "type": "object",
   "additionalProperties": false,
   "required": [
     "format",
     "bag_colors",
     "ledger_commands",
-    "strings"
+    "strings",
+    "ledger_results"
   ],
   "properties": {
     "format": {
@@ -204,6 +205,94 @@
           "minLength": 1
         },
         "bag_gold": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "ledger_results": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "UNSPECIFIED",
+        "OK",
+        "NOT_OWNER",
+        "FROZEN",
+        "INSUFFICIENT_FUNDS",
+        "TIER_MAX",
+        "INVALID_STEPS",
+        "ITEM_EQUIPPED",
+        "COMMAND_NOT_ALLOWED",
+        "INVALID_REQUEST",
+        "INVALID_ITEM",
+        "VENDOR_TIER",
+        "IDEMPOTENCY_CONFLICT",
+        "WALLET_FULL",
+        "FAULT",
+        "DUPLICATE_ITEM"
+      ],
+      "properties": {
+        "UNSPECIFIED": {
+          "type": "string",
+          "minLength": 1
+        },
+        "OK": {
+          "type": "string",
+          "minLength": 1
+        },
+        "NOT_OWNER": {
+          "type": "string",
+          "minLength": 1
+        },
+        "FROZEN": {
+          "type": "string",
+          "minLength": 1
+        },
+        "INSUFFICIENT_FUNDS": {
+          "type": "string",
+          "minLength": 1
+        },
+        "TIER_MAX": {
+          "type": "string",
+          "minLength": 1
+        },
+        "INVALID_STEPS": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ITEM_EQUIPPED": {
+          "type": "string",
+          "minLength": 1
+        },
+        "COMMAND_NOT_ALLOWED": {
+          "type": "string",
+          "minLength": 1
+        },
+        "INVALID_REQUEST": {
+          "type": "string",
+          "minLength": 1
+        },
+        "INVALID_ITEM": {
+          "type": "string",
+          "minLength": 1
+        },
+        "VENDOR_TIER": {
+          "type": "string",
+          "minLength": 1
+        },
+        "IDEMPOTENCY_CONFLICT": {
+          "type": "string",
+          "minLength": 1
+        },
+        "WALLET_FULL": {
+          "type": "string",
+          "minLength": 1
+        },
+        "FAULT": {
+          "type": "string",
+          "minLength": 1
+        },
+        "DUPLICATE_ITEM": {
           "type": "string",
           "minLength": 1
         }
