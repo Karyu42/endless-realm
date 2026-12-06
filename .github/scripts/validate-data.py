@@ -515,10 +515,8 @@ def check_dungeon_doc(doc, stem, enemy_ids):
 # overworld.md lists these enemies in wilds.json before their rows exist in enemies.json. Each is
 # waiting on the claim named here. An id in this set may be unresolved; any other roster or elite
 # id must resolve (§7 test 5). Remove an id once its row lands: it then resolves like the rest.
-WILDS_ENEMY_IDS_PENDING = frozenset({
-    # dungeon-2 GE-6 (client/orrery-trash, #155)
-    "lumen_eel", "mirror_cantor", "gearclaw_crab", "spyglass_sentry", "glasswater_seer",
-})
+# (Empty now: the dungeon-2 GE-6 rows landed with #155.)
+WILDS_ENEMY_IDS_PENDING = frozenset()
 
 
 def wilds_ring_level(r):
@@ -953,15 +951,14 @@ if wilds_path.exists():
     }
     if check_wilds_pending(_wilds_ok(), _real_ranks, WILDS_ENEMY_IDS_PENDING):
         err("check_wilds_pending rejected the shipped pending set")
+    # The shipped set may be empty once every row has landed; pin the rule with a roster id instead.
     _left = sorted(i for i in WILDS_ENEMY_IDS_PENDING if i not in _real_ranks)
-    if not _left:
-        err("WILDS_ENEMY_IDS_PENDING has no unresolved id left to self-check")
-    else:
-        _hit = dict(_real_ranks)
-        _hit[_left[0]] = "normal"
-        _pending_msgs = check_wilds_pending(_wilds_ok(), _hit, WILDS_ENEMY_IDS_PENDING)
-        if not any("already have an enemies.json row" in m and _left[0] in m for m in _pending_msgs):
-            err("check_wilds_pending accepted a pending id that already has a row")
+    _probe = _left[0] if _left else str(_wilds_ok()["biomes"][0]["rings"][0]["roster"][0]["enemy_id"])
+    _hit = dict(_real_ranks)
+    _hit[_probe] = "normal"
+    _pending_msgs = check_wilds_pending(_wilds_ok(), _hit, WILDS_ENEMY_IDS_PENDING | {_probe})
+    if not any("already have an enemies.json row" in m and _probe in m for m in _pending_msgs):
+        err("check_wilds_pending accepted a pending id that already has a row")
 
 
 _SEALED_DOC = {
