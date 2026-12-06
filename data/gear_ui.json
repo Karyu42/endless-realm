@@ -10,10 +10,10 @@
     "gold": "#ebbd47"
   },
   "ledger_commands": {
-    "tier_up": false,
-    "salvage": false,
-    "sell": false,
-    "vendor_buy": false
+    "tier_up": true,
+    "salvage": true,
+    "sell": true,
+    "vendor_buy": true
   },
   "strings": {
     "no_extra_power": "no extra power at your current level",
@@ -40,5 +40,23 @@
     "bag_brown": "On-level or below",
     "bag_teal": "One tier above T*",
     "bag_gold": "Two or more tiers above T*"
+  },
+  "ledger_results": {
+    "UNSPECIFIED": "The request could not be completed.",
+    "OK": "Done.",
+    "NOT_OWNER": "You do not own that item.",
+    "FROZEN": "That item or wallet is frozen.",
+    "INSUFFICIENT_FUNDS": "Not enough Dust or Glint.",
+    "TIER_MAX": "This cannot be raised any further.",
+    "INVALID_STEPS": "Step count must be 1\u20131000.",
+    "ITEM_EQUIPPED": "Unequip this item first.",
+    "COMMAND_NOT_ALLOWED": "Only in the Hearth",
+    "INVALID_REQUEST": "That request was not valid.",
+    "INVALID_ITEM": "That item or offer was not found.",
+    "VENDOR_TIER": "The vendor does not offer that tier.",
+    "IDEMPOTENCY_CONFLICT": "That request does not match a previous one.",
+    "WALLET_FULL": "Your wallet cannot hold that much.",
+    "FAULT": "The request could not be completed.",
+    "DUPLICATE_ITEM": "That item is already in your inventory."
   }
 }
