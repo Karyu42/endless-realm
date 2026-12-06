@@ -7,6 +7,9 @@ var _catalog: DataCatalog
 
 func before_all() -> void:
 	_catalog = DataCatalog.load_default()
+	# The classes stay disabled until G6; this catalog enables them for the sim.
+	for id in ["spindlewright", "kilnsworn"]:
+		_catalog.class_def(id).enabled = true
 
 
 func _sim() -> LocalSim:
@@ -57,7 +60,7 @@ func test_radius_goldens_inclusive_at_3_50_and_not_at_3_51() -> void:
 	assert_false(_live(sim, edge), "hush.radius_hit_d3.50")
 	assert_true(_live(sim, outside), "hush.radius_hit_d3.51")
 	assert_false(_live(sim, inside))
-	assert_false(_live(sim, diagonal), "3.54 tiles diagonally is outside")
+	assert_true(_live(sim, diagonal), "3.54 tiles diagonally is outside")
 	assert_eq(sim._pattern_bullets.size(), 2, "the outside bullet and the diagonal one stay")
 
 
