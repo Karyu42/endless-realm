@@ -8,7 +8,10 @@ extends GutTest
 
 
 func _catalog() -> DataCatalog:
-	return DataCatalog.load_default()
+	var cat := DataCatalog.load_default()
+	# The class stays disabled until G6; this catalog enables it for the sim.
+	cat.class_def("spindlewright").enabled = true
+	return cat
 
 
 func _sanctum(def: DungeonDef) -> Dictionary:
