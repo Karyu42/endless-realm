@@ -12,6 +12,12 @@ var spawn_tick: int = 0
 ## Aim locked on the spawn tick. Never re-aimed.
 var theta0: float = 0.0
 var live: bool = true
+## Set by a client that got this beam from a host snapshot: the source's
+## position on the snapshot tick, which the snapshot carries because the source
+## itself may be out of range. The sim never sets it.
+var has_origin: bool = false
+var origin_x: float = 0.0
+var origin_y: float = 0.0
 ## beam_index -> target_id -> last hit tick
 var last_hit_tick: Dictionary = {}
 
