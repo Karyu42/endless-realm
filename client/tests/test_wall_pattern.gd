@@ -255,6 +255,13 @@ func test_emitted_wall_bullets_continue_through_a_transition() -> void:
 	for _i in range(21):
 		sim.step()
 	assert_eq(_live_of(sim, "regent_walls", 20).size(), 48)
+	# Parked outside so the walls do not hit the shooter; a pre-seal hurt_enemy
+	# only lands when the shooter is inside the arena.
+	var shooter := sim.get_player(pid)
+	shooter.x = 13.5
+	shooter.y = 13.5
+	shooter.prev_x = shooter.x
+	shooter.prev_y = shooter.y
 	sim.hurt_enemy(eid, e.hp - 3630, pid)
 	assert_eq(e.phase_id(), "t1")
 	assert_eq(_live_of(sim, "regent_walls", 20).size(), 48, "in-flight wall bullets continue")
