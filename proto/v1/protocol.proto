@@ -225,6 +225,47 @@ message LedgerResult {
 // decided by the host at the entrance portal.
 message ListInstances {}
 
+// Hearth board listing: dungeons that can be opened, plus live open entrances.
+// Informational only. The host accepts this only in the Hearth, within
+// interact range of the board.
+message ListBoardPortals {}
+
+// Open a portal at the Hearth board. The reserved OpenPortal command stays
+// refused. The host checks zone, range, the one-portal rule and the cooldown.
+message OpenBoardPortal {
+  string dungeon_id = 1;
+  uint32 m100 = 2;
+}
+
+message BoardPortalChoice {
+  string dungeon_id = 1;
+}
+
+message BoardPortalEntry {
+  uint64 portal_id = 1;
+  string dungeon_id = 2;
+  uint32 m100 = 3;
+  uint32 base_level = 4;
+  uint32 content_level = 5;
+  uint32 capacity = 6;
+  uint32 admitted_count = 7;
+  bool closed = 8;
+  bool found = 9;
+  uint32 expire_tick = 10;
+  uint64 instance = 11;
+}
+
+message BoardPortalList {
+  repeated BoardPortalChoice dungeons = 1;
+  repeated BoardPortalEntry portals = 2;
+}
+
+message OpenBoardPortalOk {
+  uint64 portal_id = 1;
+  string dungeon_id = 2;
+  uint32 m100 = 3;
+}
+
 message InstanceInfo {
   uint64 instance = 1;
   uint32 m100 = 2;
@@ -288,7 +329,8 @@ message ErrorReply {
 }
 
 message ClientMessage {
-  // Fields 12 and 13 are reserved for the Hearth portal board commands.
+  // Field 7 is ChangeClass. Fields 8-11 are ledger commands.
+  // Fields 12 and 13 are the Hearth portal board commands.
   oneof payload {
     Hello hello = 1;
     InputFrame input = 2;
@@ -301,10 +343,13 @@ message ClientMessage {
     Salvage salvage = 9;
     Sell sell = 10;
     VendorBuy vendor_buy = 11;
+    ListBoardPortals list_board_portals = 12;
+    OpenBoardPortal open_board_portal = 13;
   }
 }
 
 message ServerMessage {
+  // Field 8 is LedgerResult. Fields 9 and 10 are the Hearth portal board replies.
   oneof payload {
     Welcome welcome = 1;
     Reject reject = 2;
@@ -314,5 +359,7 @@ message ServerMessage {
     InstanceList instance_list = 6;
     ErrorReply error = 7;
     LedgerResult ledger_result = 8;
+    BoardPortalList board_portal_list = 9;
+    OpenBoardPortalOk open_board_portal_ok = 10;
   }
 }

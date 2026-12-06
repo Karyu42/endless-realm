@@ -14,6 +14,9 @@ signal join_error_received(code: int, reason: String)
 signal snapshot_received(tick: int)
 signal instances_received
 signal lobbies_changed
+## A LedgerResult that matched a pending request. message is the packed copy
+## for the code; stale or unknown request ids never reach this signal.
+signal ledger_result_received(request_id: int, code: int, command: String, message: String)
 
 var player_id: int = 0
 var last_reason: String = ""
@@ -25,6 +28,8 @@ var instances_seq: int = 0
 var connected: bool = false
 var hello_sent: bool = false
 var lobbies: Array[Dictionary] = [] # decoded beacons plus "ip"
+## One ledger request layer, and so one request-id counter, per session.
+var ledger: LedgerClient
 
 const INSTANCE_LIST_INTERVAL := 0.75
 
@@ -33,6 +38,10 @@ var _list_wait: float = 0.0
 var _udp: PacketPeerUDP = PacketPeerUDP.new()
 var _udp_ready: bool = false
 var _url: String = ""
+
+
+func _init() -> void:
+	ledger = LedgerClient.new(GearUiSettings.load_default(), Callable(self, "_send_ledger"))
 
 
 func start_discovery() -> Error:
@@ -113,7 +122,16 @@ func _on_packet(buf: PackedByteArray) -> void:
 	var msg = PB.ServerMessage.new()
 	if msg.from_bytes(buf) != PB.PB_ERR.NO_ERRORS:
 		return
-	if msg.has_welcome():
+	if msg.has_ledger_result():
+		var applied: Dictionary = ledger.handle_server_message(msg)
+		if not bool(applied.get("ignored", true)):
+			ledger_result_received.emit(
+				int(applied["request_id"]),
+				int(applied["code"]),
+				String(applied["command"]),
+				String(applied["message"]),
+			)
+	elif msg.has_welcome():
 		var w = msg.get_welcome()
 		player_id = w.get_player_id()
 		welcomed.emit(player_id)
@@ -185,6 +203,18 @@ func send_change_class(class_id: String) -> bool:
 	return true
 
 
+## Put an encoded ledger command on the wire as a real ClientMessage.
+## Dropped (the request stays pending) when the socket is not open or the
+## Welcome has not arrived.
+func _send_ledger(encoded: Dictionary) -> void:
+	if _ws == null or _ws.get_ready_state() != WebSocketPeer.STATE_OPEN or player_id == 0:
+		return
+	var bytes: PackedByteArray = LedgerWire.to_client_bytes(encoded)
+	if bytes.is_empty():
+		return
+	_ws.put_packet(bytes)
+
+
 func request_instance_list() -> void:
 	if _ws == null or _ws.get_ready_state() != WebSocketPeer.STATE_OPEN:
 		return
@@ -212,6 +242,8 @@ func stop() -> void:
 		_ws = null
 	connected = false
 	hello_sent = false
+	if ledger != null:
+		ledger.clear_pending()
 	last_snapshot = null
 	instances = []
 	instances_seq += 1
