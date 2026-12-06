@@ -60,9 +60,9 @@ func test_packed_copy_exists() -> void:
 
 func test_even_reach_is_verdant_and_odd_reach_is_tidewrack() -> void:
 	var tables := _tables()
-	for k in [0, 2, 4, 20, 249]:
+	for k in [0, 2, 4, 20, 248]:
 		assert_eq(tables.biome_id_for_reach(k), WildsTables.BIOME_VERDANT, "Reach %d" % k)
-	for k in [1, 3, 21, 2499]:
+	for k in [1, 3, 21, 249, 2499]:
 		assert_eq(tables.biome_id_for_reach(k), WildsTables.BIOME_TIDEWRACK, "Reach %d" % k)
 
 
