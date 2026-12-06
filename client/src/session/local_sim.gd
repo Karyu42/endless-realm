@@ -1798,9 +1798,16 @@ func live_pattern_ids() -> PackedStringArray:
 
 
 func hurt_enemy(enemy_id: int, amount: int, attacker_id: int = 0) -> void:
+	# Test helper. Before the arena seal, a hit from a shooter who is outside
+	# the arena follows the same rule as a projectile: no damage and no seal.
 	var e: EnemyState = _enemy_by_id(enemy_id)
-	if e != null:
-		_hurt_enemy(e, amount, attacker_id, _tick)
+	if e == null:
+		return
+	if e.is_boss() and e.seal_tick < 0 and attacker_id != 0:
+		var shooter: SimPlayerState = _players.get(attacker_id, null) as SimPlayerState
+		if shooter != null and _is_outside_boss_arena(shooter.x, shooter.y):
+			return
+	_hurt_enemy(e, amount, attacker_id, _tick)
 
 
 func take_pending_transfers() -> Array[PortalTransfer]:
@@ -3317,8 +3324,9 @@ func _begin_boss_fight(_e: EnemyState, sim_tick: int) -> void:
 func _maybe_lift_empty_arena(sim_tick: int) -> void:
 	# When no living player is left in the arena, the encounter ends
 	# (vision §6.1 rule 6a / #61). After first damage the seal lifts and the
-	# boss is fully restored, untouched for 5 s. Before first damage only
-	# n_peak is cleared; the fight has not started.
+	# boss is fully restored, untouched for 5 s. Before first damage, n_peak
+	# is cleared and the boss's in-flight projectiles are cancelled; the
+	# fight has not started.
 	if _boss_defeated or _dungeon == null:
 		return
 	if _arena_room().is_empty():
