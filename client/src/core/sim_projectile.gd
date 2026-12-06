@@ -14,6 +14,9 @@ var lifetime_ticks: int = 0
 var radius_tiles: float = 0.15
 ## The player who fired this shot. Used so remove_player can drop in-flight shots.
 var owner_id: int = 0
+## True when the shooter was outside the dungeon boss arena on the fire tick
+## (doorway and corridor tiles count as outside). Recorded once at fire time.
+var fired_from_outside_arena: bool = false
 ## Set when the shot hits a target; it is culled at the end of the tick.
 var consumed: bool = false
 
