@@ -14,6 +14,13 @@ var tick_interval_ticks: int = 1
 var damage_key: String = ""
 var spawn_tick: int = 0
 var live: bool = true
+## Set by a client that got this tether from a host snapshot: both endpoints'
+## positions on the snapshot tick. The sim never sets them.
+var has_ends: bool = false
+var a_x: float = 0.0
+var a_y: float = 0.0
+var b_x: float = 0.0
+var b_y: float = 0.0
 ## Tick of the last pair hit, or -1 if none yet.
 var last_hit_tick: int = -1
 
