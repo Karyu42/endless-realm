@@ -410,7 +410,7 @@ func test_packed_weapon_class_weights_sum_with_class_count() -> void:
 
 
 func test_weapon_class_roll_uses_own_and_other_each_weights() -> void:
-	# Fixed PCG32 seed. The 3-class case is the current pack (70 / 15);
+	# Fixed PCG32 seed. The 3-class case is the legacy three-class baseline (70 / 15);
 	# the 5-class case is own 68, other_each 8.
 	var cases: Array = [
 		{
