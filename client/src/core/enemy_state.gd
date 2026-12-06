@@ -41,6 +41,8 @@ var last_aim_target_id: int = 0
 var same_target_streak: int = 0
 var drops_loot: bool = true
 var summoned: bool = false
+## Id of the enemy whose summon step made this one (0 for none). The summon cap counts by it.
+var summoner_id: int = 0
 ## Index 0–3 for a Warden add; -1 if this enemy was not a corner summon.
 var summon_index: int = -1
 var room_id: String = ""
@@ -51,6 +53,15 @@ var sidestep_left: int = 0
 var sidestep_dx: float = 0.0
 var sidestep_dy: float = 0.0
 var loop_once_fired: Dictionary = {}
+## Sequence AI (ai.type "sequence"): current step, ticks spent in it, and the
+## dash lane locked at the end of a telegraph.
+var seq_index: int = 0
+var seq_age: int = 0
+var seq_dash_dx: float = 0.0
+var seq_dash_dy: float = 0.0
+var seq_fire_done: bool = false
+## Times a summon step has been reached with its HP gate open since the last (re)aggro.
+var seq_summon_seen: int = 0
 
 
 func radius() -> float:
