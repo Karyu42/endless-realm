@@ -174,6 +174,8 @@ func test_room_spawns_match_the_room_table() -> void:
 		for s in room.get("spawns", []):
 			var eid: String = String(s["enemy_id"])
 			assert_not_null(cat.enemy(eid), "%s spawns a known enemy %s" % [rid, eid])
+			if cat.enemy(eid) != null and cat.enemy(eid).is_boss():
+				continue # a boss is not trash; its own tests cover its spawn
 			counts[eid] = int(counts.get(eid, 0)) + 1
 			total += 1
 			assert_true(float(s["x"]) > float(origin[0]) and float(s["x"]) < float(origin[0]) + float(size[0]), "%s x in room" % rid)

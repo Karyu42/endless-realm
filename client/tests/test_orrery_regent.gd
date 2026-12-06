@@ -192,8 +192,8 @@ func test_row_matches_the_design_doc() -> void:
 	assert_eq(def.damage_for("p3_tide"), 14)
 	assert_eq(def.damage_for("p3_beam"), 22)
 	assert_eq(def.damage_for("p3_lens"), 28)
-	assert_eq(def.phases[1]["ticks"], 60)
-	assert_eq(def.phases[3]["ticks"], 80)
+	assert_eq(int(def.phases[1]["ticks"]), 60)
+	assert_eq(int(def.phases[3]["ticks"]), 80)
 
 
 func test_every_pattern_the_phases_use_resolves_and_has_a_damage_key() -> void:
