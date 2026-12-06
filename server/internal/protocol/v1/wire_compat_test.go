@@ -226,6 +226,10 @@ const (
 	goldenOpenBoardPortalHex   = "6a140a10686f6c6c6f776d6572655f7661756c741064"                                                                           // ClientMessage{open_board_portal: {dungeon_id "hollowmere_vault", m100 100}}
 	goldenBoardPortalListHex   = "4a390a120a10686f6c6c6f776d6572655f7661756c74122308071210686f6c6c6f776d6572655f7661756c741864200a280a3004380150e0125803" // ServerMessage{board_portal_list: one dungeon choice and one entrance}
 	goldenOpenBoardPortalOkHex = "521608071210686f6c6c6f776d6572655f7661756c741864"                                                                       // ServerMessage{open_board_portal_ok: {portal_id 7, dungeon_id "hollowmere_vault", m100 100}}
+	// ServerMessage{snapshot: {tick 5, players [{2, 4}], own_position {x 8, y 4}}}
+	goldenSnapOwnPositionHex = "1a140805120408021004520a0d000000411500008040"
+	// Same listing as goldenBoardPortalListHex, plus m100_min 80 and m100_max 120.
+	goldenBoardPortalListRangeHex = "4a3d0a120a10686f6c6c6f776d6572655f7661756c74122308071210686f6c6c6f776d6572655f7661756c741864200a280a3004380150e012580318502078"
 )
 
 func TestBoardPortalMessagesRoundTrip(t *testing.T) {
@@ -270,6 +274,52 @@ func TestBoardPortalMessagesRoundTrip(t *testing.T) {
 	}
 	if outOK.GetOpenBoardPortalOk().GetPortalId() != 7 || outOK.GetOpenBoardPortalOk().GetDungeonId() != "hollowmere_vault" || outOK.GetOpenBoardPortalOk().GetM100() != 100 {
 		t.Fatalf("open_board_portal_ok %+v", outOK.GetOpenBoardPortalOk())
+	}
+	if gotListing.GetM100Min() != 0 || gotListing.GetM100Max() != 0 {
+		t.Fatalf("old board_portal_list should leave m100 range unset: %+v", gotListing)
+	}
+}
+
+func TestBoardPortalListM100RangeRoundTrip(t *testing.T) {
+	listing := &protocolv1.ServerMessage{Payload: &protocolv1.ServerMessage_BoardPortalList{BoardPortalList: &protocolv1.BoardPortalList{
+		Dungeons: []*protocolv1.BoardPortalChoice{{DungeonId: "hollowmere_vault"}},
+		Portals: []*protocolv1.BoardPortalEntry{{
+			PortalId: 7, DungeonId: "hollowmere_vault", M100: 100,
+			BaseLevel: 10, ContentLevel: 10, Capacity: 4, AdmittedCount: 1,
+			ExpireTick: 2400, Instance: 3,
+		}},
+		M100Min: 80, M100Max: 120,
+	}}}
+	out := &protocolv1.ServerMessage{}
+	if got := hex.EncodeToString(roundTrip(t, listing, out)); got != goldenBoardPortalListRangeHex {
+		t.Fatalf("board_portal_list range bytes %s, want %s", got, goldenBoardPortalListRangeHex)
+	}
+	got := out.GetBoardPortalList()
+	if got.GetM100Min() != 80 || got.GetM100Max() != 120 {
+		t.Fatalf("m100 range %d-%d", got.GetM100Min(), got.GetM100Max())
+	}
+}
+
+func TestSnapshotOwnPositionRoundTrip(t *testing.T) {
+	in := &protocolv1.ServerMessage{Payload: &protocolv1.ServerMessage_Snapshot{Snapshot: &protocolv1.Snapshot{
+		Tick: 5, Players: []*protocolv1.PlayerStub{{Id: 2, AppliedSeq: 4}},
+		OwnPosition: &protocolv1.OwnPosition{X: 8, Y: 4},
+	}}}
+	out := &protocolv1.ServerMessage{}
+	if got := hex.EncodeToString(roundTrip(t, in, out)); got != goldenSnapOwnPositionHex {
+		t.Fatalf("snapshot own_position bytes %s, want %s", got, goldenSnapOwnPositionHex)
+	}
+	pos := out.GetSnapshot().GetOwnPosition()
+	if pos == nil || pos.GetX() != 8 || pos.GetY() != 4 {
+		t.Fatalf("own_position %+v", pos)
+	}
+	var old protocolv1.ServerMessage
+	raw, _ := hex.DecodeString(goldenSnapHex)
+	if err := proto.Unmarshal(raw, &old); err != nil {
+		t.Fatalf("old snapshot: %v", err)
+	}
+	if old.GetSnapshot().GetOwnPosition() != nil {
+		t.Fatalf("old snapshot should leave own_position unset: %+v", old.GetSnapshot())
 	}
 }
 
@@ -317,5 +367,112 @@ func TestInstanceInfoDisplayNameRoundTrip(t *testing.T) {
 	b, _ := proto.Marshal(&protocolv1.InstanceInfo{Instance: 2, M100: 100})
 	if err := proto.Unmarshal(b, &old); err != nil || old.GetDisplayName() != "" {
 		t.Fatalf("unset display_name should decode empty (err %v, name %q)", err, old.GetDisplayName())
+	}
+}
+
+// Snapshot.telegraphs (field 9), shared with client/tests/test_proto_wire.gd.
+// One golden per kind, then all five in one snapshot (tick 5). Every float is
+// exactly representable as float32.
+const (
+	goldenTelegraphBeamHex   = "0a2708878080801010091a0c726567656e745f7377656570250000c4412d00004441350000003f3864"
+	goldenTelegraphEchoHex   = "12310809120b63616e746f725f6563686f18782210000028410000a2410000f041000020422a0c000000000000c03f000010c0"
+	goldenTelegraphWallHex   = "1a27084d10091a0c726567656e745f77616c6c732064287830023d00000841450000803f4d00000040"
+	goldenTelegraphCellHex   = "222008051064180a2014280330033d0000904045000020414d000030415203000205"
+	goldenTelegraphTetherHex = "2a27080610878080801018032064283c35000010413d0000c03f45000020404d000060405500009040"
+	goldenSnapTelegraphsHex  = "1adc0108054a290a2708878080801010091a0c726567656e745f7377656570250000c4412d00004441350000003f38644a3312310809120b63616e746f725f6563686f18782210000028410000a2410000f041000020422a0c000000000000c03f000010c04a291a27084d10091a0c726567656e745f77616c6c732064287830023d00000841450000803f4d000000404a22222008051064180a2014280330033d0000904045000020414d0000304152030002054a292a27080610878080801018032064283c35000010413d0000c03f45000020404d000060405500009040"
+)
+
+func telegraphBeam() *protocolv1.Telegraph {
+	return &protocolv1.Telegraph{Body: &protocolv1.Telegraph_Beam{Beam: &protocolv1.BeamTelegraph{
+		Id: bigID, SourceId: 9, PatternId: "regent_sweep", X: 24.5, Y: 12.25, Theta0: 0.5, SpawnTick: 100,
+	}}}
+}
+
+func telegraphEcho() *protocolv1.Telegraph {
+	return &protocolv1.Telegraph{Body: &protocolv1.Telegraph_Echo{Echo: &protocolv1.EchoTelegraph{
+		SourceId: 9, PatternId: "cantor_echo", FireTick: 120,
+		Origins: []float32{10.5, 20.25, 30, 40}, Angles: []float32{0, 1.5, -2.25},
+	}}}
+}
+
+func telegraphWall() *protocolv1.Telegraph {
+	return &protocolv1.Telegraph{Body: &protocolv1.Telegraph_Wall{Wall: &protocolv1.WallTelegraph{
+		EmissionId: 77, SourceId: 9, PatternId: "regent_walls", SpawnTick: 100, EmitTick: 120,
+		Side: protocolv1.TelegraphSide_TELEGRAPH_SIDE_WEST, GapC: 8.5, X: 1, Y: 2,
+	}}}
+}
+
+func telegraphCell() *protocolv1.Telegraph {
+	return &protocolv1.Telegraph{Body: &protocolv1.Telegraph_Cell{Cell: &protocolv1.CellTelegraph{
+		Id: 5, SpawnTick: 100, TelegraphTicks: 10, DurationTicks: 20, GridCols: 3, GridRows: 3,
+		CellSize: 4.5, X: 10, Y: 11, Cells: []uint32{0, 2, 5},
+	}}}
+}
+
+func telegraphTether() *protocolv1.Telegraph {
+	return &protocolv1.Telegraph{Body: &protocolv1.Telegraph_Tether{Tether: &protocolv1.TetherTelegraph{
+		Id: 6, AId: bigID, BId: 3, SpawnTick: 100, DurationTicks: 60, MaxLength: 9,
+		AX: 1.5, AY: 2.5, BX: 3.5, BY: 4.5,
+	}}}
+}
+
+func TestTelegraphKindsMatchGoldens(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		in   *protocolv1.Telegraph
+		hex  string
+	}{
+		{"beam", telegraphBeam(), goldenTelegraphBeamHex},
+		{"echo", telegraphEcho(), goldenTelegraphEchoHex},
+		{"wall", telegraphWall(), goldenTelegraphWallHex},
+		{"cell", telegraphCell(), goldenTelegraphCellHex},
+		{"tether", telegraphTether(), goldenTelegraphTetherHex},
+	} {
+		out := &protocolv1.Telegraph{}
+		b := roundTrip(t, c.in, out)
+		if got := hex.EncodeToString(b); got != c.hex {
+			t.Fatalf("%s bytes %s, want %s", c.name, got, c.hex)
+		}
+	}
+}
+
+func TestSnapshotTelegraphsGolden(t *testing.T) {
+	in := &protocolv1.ServerMessage{Payload: &protocolv1.ServerMessage_Snapshot{Snapshot: &protocolv1.Snapshot{
+		Tick: 5,
+		Telegraphs: []*protocolv1.Telegraph{
+			telegraphBeam(), telegraphEcho(), telegraphWall(), telegraphCell(), telegraphTether(),
+		},
+	}}}
+	out := &protocolv1.ServerMessage{}
+	b := roundTrip(t, in, out)
+	if got := hex.EncodeToString(b); got != goldenSnapTelegraphsHex {
+		t.Fatalf("snapshot bytes %s, want %s", got, goldenSnapTelegraphsHex)
+	}
+	list := out.GetSnapshot().GetTelegraphs()
+	if len(list) != 5 || list[0].GetBeam().GetId() != bigID || list[1].GetEcho().GetPatternId() != "cantor_echo" ||
+		list[2].GetWall().GetSide() != protocolv1.TelegraphSide_TELEGRAPH_SIDE_WEST ||
+		len(list[3].GetCell().GetCells()) != 3 || list[4].GetTether().GetAId() != bigID {
+		t.Fatalf("telegraphs not round-tripped: %v", list)
+	}
+	// A snapshot without telegraphs keeps its old bytes (additive field).
+	var old protocolv1.ServerMessage
+	raw, _ := hex.DecodeString(goldenSnapHex)
+	if err := proto.Unmarshal(raw, &old); err != nil || len(old.GetSnapshot().GetTelegraphs()) != 0 {
+		t.Fatalf("old snapshot should decode with no telegraphs (err %v)", err)
+	}
+}
+
+// A body number this build does not know (the held lane kind, or a later one)
+// decodes without error and leaves no body set; the telegraph is skipped.
+func TestTelegraphUnknownBodyIsSkipped(t *testing.T) {
+	var raw []byte
+	raw = protowire.AppendTag(raw, 6, protowire.BytesType)
+	raw = protowire.AppendBytes(raw, []byte{0x08, 0x01})
+	var tg protocolv1.Telegraph
+	if err := proto.Unmarshal(raw, &tg); err != nil {
+		t.Fatalf("unknown body: %v", err)
+	}
+	if tg.GetBody() != nil {
+		t.Fatalf("unknown body must leave no body, got %v", tg.GetBody())
 	}
 }

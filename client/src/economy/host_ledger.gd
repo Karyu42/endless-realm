@@ -23,11 +23,21 @@ const MODE_HARDCORE: String = LedgerStore.MODE_HARDCORE
 const GLINT: String = "GLINT"
 const DUST: String = "ECHO_DUST"
 const MAX_REQUEST_ID_LEN: int = 64
+## New-character grant (onboarding SE-1): T0 weapon, armor and charm, equipped.
+const STARTER_KIT_KIND: String = "ONBOARD_GRANT"
+## The one idempotency id per (profile, mode): a retry or a rejoin repeats it.
+const STARTER_KIT_REQUEST_ID: String = "starter-kit"
+const STARTER_KIT_PAYLOAD: String = "starter_kit"
+const STARTER_KIT_TIER: int = 0
+const STARTER_KIT_SLOTS: Array[String] = ["weapon", "armor", "charm"]
 
 var persistent: LedgerStore = LedgerStore.new()
 var session: LedgerStore = LedgerStore.new()
 var prices: GearPrices
 var scaling: SimScaling
+## Item ids for the starter kit come from the loot data (weapon per class,
+## armor, charm), never from a request.
+var loot: LootTables
 ## Host tick stamped on transactions.
 var tick: int = 0
 ## Character levels the host reads from its own sim, profile -> Lp. Only the
@@ -38,6 +48,7 @@ var _character_levels: Dictionary = {}
 func _init(catalog: DataCatalog) -> void:
 	prices = GearPrices.new(catalog.gear_tiers)
 	scaling = catalog.scaling
+	loot = catalog.loot
 	session.persistent = false
 	persistent.t_max = prices.t_max()
 	session.t_max = prices.t_max()
@@ -122,6 +133,132 @@ func register_item(uid: String, profile: String, mode: String, slot: String, bas
 
 func set_item_equipped(uid: String, equipped: bool, use_session: bool = false) -> void:
 	store_for(use_session).set_item_equipped(uid, equipped)
+
+
+
+func _valid_request(request_id: String) -> bool:
+	return request_id != "" and request_id.length() <= MAX_REQUEST_ID_LEN
+
+
+## One id space per (profile, mode) in a given store, across every command
+## type. Reusing an id with a different command or payload is a conflict.
+func _idem_key(profile: String, mode: String, request_id: String) -> String:
+	return idem_key(profile, mode, request_id)
+
+
+## Each field is length-prefixed, so no two different (profile, mode,
+## request id) triples can produce the same key whatever characters the
+## fields contain.
+static func idem_key(profile: String, mode: String, request_id: String) -> String:
+	return "%d:%s|%d:%s|%d:%s" % [profile.length(), profile, mode.length(), mode, request_id.length(), request_id]
+
+
+## A repeat of an applied request returns the stored result and changes
+## nothing, but only when the command is still allowed. The same id for a
+## different command or payload is refused.
+func _replay(st: LedgerStore, profile: String, mode: String, request_id: String, payload: String, in_hearth: bool) -> Dictionary:
+	var rec: Dictionary = st.replay_of(_idem_key(profile, mode, request_id))
+	if rec.is_empty():
+		return {}
+	if String(rec["payload"]) != payload:
+		return _fail(IDEMPOTENCY_CONFLICT)
+	if not in_hearth:
+		return _fail(COMMAND_NOT_ALLOWED)
+	var res: Dictionary = (rec["result"] as Dictionary).duplicate(true)
+	res["replayed"] = true
+	return res
+
+
+func _fail(code: int) -> Dictionary:
+	return {"ok": false, "code": code, "error": code_name(code), "replayed": false}
+
+
+func _run(kind: String, profile: String, mode: String, request_id: String, payload: String, entries: Array, ops: Array, result: Dictionary, use_session: bool) -> Dictionary:
+	var st: LedgerStore = store_for(use_session)
+	var existing: Dictionary = st.replay_of(_idem_key(profile, mode, request_id))
+	if not existing.is_empty():
+		if String(existing["payload"]) != payload:
+			return _fail(IDEMPOTENCY_CONFLICT)
+		var replayed: Dictionary = (existing["result"] as Dictionary).duplicate(true)
+		replayed["ok"] = true
+		replayed["replayed"] = true
+		return replayed
+	# Wallets are created only on an explicit open_wallet.
+	var code: int = st.apply({
+		"kind": kind, "mode": mode, "tick": tick,
+		"idem_key": _idem_key(profile, mode, request_id),
+		"payload": payload, "entries": entries, "item_ops": ops, "result": result,
+	})
+	if code != LedgerStore.OK:
+		return _fail(code)
+	var rec: Dictionary = st.replay_of(_idem_key(profile, mode, request_id))
+	var res: Dictionary = (rec["result"] as Dictionary).duplicate(true)
+	res["ok"] = true
+	res["replayed"] = false
+	return res
+
+
+## The starter kit for a class as [{slot, base_id}] in slot order, read from
+## the loot data. Empty when the class or any of the three ids is missing:
+## the grant then refuses rather than hand out a partial kit.
+func starter_kit_items(class_id: String) -> Array:
+	if loot == null:
+		return []
+	var w: Variant = loot.weapons.get(class_id, null)
+	if not (w is Dictionary):
+		return []
+	var weapon_id: String = String((w as Dictionary).get("id", ""))
+	var ids: Array[String] = [weapon_id, loot.armor_id, loot.charm_id]
+	var out: Array = []
+	for i in range(STARTER_KIT_SLOTS.size()):
+		if ids[i] == "":
+			return []
+		out.append({"slot": STARTER_KIT_SLOTS[i], "base_id": ids[i]})
+	return out
+
+
+## Item uid of one starter-kit slot. Fixed per (profile, mode, slot), so a
+## second grant could never create a second copy even without the idempotency
+## record.
+static func starter_item_uid(profile: String, mode: String, slot: String) -> String:
+	return "starter-%s-%s-%s" % [profile, mode.to_lower(), slot]
+
+
+func has_starter_kit(profile: String, mode: String, use_session: bool = false) -> bool:
+	if not valid_scope(profile, mode):
+		return false
+	return not store_for(use_session).replay_of(_idem_key(profile, mode, STARTER_KIT_REQUEST_ID)).is_empty()
+
+
+## New-character grant: the three T0 items, already equipped and banked, in
+## one all-or-nothing transaction. No currency moves, so the wallet stays at
+## 0 Glint, Echo Dust and Riftstone. Idempotent per (profile, mode): a repeat
+## returns the stored result with replayed = true and changes nothing, even
+## if the class passed differs (the kit is not re-granted on a class change).
+func grant_starter_kit(profile: String, mode: String, class_id: String, use_session: bool = false) -> Dictionary:
+	if not valid_scope(profile, mode):
+		return _fail(INVALID_REQUEST)
+	var st: LedgerStore = store_for(use_session)
+	var replay: Dictionary = _replay(st, profile, mode, STARTER_KIT_REQUEST_ID, STARTER_KIT_PAYLOAD, true)
+	if not replay.is_empty():
+		return replay
+	var kit: Array = starter_kit_items(class_id)
+	if kit.is_empty():
+		return _fail(INVALID_ITEM)
+	var ops: Array = []
+	var uids: Array = []
+	for entry in kit:
+		var uid: String = starter_item_uid(profile, mode, String(entry["slot"]))
+		uids.append(uid)
+		ops.append({"op": "create", "item": {
+			"item_uid": uid, "owner": profile, "mode": mode, "slot": String(entry["slot"]),
+			"base_id": String(entry["base_id"]), "tier": STARTER_KIT_TIER, "equipped": true}})
+	# The wallet row exists before the transaction; it holds no balance.
+	st.ensure_wallet(profile, mode)
+	if bool(st.wallets[LedgerStore.wallet_id(profile, mode)]["frozen"]):
+		return _fail(LedgerStore.FROZEN)
+	var result: Dictionary = {"ok": true, "item_uids": uids}
+	return _run(STARTER_KIT_KIND, profile, mode, STARTER_KIT_REQUEST_ID, STARTER_KIT_PAYLOAD, [], ops, result, use_session)
 
 
 ## Single-step tier-up. Equipped items are allowed. Hearth-only for v0.1.
@@ -244,63 +381,6 @@ func _owned_item(st: LedgerStore, profile: String, mode: String, uid: String) ->
 	return item
 
 
-func _valid_request(request_id: String) -> bool:
-	return request_id != "" and request_id.length() <= MAX_REQUEST_ID_LEN
-
-
-## One id space per (profile, mode) in a given store, across every command
-## type. Reusing an id with a different command or payload is a conflict.
-func _idem_key(profile: String, mode: String, request_id: String) -> String:
-	return idem_key(profile, mode, request_id)
-
-
-## Each field is length-prefixed, so no two different (profile, mode,
-## request id) triples can produce the same key whatever characters the
-## fields contain.
-static func idem_key(profile: String, mode: String, request_id: String) -> String:
-	return "%d:%s|%d:%s|%d:%s" % [profile.length(), profile, mode.length(), mode, request_id.length(), request_id]
-
-
-## A repeat of an applied request returns the stored result and changes
-## nothing, but only when the command is still allowed. The same id for a
-## different command or payload is refused.
-func _replay(st: LedgerStore, profile: String, mode: String, request_id: String, payload: String, in_hearth: bool) -> Dictionary:
-	var rec: Dictionary = st.replay_of(_idem_key(profile, mode, request_id))
-	if rec.is_empty():
-		return {}
-	if String(rec["payload"]) != payload:
-		return _fail(IDEMPOTENCY_CONFLICT)
-	if not in_hearth:
-		return _fail(COMMAND_NOT_ALLOWED)
-	var res: Dictionary = (rec["result"] as Dictionary).duplicate(true)
-	res["replayed"] = true
-	return res
-
-
-func _run(kind: String, profile: String, mode: String, request_id: String, payload: String, entries: Array, ops: Array, result: Dictionary, use_session: bool) -> Dictionary:
-	var st: LedgerStore = store_for(use_session)
-	var existing: Dictionary = st.replay_of(_idem_key(profile, mode, request_id))
-	if not existing.is_empty():
-		if String(existing["payload"]) != payload:
-			return _fail(IDEMPOTENCY_CONFLICT)
-		var replayed: Dictionary = (existing["result"] as Dictionary).duplicate(true)
-		replayed["ok"] = true
-		replayed["replayed"] = true
-		return replayed
-	# Wallets are created only on an explicit open_wallet.
-	var code: int = st.apply({
-		"kind": kind, "mode": mode, "tick": tick,
-		"idem_key": _idem_key(profile, mode, request_id),
-		"payload": payload, "entries": entries, "item_ops": ops, "result": result,
-	})
-	if code != LedgerStore.OK:
-		return _fail(code)
-	var rec: Dictionary = st.replay_of(_idem_key(profile, mode, request_id))
-	var res: Dictionary = (rec["result"] as Dictionary).duplicate(true)
-	res["ok"] = true
-	res["replayed"] = false
-	return res
-
 
 func _entry(kind: String, profile: String, mode: String, currency: String, amount: int) -> Dictionary:
 	return {"kind": kind, "profile": profile, "mode": mode, "currency": currency, "amount": amount}
@@ -319,5 +399,3 @@ func _error_code(name: String) -> int:
 	return INVALID_REQUEST
 
 
-func _fail(code: int) -> Dictionary:
-	return {"ok": false, "code": code, "error": code_name(code), "replayed": false}
