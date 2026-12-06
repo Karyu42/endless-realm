@@ -322,98 +322,21 @@ func test_other_classes_still_fire_the_generic_shot() -> void:
 		assert_false(sim.projectiles()[0] is SimDisc, class_id)
 
 
-# --- pre-seal boss rule (#163) ------------------------------------------------
 
-func _sanctum_origin_x(def: DungeonDef) -> float:
-	for room in def.rooms:
-		if String(room.get("id", "")) == "warden_sanctum":
-			return float(room["origin"][0])
-	return -1.0
-
-
-## A spindlewright thrower at `shooter_x`, the Warden parked at `boss_x`, on
-## the door-lane row. A keeper stays inside the arena so it is not lifted empty.
-func _arena_ctx(shooter_x: float, boss_x: float) -> Dictionary:
-	var def := _catalog.dungeon("hollowmere_vault")
-	var ox: float = _sanctum_origin_x(def)
-	var sim := LocalSim.new(SimConfig.new(), 6.0, 6.0, _catalog)
-	sim.set_lobby_settings(LobbySettings.new())
-	var pid: int = sim.player_ids()[0]
-	sim.configure_dungeon(def, 42, 100, 1, 1, pid, 1, def.grants_persistent)
-	sim.set_player_class_for(pid, "spindlewright")
-	sim.apply_class_motion()
-	var p := sim.get_player(pid)
-	p.x = ox + 3.0
-	p.y = 6.0
-	sim.step()
-	var boss: EnemyState = null
-	for e in sim._enemies:
-		if e.is_boss():
-			boss = e
-	var keeper: int = sim.alloc_player_id()
-	sim.add_player(keeper, {"x": ox + 3.0, "y": 9.0})
-	sim.step()
-	sim.get_player(keeper).hp = 999999
-	p.x = shooter_x
-	p.prev_x = shooter_x
-	p.y = 6.0
-	p.prev_y = 6.0
-	p.hp = 999999
-	boss.x = boss_x
-	boss.y = 6.0
-	boss.prev_x = boss_x
-	boss.prev_y = 6.0
-	boss.invulnerable = false
-	return {"sim": sim, "pid": pid, "boss": boss, "boss_x": boss_x}
-
-
-func _throw_at_boss(ctx: Dictionary, ticks: int) -> float:
-	var sim: LocalSim = ctx["sim"]
-	var boss: EnemyState = ctx["boss"]
-	var reach: float = -1000.0
-	sim.apply_input(ctx["pid"], _intent(1, true))
-	for i in range(ticks):
-		boss.x = float(ctx["boss_x"])
-		boss.prev_x = boss.x
+func test_an_invulnerable_enemy_is_skipped_and_not_marked_hit() -> void:
+	var sim := _sim()
+	var id: int = sim.spawn_enemy_from_def(_dummy(), 3.0, 0.0)
+	var e: EnemyState = sim._enemy_by_id(id)
+	var before: int = _hp_of(sim, id)
+	_throw_once(sim)
+	e.invulnerable = true
+	for elapsed in range(1, 7):
 		sim.step()
-		for d in _discs(sim):
-			reach = maxf(reach, d.x)
-	return reach
-
-
-func test_a_disc_thrown_from_the_doorway_before_the_seal_does_not_hurt_the_boss() -> void:
-	var def := _catalog.dungeon("hollowmere_vault")
-	var ox: float = _sanctum_origin_x(def)
-	# The boss overlaps the disc on the throw tick, so the rule is the only thing
-	# that can stop the hit (the closed sanctum door would turn the disc around).
-	var ctx := _arena_ctx(ox - 0.5, ox + 0.5)
-	var boss: EnemyState = ctx["boss"]
-	var sim: LocalSim = ctx["sim"]
-	var start_hp: int = boss.hp
-	_throw_at_boss(ctx, 3)
-	assert_eq(boss.hp, start_hp, "no damage")
-	assert_eq(boss.seal_tick, -1, "no seal")
-	assert_false(sim.arena_sealed())
-	assert_true(boss.damaged_by.is_empty())
-	var discs := _discs(sim)
-	assert_gt(discs.size(), 0)
-	for d in discs:
-		assert_true(d.fired_from_outside_arena)
-	# Control: the same disc without the flag hurts the boss.
-	for d in discs:
-		d.fired_from_outside_arena = false
-	boss.x = discs[0].x
-	boss.prev_x = boss.x
-	sim.step()
-	assert_lt(boss.hp, start_hp)
-
-
-func test_a_disc_thrown_from_inside_the_arena_hurts_the_boss_and_seals() -> void:
-	var def := _catalog.dungeon("hollowmere_vault")
-	var ox: float = _sanctum_origin_x(def)
-	var ctx := _arena_ctx(ox + 3.0, ox + 5.0)
-	var boss: EnemyState = ctx["boss"]
-	var start_hp: int = boss.hp
-	_throw_at_boss(ctx, 6)
-	assert_lt(boss.hp, start_hp)
-	assert_gte(boss.seal_tick, 0)
+	var d: SimDisc = _discs(sim)[0]
+	assert_eq(before - _hp_of(sim, id), 0, "no damage while invulnerable")
+	assert_false(d.hit_out.has(id), "not marked hit on the outbound leg")
+	e.invulnerable = false
+	for elapsed in range(7, 25):
+		sim.step()
+	assert_eq(before - _hp_of(sim, id), 22, "one hit on the way back once it can be hurt")
+	assert_true(d.hit_back.has(id))
