@@ -170,7 +170,7 @@ func test_fault_before_commit_leaves_no_partial_state() -> void:
 	assert_eq(l.balance(P, M, HostLedger.GLINT), 1000)
 	assert_false(st.balances.has("S|STANDARD|GLINT"), "no sink entry either")
 	assert_eq(st.write_count, writes)
-	assert_true(st.replay_of("TIER_UP:%s:%s:req1" % [P, M]).is_empty())
+	assert_true(st.replay_of("%s:%s:req1" % [P, M]).is_empty())
 	st.fault_hook = Callable()
 	assert_true(l.tier_up(P, M, "i1", "req1")["ok"])
 
@@ -387,7 +387,7 @@ func test_batch_k_boundaries_and_fault_atomicity() -> void:
 	assert_eq(l.balance(P, M, HostLedger.DUST), dust)
 	assert_eq(l.balance(P, M, HostLedger.GLINT), glint)
 	assert_eq(st.write_count, writes)
-	assert_true(st.replay_of("TIER_UP:%s:%s:fault10" % [P, M]).is_empty())
+	assert_true(st.replay_of("%s:%s:fault10" % [P, M]).is_empty())
 	st.fault_hook = Callable()
 	assert_true(l.tier_up_batch(P, M, "i2", 10, "fault10")["ok"])
 	assert_eq(st.items["i2"]["tier"], 10)
@@ -446,6 +446,62 @@ func test_equipped_item_cannot_be_sold_or_salvaged_but_can_tier_up() -> void:
 	assert_true(l.salvage(P, M, "eq1", "e1")["ok"])
 	assert_eq(l.persistent.items["eq1"]["state"], "DESTROYED")
 	assert_false(l.persistent.items["eq1"]["equipped"] or false)
+
+
+func test_request_ids_share_one_space_across_commands() -> void:
+	var l := _ledger()
+	_fund(l, 1000, 1000)
+	l.register_item("i1", P, M, "weapon", "thorn", 0)
+	l.register_item("i2", P, M, "armor", "ward", 1)
+	assert_true(l.tier_up(P, M, "i1", "shared")["ok"])
+	var writes: int = l.persistent.write_count
+	# The same id on a different command, or the same command with a
+	# different payload, is a conflict and changes nothing.
+	assert_eq(l.salvage(P, M, "i2", "shared")["error"], "IDEMPOTENCY_CONFLICT")
+	assert_eq(l.sell(P, M, "i2", "shared")["error"], "IDEMPOTENCY_CONFLICT")
+	assert_eq(l.vendor_buy(P, M, "v1", "weapon", "thorn", 0, "shared")["error"], "IDEMPOTENCY_CONFLICT")
+	assert_eq(l.grant(P, M, HostLedger.GLINT, 5, "shared")["error"], "IDEMPOTENCY_CONFLICT")
+	assert_eq(l.tier_up(P, M, "i2", "shared")["error"], "IDEMPOTENCY_CONFLICT")
+	assert_eq(l.persistent.items["i1"]["tier"], 1)
+	assert_eq(l.persistent.items["i2"]["state"], "LIVE")
+	assert_false(l.persistent.items.has("v1"))
+	assert_eq(l.balance(P, M, HostLedger.GLINT), 1000 - 125)
+	assert_eq(l.persistent.write_count, writes)
+	# A fresh id still runs.
+	assert_true(l.salvage(P, M, "i2", "other")["ok"])
+
+
+func test_repeated_request_is_still_gated_by_zone() -> void:
+	var l := _ledger()
+	_fund(l, 1000, 1000)
+	l.register_item("i1", P, M, "weapon", "thorn", 0)
+	l.register_item("i2", P, M, "armor", "ward", 1)
+	assert_true(l.tier_up(P, M, "i1", "r1")["ok"])
+	assert_true(l.salvage(P, M, "i2", "r2")["ok"])
+	assert_true(l.vendor_buy(P, M, "v1", "weapon", "thorn", 0, "r3")["ok"])
+	var writes: int = l.persistent.write_count
+	var dust: int = l.balance(P, M, HostLedger.DUST)
+	var glint: int = l.balance(P, M, HostLedger.GLINT)
+	# A repeat of an accepted request is still refused when the command
+	# is not allowed in the current zone, and it does not return the
+	# earlier success.
+	for result in [
+		l.tier_up(P, M, "i1", "r1", false, false),
+		l.salvage(P, M, "i2", "r2", false, false),
+		l.vendor_buy(P, M, "v1", "weapon", "thorn", 0, "r3", false, false),
+	]:
+		assert_eq(result["error"], "COMMAND_NOT_ALLOWED")
+		assert_eq(result["replayed"], false)
+	assert_eq(l.persistent.items["i1"]["tier"], 1)
+	assert_eq(l.persistent.items["i2"]["state"], "DESTROYED")
+	assert_true(l.persistent.items.has("v1"))
+	assert_eq(l.balance(P, M, HostLedger.DUST), dust)
+	assert_eq(l.balance(P, M, HostLedger.GLINT), glint)
+	assert_eq(l.persistent.write_count, writes)
+	# The same requests still replay once the zone allows the command again.
+	assert_true(l.tier_up(P, M, "i1", "r1")["replayed"])
+	assert_true(l.salvage(P, M, "i2", "r2")["replayed"])
+	assert_true(l.vendor_buy(P, M, "v1", "weapon", "thorn", 0, "r3")["replayed"])
 
 
 func _store_tx(mode: String, entries: Array, ops: Array = [], key: String = "x1") -> Dictionary:

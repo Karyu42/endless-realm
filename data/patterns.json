@@ -451,6 +451,86 @@
       "damage_key": "p3_tide",
       "slow_pct": 25,
       "trigger": "timer"
+    },
+    {
+      "id": "skitter_spit",
+      "type": "fan",
+      "count": 1,
+      "spread_deg": 0,
+      "aim": "aimed",
+      "start_angle_deg": 0,
+      "speed": 6.5,
+      "range": 5.5,
+      "size": "S",
+      "damage_key": "spit",
+      "trigger": "timer"
+    },
+    {
+      "id": "hulk_surge",
+      "type": "ring",
+      "count": 10,
+      "aim": "fixed",
+      "start_angle_deg": 0,
+      "rotate_per_fire_deg": 18,
+      "speed": 4.5,
+      "range": 8.0,
+      "size": "M",
+      "damage_key": "surge",
+      "trigger": "timer"
+    },
+    {
+      "id": "stag_antlers",
+      "type": "fan",
+      "count": 5,
+      "spread_deg": 60,
+      "aim": "aimed",
+      "start_angle_deg": 0,
+      "speed": 7.0,
+      "range": 9.0,
+      "size": "M",
+      "damage_key": "antlers",
+      "trigger": "timer"
+    },
+    {
+      "id": "stag_hoofbeat",
+      "type": "ring",
+      "count": 12,
+      "aim": "fixed",
+      "start_angle_deg": 0,
+      "rotate_per_fire_deg": 15,
+      "speed": 5.0,
+      "range": 9.0,
+      "size": "M",
+      "damage_key": "hoofbeat",
+      "trigger": "timer"
+    },
+    {
+      "id": "sexton_embers",
+      "type": "spiral",
+      "arms": 2,
+      "emit_interval_ticks": 4,
+      "rotate_per_emit_deg": 20,
+      "duration_ticks": 60,
+      "aim": "aimed",
+      "start_angle_deg": 0,
+      "speed": 4.0,
+      "range": 8.0,
+      "size": "S",
+      "damage_key": "embers",
+      "trigger": "timer"
+    },
+    {
+      "id": "sexton_toll",
+      "type": "ring",
+      "count": 10,
+      "aim": "fixed",
+      "start_angle_deg": 0,
+      "rotate_per_fire_deg": 18,
+      "speed": 5.0,
+      "range": 9.0,
+      "size": "M",
+      "damage_key": "toll",
+      "trigger": "timer"
     }
   ]
 }
