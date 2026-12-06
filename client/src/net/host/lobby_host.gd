@@ -332,8 +332,16 @@ const PLAYTEST_LP := 10
 var warden_log: bool = false
 ## Tests replace this to capture log lines. Empty means print() to stdout.
 var warden_log_sink: Callable = Callable()
+## Dev-only onboarding log (CLI: --onboard-log, onboarding.md §4). Off by
+## default and refused in a release export, like warden_log. Host stdout
+## only; never sent to clients; no client message can turn it on. Players are
+## written as slot=s<N> and class only.
+var onboard_log: bool = false
+## Tests replace this to capture onboarding lines. Empty means print().
+var onboard_log_sink: Callable = Callable()
+var _onboard: OnboardLog = OnboardLog.new()
 ## Tests replace this to exercise the release-export gate. Empty means
-## OS.is_debug_build(). Shared by --playtest-vault and --warden-log.
+## OS.is_debug_build(). Shared by --playtest-vault, --warden-log and --onboard-log.
 var is_debug_build: Callable = Callable()
 var _loadtest_admitted: Dictionary = {}  # lobby player id -> true
 const LINGER_TICKS: int = 5 * SimConstants.TICK_HZ
@@ -378,6 +386,9 @@ var _board_slots: Array[Vector2] = []
 var _instance_by_portal: Dictionary = {}  # portal_key -> HostInstance
 var portal_rejections: int = 0
 var catalog: DataCatalog
+## Starter-kit grants applied, and grants refused (nothing was granted).
+var starter_kits_granted: int = 0
+var starter_kit_failures: int = 0
 ## Session ledger until #50 (no persistent writes for unverified remotes).
 var ledger: HostLedger
 ## offer_id -> {slot, base_id, tier} for VendorBuy. Filled by the host, not the client.
@@ -858,6 +869,13 @@ func _on_death_event(p: HostPlayer) -> void:
 	if p.instance.grants_persistent:
 		p.respawn_tick = p.death_event_tick + RESPAWN_DELAY_TICKS
 	death_events += 1
+	if p.instance.grants_persistent and _onboard.enabled():
+		# `fee` is what the host actually took. No fee is taken yet (see the
+		# TODO above), so it is 0; the fee work passes the real amount here.
+		var profile: String = _ledger_profile(p)
+		_onboard.death(tick, p.id, 0,
+				ledger.balance(profile, HostLedger.MODE_STANDARD, HostLedger.GLINT, true) if ledger != null else 0,
+				_player_lp(p))
 	death_event.emit(p.id, p.instance.index, p.instance.grants_persistent)
 
 
@@ -940,6 +958,10 @@ func start() -> Error:
 		if not _debug_build():
 			return ERR_UNAVAILABLE
 		_enable_warden_log()
+	if onboard_log:
+		if not _debug_build():
+			return ERR_UNAVAILABLE
+		_onboard.set_enabled(true, _onboard_log_write)
 	var err := _tcp.listen(port, bind_address)
 	if err != OK:
 		return err
@@ -964,6 +986,13 @@ func _bind_warden_log(psim: LocalSim) -> void:
 	if psim == null or not warden_log or not _debug_build() or not psim.has_method("set_warden_log"):
 		return
 	psim.set_warden_log(true, _warden_log_write)
+
+
+func _onboard_log_write(line: String) -> void:
+	if onboard_log_sink.is_valid():
+		onboard_log_sink.call(line)
+	else:
+		print(line)
 
 
 func _warden_log_write(line: String) -> void:
@@ -1130,6 +1159,7 @@ func stop() -> void:
 	_ability_stash_order.clear()
 	_pending_respawns.clear()
 	_pending_respawn_order.clear()
+	_onboard.set_enabled(false)
 	_tcp.stop()
 
 
@@ -1527,6 +1557,30 @@ func _ensure_ledger_wallet(p: HostPlayer) -> void:
 		return
 	ledger.open_wallet(_ledger_profile(p), HostLedger.MODE_STANDARD, true)
 	ledger.set_character_level(_ledger_profile(p), _player_lp(p))
+	_grant_starter_kit(p)
+
+
+## Onboarding SE-1: a new character gets the T0 weapon, armor and charm,
+## equipped, in one ledger transaction. Idempotent per profile, so a rejoin, a
+## resumed linger or a repeat call never grants again. The playtest-vault
+## testers have a session-only kit instead and get no ledger rows.
+## Today a character is a host-session player id and the ledger is the session
+## store; when characters persist (#50) the same call moves to character
+## creation and the profile becomes the character id.
+func _grant_starter_kit(p: HostPlayer) -> void:
+	if ledger == null or p == null or playtest_vault:
+		return
+	var class_id: String = p.class_id if p.class_id != "" else p.pending_class_id
+	var result: Dictionary = ledger.grant_starter_kit(
+			_ledger_profile(p), HostLedger.MODE_STANDARD, class_id, true)
+	if not bool(result.get("ok", false)):
+		starter_kit_failures += 1
+		return
+	if bool(result.get("replayed", false)):
+		_onboard.start(tick, p.id, class_id, "standard", false)
+	else:
+		starter_kits_granted += 1
+		_onboard.start(tick, p.id, class_id, "standard", true)
 
 
 func _player_in_hearth(p: HostPlayer) -> bool:
