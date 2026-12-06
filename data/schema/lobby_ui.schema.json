@@ -100,7 +100,8 @@
         "board_found",
         "board_out_of_range",
         "board_full",
-        "board_no_dungeons"
+        "board_no_dungeons",
+        "board_unknown_error"
       ],
       "properties": {
         "imports_ok": { "type": "string", "minLength": 1 },
@@ -164,7 +165,8 @@
         "board_found": { "type": "string", "minLength": 1 },
         "board_out_of_range": { "type": "string", "minLength": 1 },
         "board_full": { "type": "string", "minLength": 1 },
-        "board_no_dungeons": { "type": "string", "minLength": 1 }
+        "board_no_dungeons": { "type": "string", "minLength": 1 },
+        "board_unknown_error": { "type": "string", "minLength": 1 }
       }
     },
     "import_messages": {

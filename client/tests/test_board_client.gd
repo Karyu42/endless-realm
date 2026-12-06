@@ -347,11 +347,39 @@ func test_range_and_full_refusals_name_the_board_not_a_portal() -> void:
 	assert_ne(BoardClient.refusal_text(PB.ErrorCode.INSTANCE_FULL, _ui), _ui.error_message(PB.ErrorCode.INSTANCE_FULL))
 
 
+func test_unmapped_codes_show_a_generic_fallback() -> void:
+	for code in [PB.ErrorCode.ERROR_CODE_UNSPECIFIED, PB.ErrorCode.INVALID_MULTIPLIER, PB.ErrorCode.ALREADY_IN_INSTANCE]:
+		var text := BoardClient.refusal_text(code, _ui)
+		assert_eq(text, _ui.text("board_unknown_error"), "code %d" % code)
+		assert_ne(text, "")
+		assert_push_error("DataCatalog: unknown id %s" % ErrorCodes.catalog_id(code))
+
+
+func test_a_pending_open_ignores_an_unrelated_error() -> void:
+	_b.accept_list(_listing(), _catalog)
+	assert_true(_b.begin_open(0))
+	assert_false(_b.take_refusal(PB.ErrorCode.JOIN_REFUSED, 1), "JOIN_REFUSED is not a board-open refusal")
+	assert_true(_b.is_pending(1), "the open is still waiting")
+	assert_eq(_b.status, BoardClient.STATUS_NONE)
+	assert_true(_b.take_refusal(PB.ErrorCode.INSTANCE_FULL, 2))
+	assert_eq(_b.status, BoardClient.STATUS_ERROR)
+
+
+func test_a_pending_list_only_takes_a_range_refusal() -> void:
+	assert_true(_b.begin_refresh(0))
+	assert_false(_b.take_refusal(PB.ErrorCode.INSTANCE_FULL, 1), "INSTANCE_FULL answers an open, not a list")
+	assert_false(_b.take_refusal(PB.ErrorCode.OPEN_PORTAL_LIMIT, 1))
+	assert_true(_b.is_pending(1))
+	assert_true(_b.take_refusal(PB.ErrorCode.COMMAND_NOT_ALLOWED, 2))
+	assert_eq(_b.error_code, PB.ErrorCode.COMMAND_NOT_ALLOWED)
+	assert_eq(_b.status_text(_ui), _ui.text("board_out_of_range"))
+
+
 func test_board_strings_are_all_packed() -> void:
 	for key in ["board_title", "board_prompt", "board_open_prompt", "board_needs_host", "board_refresh",
 			"board_open", "board_close", "board_waiting", "board_empty", "board_open_ok",
 			"board_dungeon_label", "board_m_label", "board_m_value", "board_entry", "board_found",
-			"board_out_of_range", "board_full", "board_no_dungeons"]:
+			"board_out_of_range", "board_full", "board_no_dungeons", "board_unknown_error"]:
 		assert_ne(_ui.text(key), "", key)
 
 

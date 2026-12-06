@@ -640,15 +640,23 @@ func _setup_board() -> void:
 	_board_panel.visible = false
 	_board_panel.refresh_requested.connect(_on_board_refresh)
 	_board_panel.open_requested.connect(_on_board_open)
-	# A joined client has no position in its snapshot yet, so it cannot be
-	# told it is near the board: a button opens the panel and the host checks
-	# the range. A position-known viewer (solo, listen host) gets the E prompt.
+	# Fallback when own_position is unset (no sim body in the instance).
+	# A position-known viewer gets the E prompt instead. Same packed
+	# touch size as the panel buttons.
 	_board_btn = Button.new()
 	_board_btn.name = "BoardButton"
 	_board_btn.text = _lobby_ui.text("board_open_prompt") if _lobby_ui.is_valid() else ""
+	var touch_px: float = _board_touch_px()
+	_board_btn.custom_minimum_size = Vector2(touch_px, touch_px)
 	_board_btn.visible = false
 	_board_btn.pressed.connect(_on_board_button)
 	_instance_list.get_parent().add_child(_board_btn)
+
+
+func _board_touch_px() -> float:
+	if _lobby_ui == null or not _lobby_ui.is_valid():
+		return 48.0
+	return maxf(_lobby_ui.min_target_mm / 25.4 * _lobby_ui.dpi(), 24.0)
 
 
 func _board_position_known(snap: WorldSnapshot) -> bool:

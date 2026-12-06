@@ -170,15 +170,45 @@ func accept_open_ok(info: Dictionary) -> void:
 	opened_seq += 1
 
 
-## An ErrorReply that answers this panel's request. Returns false when no
-## board request is pending, so other handlers see the error.
+## ErrorCodes a list_board_portals request can be refused with.
+const LIST_REFUSAL_CODES: Array[int] = [
+	PB.ErrorCode.COMMAND_NOT_ALLOWED,
+]
+## ErrorCodes an open_board_portal request can be refused with.
+const OPEN_REFUSAL_CODES: Array[int] = [
+	PB.ErrorCode.COMMAND_NOT_ALLOWED,
+	PB.ErrorCode.INSTANCE_NOT_FOUND,
+	PB.ErrorCode.MULTIPLIER_NOT_ALLOWED,
+	PB.ErrorCode.OPEN_PORTAL_LIMIT,
+	PB.ErrorCode.INSTANCE_FULL,
+]
+
+
+## An ErrorReply that answers this panel's pending request. Returns false
+## when nothing is pending, or the code is not one this request can
+## receive, so other handlers (the portal line) see the error.
 func take_refusal(code: int, now_msec: int) -> bool:
 	if not is_pending(now_msec):
+		return false
+	if not refusal_matches_pending(_pending, code):
 		return false
 	_pending = PENDING_NONE
 	status = STATUS_ERROR
 	error_code = code
 	return true
+
+
+## True when this ErrorCode is a host refusal of the given pending kind
+## (list or open). ErrorReply has no command field, so the match is by
+## the codes each request can actually receive.
+static func refusal_matches_pending(kind: String, code: int) -> bool:
+	match kind:
+		PENDING_LIST:
+			return LIST_REFUSAL_CODES.has(code)
+		PENDING_OPEN:
+			return OPEN_REFUSAL_CODES.has(code)
+		_:
+			return false
 
 
 func clear_status() -> void:
@@ -227,7 +257,7 @@ static func refusal_text(code: int, ui: LobbyUiSettings) -> String:
 	if ui.maps_error(code):
 		return ui.error_message(code)
 	DataCatalog.report_unknown_id(ErrorCodes.catalog_id(code))
-	return ""
+	return ui.text("board_unknown_error")
 
 
 ## One list row: name, base level, multiplier, then fill and state.

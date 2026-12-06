@@ -440,3 +440,21 @@ func test_the_list_tells_a_joined_client_the_lobby_multiplier_range() -> void:
 	GameSession.board.set_m100(150)
 	assert_eq(GameSession.board.m100, 120)
 
+
+func test_the_board_button_uses_the_packed_touch_size() -> void:
+	var arena := _arena()
+	var want: float = maxf(_ui.min_target_mm / 25.4 * _ui.dpi(), 24.0)
+	assert_gte(arena._board_btn.custom_minimum_size.y, want - 0.01)
+	assert_gte(arena._board_btn.custom_minimum_size.x, want - 0.01)
+	assert_eq(arena._board_btn.custom_minimum_size, Vector2(arena._board_touch_px(), arena._board_touch_px()))
+
+
+func test_an_unrelated_error_during_a_board_request_stays_on_the_portal_line() -> void:
+	_join()
+	GameSession.board.accept_list({"dungeons": [VAULT], "portals": []}, GameSession.catalog)
+	assert_true(GameSession.board.begin_open(Time.get_ticks_msec()))
+	GameSession.lobby_client.error_received.emit(PB.ErrorCode.JOIN_REFUSED, "")
+	assert_eq(GameSession.portal_error_text, _ui.error_message(PB.ErrorCode.JOIN_REFUSED))
+	assert_true(GameSession.board.is_pending(Time.get_ticks_msec()), "the open is still waiting")
+	assert_eq(GameSession.board.status, BoardClient.STATUS_NONE)
+
