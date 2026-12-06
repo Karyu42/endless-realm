@@ -284,6 +284,7 @@ func test_list_keeps_a_closed_entrance_that_still_holds_a_slot() -> void:
 	assert_eq(rec.instance, null)
 	_host._prune_board_portals()
 	assert_gte(rec.board_slot, 0, "the slot is still held before the entrance lifetime ends")
+	assert_eq(_host._live_board_portal_count(), _host._board_slot_count() - 1, "a closed entrance does not count as live")
 	var listed: Array = _listed_portals()
 	assert_eq(listed.size(), _host._board_slot_count(), "the closed entrance stays in the list")
 	var seen := false
