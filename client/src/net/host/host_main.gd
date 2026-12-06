@@ -28,8 +28,9 @@ extends SceneTree
 ##                          session-only on-level kit. Off by default; refused in
 ##                          a release export.
 ##   --warden-log           DEV ONLY: enable the sim Warden fight log (stdout).
-##                          Off by default; refused in a release export.
-##                          Never sent to clients.
+##   --onboard-log          DEV ONLY: enable the ONBOARD_* onboarding log on
+##                          stdout (slot and class only). Off by default;
+##                          refused in a release export. Never sent to clients.
 ##   --arena TILES          square arena edge in tiles (default 48)
 ##   --expect-clients N     record stats only while >= N players are connected
 ##   --run-seconds S        hard stop after S seconds (default 0 = no limit)
@@ -84,6 +85,8 @@ func _initialize() -> void:
 				_host.playtest_vault = true
 			"--warden-log":
 				_host.warden_log = true
+			"--onboard-log":
+				_host.onboard_log = true
 			"--arena":
 				_host.arena_size = float(v); i += 1
 			"--expect-clients":
@@ -114,7 +117,7 @@ func _initialize() -> void:
 	var err := _host.start()
 	if err != OK:
 		if err == ERR_UNAVAILABLE:
-			printerr("HOST_ERROR --warden-log and --playtest-vault are not available in release exports")
+			printerr("HOST_ERROR --warden-log, --onboard-log and --playtest-vault are not available in release exports")
 			_host = null
 			quit(2)
 			return

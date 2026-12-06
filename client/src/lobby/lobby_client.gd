@@ -13,6 +13,10 @@ signal error_received(code: int, reason: String)
 signal join_error_received(code: int, reason: String)
 signal snapshot_received(tick: int)
 signal instances_received
+## Hearth board reply: {dungeons: Array[String], portals: Array[Dictionary]}.
+signal board_list_received(listing: Dictionary)
+## OpenBoardPortalOk: {portal_id, dungeon_id, m100}.
+signal board_open_ok(info: Dictionary)
 signal lobbies_changed
 ## A LedgerResult that matched a pending request. message is the packed copy
 ## for the code; stale or unknown request ids never reach this signal.
@@ -147,6 +151,15 @@ func _on_packet(buf: PackedByteArray) -> void:
 		instances = SnapshotDecode.instances_from_list(msg.get_instance_list())
 		instances_seq += 1
 		instances_received.emit()
+	elif msg.has_board_portal_list():
+		board_list_received.emit(SnapshotDecode.board_list_from_proto(msg.get_board_portal_list()))
+	elif msg.has_open_board_portal_ok():
+		var ok = msg.get_open_board_portal_ok()
+		board_open_ok.emit({
+			"portal_id": int(ok.get_portal_id()),
+			"dungeon_id": String(ok.get_dungeon_id()),
+			"m100": int(ok.get_m100()),
+		})
 	elif msg.has_error():
 		last_error_code = msg.get_error().get_code()
 		last_reason = msg.get_error().get_reason()
@@ -224,6 +237,33 @@ func request_instance_list() -> void:
 	var msg = PB.ClientMessage.new()
 	msg.new_list_instances()
 	_ws.put_packet(msg.to_bytes())
+
+
+## ListBoardPortals. The host answers only in the Hearth, near the board, and
+## drops repeats inside half a second. Returns false if nothing was sent.
+func request_board_list() -> bool:
+	if not _can_send():
+		return false
+	var msg = PB.ClientMessage.new()
+	msg.new_list_board_portals()
+	_ws.put_packet(msg.to_bytes())
+	return true
+
+
+## OpenBoardPortal. The host replies with OpenBoardPortalOk or an ErrorReply.
+func send_open_board_portal(dungeon_id: String, m100: int) -> bool:
+	if dungeon_id == "" or m100 <= 0 or not _can_send():
+		return false
+	var msg = PB.ClientMessage.new()
+	var open = msg.new_open_board_portal()
+	open.set_dungeon_id(dungeon_id)
+	open.set_m100(m100)
+	_ws.put_packet(msg.to_bytes())
+	return true
+
+
+func _can_send() -> bool:
+	return _ws != null and _ws.get_ready_state() == WebSocketPeer.STATE_OPEN and player_id != 0
 
 
 func _maybe_request_instance_list(delta: float) -> void:
