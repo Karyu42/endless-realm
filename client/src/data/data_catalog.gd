@@ -35,6 +35,10 @@ static func load_from(data_dir: String) -> DataCatalog:
 	cat._load_dungeons(data_dir.path_join("dungeons"))
 	cat.scaling = SimScaling.from_json(DataCatalog._read_json(data_dir.path_join("scaling.json")))
 	cat.loot = LootTables.from_json(DataCatalog._read_json(data_dir.path_join("loot.json")))
+	for cid in cat.classes.keys():
+		var cdef: ClassDef = cat.classes[cid] as ClassDef
+		if cdef != null and not cdef.enabled:
+			cat.loot.hidden_classes[String(cid)] = true
 	cat.feel = FeelSettings.from_json(DataCatalog._read_json(data_dir.path_join("feel.json")))
 	cat.gear_tiers = GearTiers.from_json(DataCatalog._read_json(data_dir.path_join("gear_tiers.json")))
 	cat.scaling.bind_gear_tiers(cat.gear_tiers)
@@ -75,13 +79,32 @@ func class_def(id: String) -> ClassDef:
 	return classes.get(id, null) as ClassDef
 
 
+## True when `class_id` is in the catalog and may be selected. A missing
+## `enabled` property counts as enabled; only an explicit false refuses.
+func class_is_enabled(class_id: String) -> bool:
+	if class_id == "":
+		return false
+	return class_def_is_enabled(class_def(class_id))
+
+
+## True when a loaded class may be selected. A missing `enabled` property
+## counts as enabled; only an explicit false refuses.
+static func class_def_is_enabled(def: ClassDef) -> bool:
+	if def == null:
+		return false
+	var value: Variant = def.get("enabled")
+	if value == null:
+		return true
+	return bool(value)
+
+
 ## Sorted ids of the classes a player may pick: every class not marked
 ## `enabled: false` in classes.json.
 func pickable_class_ids() -> Array:
 	var ids: Array = []
 	for id in classes.keys():
 		var def: ClassDef = classes[id] as ClassDef
-		if def != null and def.enabled:
+		if class_def_is_enabled(def):
 			ids.append(String(id))
 	ids.sort()
 	return ids

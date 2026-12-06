@@ -1656,6 +1656,22 @@ func _add_player(character: Variant = null, identity: String = "", ready_if_new:
 	# while the body is lingering or held for a rejoin, since the Wilds lock
 	# the class like a dungeon and only the Hearth is town.
 	var locked_class := _locked_class_for(identity, saved)
+	if locked_class != "" and not _catalog_has_class(locked_class):
+		# A stored class that is not enabled is not applied. A rejoin
+		# with no valid request falls back to the default; a lingering
+		# body changes to that fallback on Hearth arrival.
+		var lingering := _lingering_for_identity(identity)
+		if lingering != null:
+			var requested: Variant = _requested_class_id(character)
+			if requested != null and String(requested) != "" and not _catalog_has_class(String(requested)):
+				return null
+			var fallback := _default_class_id()
+			if requested != null and String(requested) != "" and _catalog_has_class(String(requested)):
+				fallback = String(requested)
+			if fallback == "":
+				return null
+			return _hold_class_change(lingering, identity, _with_class(character, fallback), fallback)
+		locked_class = ""
 	# A different class is applied only on arrival in the Hearth (the only
 	# town): after the linger if the body still lingers, else right away.
 	var arrival_class := ""
@@ -1884,7 +1900,9 @@ func _requested_class_id(character: Variant) -> Variant:
 
 
 func _catalog_has_class(class_id: String) -> bool:
-	return class_id != "" and catalog != null and catalog.class_def(class_id) != null
+	# The class must exist and be enabled. A missing enabled flag counts
+	# as enabled; only an explicit false refuses.
+	return class_id != "" and catalog != null and catalog.class_is_enabled(class_id)
 
 
 func _default_class_id() -> String:

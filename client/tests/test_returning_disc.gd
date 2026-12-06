@@ -320,3 +320,23 @@ func test_other_classes_still_fire_the_generic_shot() -> void:
 		sim.step()
 		assert_eq(sim.projectile_count(), 1, class_id)
 		assert_false(sim.projectiles()[0] is SimDisc, class_id)
+
+
+
+func test_an_invulnerable_enemy_is_skipped_and_not_marked_hit() -> void:
+	var sim := _sim()
+	var id: int = sim.spawn_enemy_from_def(_dummy(), 3.0, 0.0)
+	var e: EnemyState = sim._enemy_by_id(id)
+	var before: int = _hp_of(sim, id)
+	_throw_once(sim)
+	e.invulnerable = true
+	for elapsed in range(1, 7):
+		sim.step()
+	var d: SimDisc = _discs(sim)[0]
+	assert_eq(before - _hp_of(sim, id), 0, "no damage while invulnerable")
+	assert_false(d.hit_out.has(id), "not marked hit on the outbound leg")
+	e.invulnerable = false
+	for elapsed in range(7, 25):
+		sim.step()
+	assert_eq(before - _hp_of(sim, id), 22, "one hit on the way back once it can be hurt")
+	assert_true(d.hit_back.has(id))

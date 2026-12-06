@@ -468,3 +468,75 @@ func test_weapon_class_roll_uses_own_and_other_each_weights() -> void:
 		for id in ids:
 			got[id] = int(got.get(id, 0)) + 1
 		assert_eq(got, case["counts"], "10k distribution for N=%d" % order.size())
+
+
+# --- hidden classes are out of the weapon roll -------------------------------
+
+func _real_weapon_counts(loot: LootTables, looter: String, n: int) -> Dictionary:
+	var got := {}
+	for id in _weapon_class_ids(loot, 42, 7, looter, n):
+		got[id] = int(got.get(id, 0)) + 1
+	return got
+
+
+func test_the_two_new_classes_are_hidden_in_the_packed_data() -> void:
+	var hidden: Dictionary = _catalog().loot.hidden_classes
+	assert_eq(hidden.keys(), ["spindlewright", "kilnsworn"])
+
+
+func test_no_class_hidden_rolls_exactly_the_68_8_spec() -> void:
+	var loot := _catalog().loot
+	loot.hidden_classes.clear()
+	var got := _real_weapon_counts(loot, "thornguard", 10000)
+	# Same fixed seed as the synthetic five-class case above, same sequence.
+	assert_eq(got, {
+		"bramble_scattergun": 6875, "lumen_rod": 779, "gale_sling": 781,
+		"spindle_quoit": 770, "cinder_scythe": 795,
+	})
+	assert_eq(loot.weapon_own, 68)
+	assert_eq(loot.weapon_other_each, 8)
+
+
+func test_both_new_classes_hidden_drop_no_quoit_or_scythe() -> void:
+	var loot := _catalog().loot
+	var got := _real_weapon_counts(loot, "thornguard", 10000)
+	assert_false(got.has("spindle_quoit"))
+	assert_false(got.has("cinder_scythe"))
+	var total: int = 0
+	for id in got:
+		total += int(got[id])
+	assert_eq(total, 10000, "no roll is lost")
+	# Weights renormalize to 68 : 8 : 8 out of 84.
+	assert_eq(got, {"bramble_scattergun": 8119, "lumen_rod": 935, "gale_sling": 946})
+	assert_almost_eq(float(got["bramble_scattergun"]) / 10000.0, 68.0 / 84.0, 0.01)
+	assert_almost_eq(float(got["lumen_rod"]) / 10000.0, 8.0 / 84.0, 0.01)
+	assert_almost_eq(float(got["gale_sling"]) / 10000.0, 8.0 / 84.0, 0.01)
+
+
+func test_hiding_one_class_renormalizes_the_rest() -> void:
+	var loot := _catalog().loot
+	loot.hidden_classes = {"kilnsworn": true}
+	var got := _real_weapon_counts(loot, "gleamwright", 10000)
+	assert_false(got.has("cinder_scythe"))
+	var total: int = 0
+	for id in got:
+		total += int(got[id])
+	assert_eq(total, 10000)
+	# 68 : 8 : 8 : 8 out of 92, with a tolerance for the fixed seed.
+	assert_almost_eq(float(got["lumen_rod"]) / 10000.0, 68.0 / 92.0, 0.02)
+	for id in ["bramble_scattergun", "gale_sling", "spindle_quoit"]:
+		assert_almost_eq(float(got[id]) / 10000.0, 8.0 / 92.0, 0.01, id)
+
+
+func test_a_hidden_class_looter_still_rolls_its_own_weapon() -> void:
+	var loot := _catalog().loot
+	var got := _real_weapon_counts(loot, "spindlewright", 10000)
+	assert_gt(int(got.get("spindle_quoit", 0)), 6000)
+	assert_false(got.has("cinder_scythe"))
+	assert_true(got.has("bramble_scattergun"))
+
+
+func test_an_enabled_class_in_the_data_is_not_hidden() -> void:
+	var cat := _catalog()
+	for id in ["thornguard", "gleamwright", "driftrunner"]:
+		assert_false(cat.loot.hidden_classes.has(id), id)
