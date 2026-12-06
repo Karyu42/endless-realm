@@ -251,7 +251,14 @@ func _valid_request(request_id: String) -> bool:
 ## One id space per (profile, mode) in a given store, across every command
 ## type. Reusing an id with a different command or payload is a conflict.
 func _idem_key(profile: String, mode: String, request_id: String) -> String:
-	return "%s:%s:%s" % [profile, mode, request_id]
+	return idem_key(profile, mode, request_id)
+
+
+## Each field is length-prefixed, so no two different (profile, mode,
+## request id) triples can produce the same key whatever characters the
+## fields contain.
+static func idem_key(profile: String, mode: String, request_id: String) -> String:
+	return "%d:%s|%d:%s|%d:%s" % [profile.length(), profile, mode.length(), mode, request_id.length(), request_id]
 
 
 ## A repeat of an applied request returns the stored result and changes
