@@ -39,6 +39,8 @@ func _new_host(max_players: int = 4) -> LobbyHost:
 	assert_eq(host.apply_settings(s), OK)
 	host.portal_rejected.connect(func(id: int, code: int, reason: String) -> void:
 		_rejections.append([id, code, reason]))
+	# These cases are about portals, not Wilds combat.
+	host.sim._despawn_configured_wilds_elites()
 	return host
 
 
