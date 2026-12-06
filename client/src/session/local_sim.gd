@@ -968,6 +968,7 @@ func _spawn_disc(p: SimPlayerState, sim_tick: int, dir: SimVec2, weapon: WeaponD
 	d.prev_x = p.x
 	d.prev_y = p.y
 	d.pos_tick = sim_tick
+	d.fired_from_outside_arena = _is_outside_boss_arena(p.x, p.y)
 	_projectiles.append(d)
 
 
@@ -1281,6 +1282,10 @@ func _step_disc(d: SimDisc, sim_tick: int) -> void:
 	for i in range(count):
 		var e: EnemyState = _enemies[i]
 		if not e.alive or e.invulnerable or hit_set.has(e.id):
+			continue
+		if e.is_boss() and e.seal_tick < 0 and d.fired_from_outside_arena:
+			# Same pre-seal rule as a shot: thrown from outside the arena, the disc
+			# neither damages the boss nor starts the fight, and flies on.
 			continue
 		if SweepHit.moving_circles(
 			d.prev_x, d.prev_y, d.x, d.y, d.radius_tiles,
