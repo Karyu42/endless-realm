@@ -30,6 +30,43 @@
       "size": [
         20.0,
         12.0
+      ],
+      "spawns": [
+        {
+          "enemy_id": "mirror_cantor",
+          "x": 20.0,
+          "y": 10.0
+        },
+        {
+          "enemy_id": "mirror_cantor",
+          "x": 25.0,
+          "y": 18.0
+        },
+        {
+          "enemy_id": "mirror_cantor",
+          "x": 31.0,
+          "y": 11.0
+        },
+        {
+          "enemy_id": "lumen_eel",
+          "x": 19.0,
+          "y": 17.0
+        },
+        {
+          "enemy_id": "lumen_eel",
+          "x": 24.0,
+          "y": 11.0
+        },
+        {
+          "enemy_id": "lumen_eel",
+          "x": 28.0,
+          "y": 17.0
+        },
+        {
+          "enemy_id": "lumen_eel",
+          "x": 32.0,
+          "y": 15.0
+        }
       ]
     },
     {
@@ -42,6 +79,38 @@
       "size": [
         16.0,
         16.0
+      ],
+      "spawns": [
+        {
+          "enemy_id": "gearclaw_crab",
+          "x": 42.0,
+          "y": 10.0
+        },
+        {
+          "enemy_id": "gearclaw_crab",
+          "x": 50.0,
+          "y": 10.0
+        },
+        {
+          "enemy_id": "gearclaw_crab",
+          "x": 42.0,
+          "y": 18.0
+        },
+        {
+          "enemy_id": "gearclaw_crab",
+          "x": 50.0,
+          "y": 18.0
+        },
+        {
+          "enemy_id": "spyglass_sentry",
+          "x": 46.0,
+          "y": 8.0
+        },
+        {
+          "enemy_id": "spyglass_sentry",
+          "x": 46.0,
+          "y": 20.0
+        }
       ]
     },
     {
@@ -54,6 +123,48 @@
       "size": [
         22.0,
         14.0
+      ],
+      "spawns": [
+        {
+          "enemy_id": "lumen_eel",
+          "x": 61.0,
+          "y": 10.0
+        },
+        {
+          "enemy_id": "lumen_eel",
+          "x": 61.0,
+          "y": 18.0
+        },
+        {
+          "enemy_id": "lumen_eel",
+          "x": 68.0,
+          "y": 9.0
+        },
+        {
+          "enemy_id": "lumen_eel",
+          "x": 68.0,
+          "y": 19.0
+        },
+        {
+          "enemy_id": "lumen_eel",
+          "x": 75.0,
+          "y": 12.0
+        },
+        {
+          "enemy_id": "lumen_eel",
+          "x": 75.0,
+          "y": 16.0
+        },
+        {
+          "enemy_id": "mirror_cantor",
+          "x": 65.0,
+          "y": 14.0
+        },
+        {
+          "enemy_id": "mirror_cantor",
+          "x": 73.0,
+          "y": 14.0
+        }
       ]
     },
     {
@@ -66,6 +177,63 @@
       "size": [
         18.0,
         18.0
+      ],
+      "spawns": [
+        {
+          "enemy_id": "gearclaw_crab",
+          "x": 86.0,
+          "y": 9.0
+        },
+        {
+          "enemy_id": "gearclaw_crab",
+          "x": 91.0,
+          "y": 19.0
+        },
+        {
+          "enemy_id": "gearclaw_crab",
+          "x": 96.0,
+          "y": 10.0
+        },
+        {
+          "enemy_id": "spyglass_sentry",
+          "x": 84.0,
+          "y": 14.0
+        },
+        {
+          "enemy_id": "spyglass_sentry",
+          "x": 98.0,
+          "y": 14.0
+        },
+        {
+          "enemy_id": "mirror_cantor",
+          "x": 90.0,
+          "y": 8.0
+        },
+        {
+          "enemy_id": "mirror_cantor",
+          "x": 92.0,
+          "y": 20.0
+        },
+        {
+          "enemy_id": "lumen_eel",
+          "x": 88.0,
+          "y": 14.0
+        },
+        {
+          "enemy_id": "lumen_eel",
+          "x": 93.0,
+          "y": 14.0
+        },
+        {
+          "enemy_id": "lumen_eel",
+          "x": 95.0,
+          "y": 17.0
+        },
+        {
+          "enemy_id": "lumen_eel",
+          "x": 86.0,
+          "y": 18.0
+        }
       ]
     },
     {
