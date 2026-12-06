@@ -209,6 +209,57 @@ func test_p1_fires_wickring_and_drip() -> void:
 	assert_gt(drips, 0, "P1 drip should have fired by tick 30")
 
 
+func test_wickring_rotates_from_the_last_ring_not_from_other_loops() -> void:
+	# The P1 loop fires wickring and drip on interleaved clocks; each pattern
+	# counts only its own volleys, so consecutive rings turn by exactly one step.
+	var sim := _vault()
+	var rings := {} # spawn tick -> angle of bullet index 0
+	for _i in range(32 * 5 + 2):
+		sim.step()
+		for b in sim.snapshot().pattern_bullets:
+			if b.pattern_id == "warden_wickring" and b.index == 0 and not rings.has(b.spawn_tick):
+				rings[b.spawn_tick] = b.angle_rad
+	var ticks: Array = rings.keys()
+	ticks.sort()
+	assert_gte(ticks.size(), 5)
+	var step: float = deg_to_rad(11.25)
+	for i in range(1, ticks.size()):
+		var d: float = wrapf(float(rings[ticks[i]]) - float(rings[ticks[i - 1]]), -PI, PI)
+		assert_almost_eq(d, step, 1e-6, "ring %d turns +11.25 deg from the last ring" % i)
+	var w := sim.get_enemy(_warden(sim).id)
+	assert_eq(int(w.pattern_volleys.get("warden_wickring", 0)), ticks.size())
+	assert_gt(int(w.pattern_volleys.get("warden_drip", 0)), 0)
+	assert_eq(w.volley_index, int(w.pattern_volleys["warden_wickring"]) + int(w.pattern_volleys["warden_drip"]))
+
+
+func test_p2_spiral_locks_its_aim_when_the_volley_starts() -> void:
+	var sim := _vault()
+	var pid := _pid(sim)
+	var w := _warden(sim)
+	sim.hurt_enemy(w.id, w.hp - 3630, pid)
+	for _i in range(40):
+		sim.step()
+	assert_eq(sim.get_enemy(w.id).phase_id(), "p2")
+	var p := sim.get_player(pid)
+	var base := _sanctum_stand()
+	var emits := {} # spawn tick -> angle of bullet index 0
+	for i in range(80):
+		# Walk the target around so a re-aiming spiral would visibly follow.
+		p.x = base.x
+		p.y = 6.0 + 0.04 * float(i)
+		sim.step()
+		for b in sim.snapshot().pattern_bullets:
+			if b.pattern_id == "warden_spiral" and b.index == 0 and not emits.has(b.spawn_tick):
+				emits[b.spawn_tick] = b.angle_rad
+	var ticks: Array = emits.keys()
+	ticks.sort()
+	assert_gte(ticks.size(), 10)
+	var step: float = deg_to_rad(9.0)
+	for i in range(1, ticks.size()):
+		var d: float = wrapf(float(emits[ticks[i]]) - float(emits[ticks[0]]) - step * float(i), -PI, PI)
+		assert_almost_eq(d, 0.0, 1e-6, "emit %d is the locked angle plus %d steps" % [i, i])
+
+
 func test_crossing_66_starts_invuln_transition_and_summons_acolytes() -> void:
 	var sim := _vault()
 	var pid := _pid(sim)
