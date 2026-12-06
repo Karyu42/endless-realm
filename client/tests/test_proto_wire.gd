@@ -170,3 +170,135 @@ func test_ledger_result_round_trip_matches_go() -> void:
 	denied.new_ledger_result().set_request_id(2)
 	denied.get_ledger_result().set_code(PB.LedgerCode.LEDGER_COMMAND_NOT_ALLOWED)
 	assert_eq(denied.to_bytes().hex_encode(), GOLDEN_LEDGER_NOT_HEARTH)
+
+
+# Snapshot.telegraphs (field 9): the same goldens as the Go test.
+const GOLDEN_TLG_BEAM := "0a2708878080801010091a0c726567656e745f7377656570250000c4412d00004441350000003f3864"
+const GOLDEN_TLG_ECHO := "12310809120b63616e746f725f6563686f18782210000028410000a2410000f041000020422a0c000000000000c03f000010c0"
+const GOLDEN_TLG_WALL := "1a27084d10091a0c726567656e745f77616c6c732064287830023d00000841450000803f4d00000040"
+const GOLDEN_TLG_CELL := "222008051064180a2014280330033d0000904045000020414d000030415203000205"
+const GOLDEN_TLG_TETHER := "2a27080610878080801018032064283c35000010413d0000c03f45000020404d000060405500009040"
+const GOLDEN_SNAP_TELEGRAPHS := "1adc0108054a290a2708878080801010091a0c726567656e745f7377656570250000c4412d00004441350000003f38644a3312310809120b63616e746f725f6563686f18782210000028410000a2410000f041000020422a0c000000000000c03f000010c04a291a27084d10091a0c726567656e745f77616c6c732064287830023d00000841450000803f4d000000404a22222008051064180a2014280330033d0000904045000020414d0000304152030002054a292a27080610878080801018032064283c35000010413d0000c03f45000020404d000060405500009040"
+
+
+func _tlg_beam():
+	var t = PB.Telegraph.new()
+	var m = t.new_beam()
+	m.set_id(BIG_ID)
+	m.set_source_id(9)
+	m.set_pattern_id("regent_sweep")
+	m.set_x(24.5)
+	m.set_y(12.25)
+	m.set_theta0(0.5)
+	m.set_spawn_tick(100)
+	return t
+
+
+func _tlg_echo():
+	var t = PB.Telegraph.new()
+	var m = t.new_echo()
+	m.set_source_id(9)
+	m.set_pattern_id("cantor_echo")
+	m.set_fire_tick(120)
+	for v in [10.5, 20.25, 30.0, 40.0]:
+		m.add_origins(v)
+	for v in [0.0, 1.5, -2.25]:
+		m.add_angles(v)
+	return t
+
+
+func _tlg_wall():
+	var t = PB.Telegraph.new()
+	var m = t.new_wall()
+	m.set_emission_id(77)
+	m.set_source_id(9)
+	m.set_pattern_id("regent_walls")
+	m.set_spawn_tick(100)
+	m.set_emit_tick(120)
+	m.set_side(PB.TelegraphSide.WEST)
+	m.set_gap_c(8.5)
+	m.set_x(1.0)
+	m.set_y(2.0)
+	return t
+
+
+func _tlg_cell():
+	var t = PB.Telegraph.new()
+	var m = t.new_cell()
+	m.set_id(5)
+	m.set_spawn_tick(100)
+	m.set_telegraph_ticks(10)
+	m.set_duration_ticks(20)
+	m.set_grid_cols(3)
+	m.set_grid_rows(3)
+	m.set_cell_size(4.5)
+	m.set_x(10.0)
+	m.set_y(11.0)
+	for c in [0, 2, 5]:
+		m.add_cells(c)
+	return t
+
+
+func _tlg_tether():
+	var t = PB.Telegraph.new()
+	var m = t.new_tether()
+	m.set_id(6)
+	m.set_a_id(BIG_ID)
+	m.set_b_id(3)
+	m.set_spawn_tick(100)
+	m.set_duration_ticks(60)
+	m.set_max_length(9.0)
+	m.set_a_x(1.5)
+	m.set_a_y(2.5)
+	m.set_b_x(3.5)
+	m.set_b_y(4.5)
+	return t
+
+
+func test_telegraph_kinds_encode_like_go() -> void:
+	assert_eq(_tlg_beam().to_bytes().hex_encode(), GOLDEN_TLG_BEAM, "beam")
+	assert_eq(_tlg_echo().to_bytes().hex_encode(), GOLDEN_TLG_ECHO, "echo")
+	assert_eq(_tlg_wall().to_bytes().hex_encode(), GOLDEN_TLG_WALL, "wall")
+	assert_eq(_tlg_cell().to_bytes().hex_encode(), GOLDEN_TLG_CELL, "cell")
+	assert_eq(_tlg_tether().to_bytes().hex_encode(), GOLDEN_TLG_TETHER, "tether")
+
+
+func test_snapshot_telegraphs_match_go() -> void:
+	var msg = PB.ServerMessage.new()
+	var s = msg.new_snapshot()
+	s.set_tick(5)
+	for t in [_tlg_beam(), _tlg_echo(), _tlg_wall(), _tlg_cell(), _tlg_tether()]:
+		var slot = s.add_telegraphs()
+		assert_eq(slot.from_bytes(t.to_bytes()), PB.PB_ERR.NO_ERRORS)
+	assert_eq(msg.to_bytes().hex_encode(), GOLDEN_SNAP_TELEGRAPHS, "encodes like Go")
+	var d = PB.ServerMessage.new()
+	assert_eq(d.from_bytes(GOLDEN_SNAP_TELEGRAPHS.hex_decode()), PB.PB_ERR.NO_ERRORS)
+	var list = d.get_snapshot().get_telegraphs()
+	assert_eq(list.size(), 5)
+	assert_true(list[0].has_beam())
+	assert_eq(list[0].get_beam().get_id(), BIG_ID)
+	assert_eq(list[0].get_beam().get_pattern_id(), "regent_sweep")
+	assert_almost_eq(list[0].get_beam().get_x(), 24.5, 0.0)
+	assert_eq(list[0].get_beam().get_spawn_tick(), 100)
+	assert_true(list[1].has_echo())
+	assert_eq(list[1].get_echo().get_origins(), [10.5, 20.25, 30.0, 40.0])
+	assert_eq(list[1].get_echo().get_angles(), [0.0, 1.5, -2.25])
+	assert_true(list[2].has_wall())
+	assert_eq(list[2].get_wall().get_side(), PB.TelegraphSide.WEST)
+	assert_eq(list[2].get_wall().get_emit_tick(), 120)
+	assert_true(list[3].has_cell())
+	assert_eq(list[3].get_cell().get_cells(), [0, 2, 5])
+	assert_eq(list[3].get_cell().get_telegraph_ticks(), 10)
+	assert_true(list[4].has_tether())
+	assert_eq(list[4].get_tether().get_a_id(), BIG_ID)
+	assert_almost_eq(list[4].get_tether().get_b_y(), 4.5, 0.0)
+
+
+func test_old_snapshot_has_no_telegraphs_and_unknown_body_is_skipped() -> void:
+	var d = PB.ServerMessage.new()
+	assert_eq(d.from_bytes(GOLDEN_SNAP.hex_decode()), PB.PB_ERR.NO_ERRORS)
+	assert_eq(d.get_snapshot().get_telegraphs().size(), 0)
+	# Body number 6 (held for the lane kind) is not defined yet: no error, no body.
+	var t = PB.Telegraph.new()
+	assert_eq(t.from_bytes(PackedByteArray([0x32, 0x02, 0x08, 0x01])), PB.PB_ERR.NO_ERRORS)
+	assert_false(t.has_beam() or t.has_echo() or t.has_wall() or t.has_cell() or t.has_tether())

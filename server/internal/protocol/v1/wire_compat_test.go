@@ -267,3 +267,110 @@ func TestInstanceInfoDisplayNameRoundTrip(t *testing.T) {
 		t.Fatalf("unset display_name should decode empty (err %v, name %q)", err, old.GetDisplayName())
 	}
 }
+
+// Snapshot.telegraphs (field 9), shared with client/tests/test_proto_wire.gd.
+// One golden per kind, then all five in one snapshot (tick 5). Every float is
+// exactly representable as float32.
+const (
+	goldenTelegraphBeamHex   = "0a2708878080801010091a0c726567656e745f7377656570250000c4412d00004441350000003f3864"
+	goldenTelegraphEchoHex   = "12310809120b63616e746f725f6563686f18782210000028410000a2410000f041000020422a0c000000000000c03f000010c0"
+	goldenTelegraphWallHex   = "1a27084d10091a0c726567656e745f77616c6c732064287830023d00000841450000803f4d00000040"
+	goldenTelegraphCellHex   = "222008051064180a2014280330033d0000904045000020414d000030415203000205"
+	goldenTelegraphTetherHex = "2a27080610878080801018032064283c35000010413d0000c03f45000020404d000060405500009040"
+	goldenSnapTelegraphsHex  = "1adc0108054a290a2708878080801010091a0c726567656e745f7377656570250000c4412d00004441350000003f38644a3312310809120b63616e746f725f6563686f18782210000028410000a2410000f041000020422a0c000000000000c03f000010c04a291a27084d10091a0c726567656e745f77616c6c732064287830023d00000841450000803f4d000000404a22222008051064180a2014280330033d0000904045000020414d0000304152030002054a292a27080610878080801018032064283c35000010413d0000c03f45000020404d000060405500009040"
+)
+
+func telegraphBeam() *protocolv1.Telegraph {
+	return &protocolv1.Telegraph{Body: &protocolv1.Telegraph_Beam{Beam: &protocolv1.BeamTelegraph{
+		Id: bigID, SourceId: 9, PatternId: "regent_sweep", X: 24.5, Y: 12.25, Theta0: 0.5, SpawnTick: 100,
+	}}}
+}
+
+func telegraphEcho() *protocolv1.Telegraph {
+	return &protocolv1.Telegraph{Body: &protocolv1.Telegraph_Echo{Echo: &protocolv1.EchoTelegraph{
+		SourceId: 9, PatternId: "cantor_echo", FireTick: 120,
+		Origins: []float32{10.5, 20.25, 30, 40}, Angles: []float32{0, 1.5, -2.25},
+	}}}
+}
+
+func telegraphWall() *protocolv1.Telegraph {
+	return &protocolv1.Telegraph{Body: &protocolv1.Telegraph_Wall{Wall: &protocolv1.WallTelegraph{
+		EmissionId: 77, SourceId: 9, PatternId: "regent_walls", SpawnTick: 100, EmitTick: 120,
+		Side: protocolv1.TelegraphSide_TELEGRAPH_SIDE_WEST, GapC: 8.5, X: 1, Y: 2,
+	}}}
+}
+
+func telegraphCell() *protocolv1.Telegraph {
+	return &protocolv1.Telegraph{Body: &protocolv1.Telegraph_Cell{Cell: &protocolv1.CellTelegraph{
+		Id: 5, SpawnTick: 100, TelegraphTicks: 10, DurationTicks: 20, GridCols: 3, GridRows: 3,
+		CellSize: 4.5, X: 10, Y: 11, Cells: []uint32{0, 2, 5},
+	}}}
+}
+
+func telegraphTether() *protocolv1.Telegraph {
+	return &protocolv1.Telegraph{Body: &protocolv1.Telegraph_Tether{Tether: &protocolv1.TetherTelegraph{
+		Id: 6, AId: bigID, BId: 3, SpawnTick: 100, DurationTicks: 60, MaxLength: 9,
+		AX: 1.5, AY: 2.5, BX: 3.5, BY: 4.5,
+	}}}
+}
+
+func TestTelegraphKindsMatchGoldens(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		in   *protocolv1.Telegraph
+		hex  string
+	}{
+		{"beam", telegraphBeam(), goldenTelegraphBeamHex},
+		{"echo", telegraphEcho(), goldenTelegraphEchoHex},
+		{"wall", telegraphWall(), goldenTelegraphWallHex},
+		{"cell", telegraphCell(), goldenTelegraphCellHex},
+		{"tether", telegraphTether(), goldenTelegraphTetherHex},
+	} {
+		out := &protocolv1.Telegraph{}
+		b := roundTrip(t, c.in, out)
+		if got := hex.EncodeToString(b); got != c.hex {
+			t.Fatalf("%s bytes %s, want %s", c.name, got, c.hex)
+		}
+	}
+}
+
+func TestSnapshotTelegraphsGolden(t *testing.T) {
+	in := &protocolv1.ServerMessage{Payload: &protocolv1.ServerMessage_Snapshot{Snapshot: &protocolv1.Snapshot{
+		Tick: 5,
+		Telegraphs: []*protocolv1.Telegraph{
+			telegraphBeam(), telegraphEcho(), telegraphWall(), telegraphCell(), telegraphTether(),
+		},
+	}}}
+	out := &protocolv1.ServerMessage{}
+	b := roundTrip(t, in, out)
+	if got := hex.EncodeToString(b); got != goldenSnapTelegraphsHex {
+		t.Fatalf("snapshot bytes %s, want %s", got, goldenSnapTelegraphsHex)
+	}
+	list := out.GetSnapshot().GetTelegraphs()
+	if len(list) != 5 || list[0].GetBeam().GetId() != bigID || list[1].GetEcho().GetPatternId() != "cantor_echo" ||
+		list[2].GetWall().GetSide() != protocolv1.TelegraphSide_TELEGRAPH_SIDE_WEST ||
+		len(list[3].GetCell().GetCells()) != 3 || list[4].GetTether().GetAId() != bigID {
+		t.Fatalf("telegraphs not round-tripped: %v", list)
+	}
+	// A snapshot without telegraphs keeps its old bytes (additive field).
+	var old protocolv1.ServerMessage
+	raw, _ := hex.DecodeString(goldenSnapHex)
+	if err := proto.Unmarshal(raw, &old); err != nil || len(old.GetSnapshot().GetTelegraphs()) != 0 {
+		t.Fatalf("old snapshot should decode with no telegraphs (err %v)", err)
+	}
+}
+
+// A body number this build does not know (the held lane kind, or a later one)
+// decodes without error and leaves no body set; the telegraph is skipped.
+func TestTelegraphUnknownBodyIsSkipped(t *testing.T) {
+	var raw []byte
+	raw = protowire.AppendTag(raw, 6, protowire.BytesType)
+	raw = protowire.AppendBytes(raw, []byte{0x08, 0x01})
+	var tg protocolv1.Telegraph
+	if err := proto.Unmarshal(raw, &tg); err != nil {
+		t.Fatalf("unknown body: %v", err)
+	}
+	if tg.GetBody() != nil {
+		t.Fatalf("unknown body must leave no body, got %v", tg.GetBody())
+	}
+}
