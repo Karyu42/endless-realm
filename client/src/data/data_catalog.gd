@@ -27,12 +27,14 @@ static func load_from(data_dir: String) -> DataCatalog:
 	cat.abilities = {}
 	cat.dungeons = {}
 	cat.weapons = {}
+	cat.wilds_elites = []
 	cat._load_patterns(data_dir.path_join("patterns.json"))
 	cat._load_enemies(data_dir.path_join("enemies.json"))
 	cat._load_classes(data_dir.path_join("classes.json"))
 	cat._load_abilities(data_dir.path_join("abilities.json"))
 	cat._load_weapons(data_dir.path_join("weapons.json"))
 	cat._load_dungeons(data_dir.path_join("dungeons"))
+	cat._load_wilds(data_dir.path_join("wilds.json"))
 	cat.scaling = SimScaling.from_json(DataCatalog._read_json(data_dir.path_join("scaling.json")))
 	cat.loot = LootTables.from_json(DataCatalog._read_json(data_dir.path_join("loot.json")))
 	for cid in cat.classes.keys():
@@ -56,6 +58,8 @@ var classes: Dictionary = {} # String -> ClassDef
 var abilities: Dictionary = {} # String -> AbilityDef
 var dungeons: Dictionary = {} # String -> DungeonDef
 var weapons: Dictionary = {} # String -> WeaponDef (data/weapons.json)
+## Packed Wilds elite rows from data/wilds.json (lairs, respawn, found portals).
+var wilds_elites: Array = []
 var scaling: SimScaling = SimScaling.new()
 var loot: LootTables = LootTables.new()
 var feel: FeelSettings = FeelSettings.new()
@@ -206,6 +210,15 @@ func _load_dungeons(dir_path: String) -> void:
 	da.list_dir_end()
 
 
+func _load_wilds(path: String) -> void:
+	var d := _read_json(path)
+	var rows: Variant = d.get("elites", [])
+	if rows is Array:
+		for item in rows:
+			if item is Dictionary:
+				wilds_elites.append((item as Dictionary).duplicate(true))
+
+
 static func _read_json(path: String) -> Dictionary:
 	var f := FileAccess.open(path, FileAccess.READ)
 	if f == null:
@@ -311,6 +324,14 @@ func unknown_reference_ids() -> PackedStringArray:
 			if not seen.has(mid):
 				ids.append(mid)
 				seen[mid] = true
+	for row in wilds_elites:
+		if not (row is Dictionary):
+			continue
+		# Elite rows whose enemy has no row yet belong to other claims and spawn nothing.
+		var did: String = String(row.get("found_portal_dungeon", ""))
+		if did != "" and not dungeons.has(did) and not seen.has(did):
+			ids.append(did)
+			seen[did] = true
 	if loot != null:
 		for mid in loot.invalid_tier_row_ids():
 			if not seen.has(mid):

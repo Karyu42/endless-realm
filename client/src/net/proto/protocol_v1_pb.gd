@@ -2523,6 +2523,11 @@ class PortalState:
 		service.field = __expire_tick
 		data[__expire_tick.tag] = service
 		
+		__found = PBField.new("found", PB_DATA_TYPE.BOOL, PB_RULE.OPTIONAL, 17, true, DEFAULT_VALUES_3[PB_DATA_TYPE.BOOL])
+		service = PBServiceField.new()
+		service.field = __found
+		data[__found.tag] = service
+		
 	var data = {}
 	
 	var __id: PBField
@@ -2732,6 +2737,19 @@ class PortalState:
 		__expire_tick.value = DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32]
 	func set_expire_tick(value : int) -> void:
 		__expire_tick.value = value
+	
+	var __found: PBField
+	func has_found() -> bool:
+		if __found.value != null:
+			return true
+		return false
+	func get_found() -> bool:
+		return __found.value
+	func clear_found() -> void:
+		data[17].state = PB_SERVICE_STATE.UNFILLED
+		__found.value = DEFAULT_VALUES_3[PB_DATA_TYPE.BOOL]
+	func set_found(value : bool) -> void:
+		__found.value = value
 	
 	func _to_string() -> String:
 		return PBPacker.message_to_string(data)
@@ -4092,6 +4110,11 @@ class InstanceInfo:
 		service.field = __dungeon_id
 		data[__dungeon_id.tag] = service
 		
+		__found = PBField.new("found", PB_DATA_TYPE.BOOL, PB_RULE.OPTIONAL, 12, true, DEFAULT_VALUES_3[PB_DATA_TYPE.BOOL])
+		service = PBServiceField.new()
+		service.field = __found
+		data[__found.tag] = service
+		
 	var data = {}
 	
 	var __instance: PBField
@@ -4236,6 +4259,19 @@ class InstanceInfo:
 		__dungeon_id.value = DEFAULT_VALUES_3[PB_DATA_TYPE.STRING]
 	func set_dungeon_id(value : String) -> void:
 		__dungeon_id.value = value
+	
+	var __found: PBField
+	func has_found() -> bool:
+		if __found.value != null:
+			return true
+		return false
+	func get_found() -> bool:
+		return __found.value
+	func clear_found() -> void:
+		data[12].state = PB_SERVICE_STATE.UNFILLED
+		__found.value = DEFAULT_VALUES_3[PB_DATA_TYPE.BOOL]
+	func set_found(value : bool) -> void:
+		__found.value = value
 	
 	func _to_string() -> String:
 		return PBPacker.message_to_string(data)

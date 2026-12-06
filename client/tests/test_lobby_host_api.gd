@@ -287,6 +287,8 @@ func test_world_view_includes_standin_bullets_in_loadtest_mode() -> void:
 	_host = _new_host()
 	_host.emitter_count = 2
 	assert_eq(_host.start(), OK)
+	# Packed Wilds elites are not part of this stand-in bullet count.
+	_host.sim._despawn_configured_wilds_elites()
 	var a := _host.add_local_player()
 	for i in range(30):
 		_host.run_tick()

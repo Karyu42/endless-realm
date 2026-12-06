@@ -312,7 +312,28 @@
         "announce": {
           "type": "string",
           "minLength": 1
+        },
+        "found_portal_chance": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Chance (0 to 1) that this elite's death leaves a found entrance."
+        },
+        "found_portal_dungeon": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Dungeon id the found entrance opens. Required when found_portal_chance is set."
         }
+      },
+      "if": {
+        "required": [
+          "found_portal_chance"
+        ]
+      },
+      "then": {
+        "required": [
+          "found_portal_dungeon"
+        ]
       }
     }
   }

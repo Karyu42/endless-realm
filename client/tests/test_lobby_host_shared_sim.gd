@@ -19,6 +19,8 @@ func _new_host() -> LobbyHost:
 	# These tests start in the Wilds; fresh-join Hearth arrivals are covered
 	# in test_lobby_host_hearth.gd. Rejoin routing is unaffected.
 	host.join_in_wilds = true
+	# These cases are about roster, class, and leave/rejoin, not Wilds combat.
+	host.sim._despawn_configured_wilds_elites()
 	return host
 
 

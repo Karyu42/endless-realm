@@ -282,7 +282,9 @@
           "angle_deg": 260
         }
       ],
-      "announce": "The Seer's lamps gutter in the Hollow Heart."
+      "announce": "The Seer's lamps gutter in the Hollow Heart.",
+      "found_portal_chance": 0.15,
+      "found_portal_dungeon": "sunken_orrery"
     }
   ]
 }

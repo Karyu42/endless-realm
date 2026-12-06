@@ -1476,7 +1476,9 @@ type PortalState struct {
 	Persistent       bool `protobuf:"varint,14,opt,name=persistent,proto3" json:"persistent,omitempty"`
 	GrantsPersistent bool `protobuf:"varint,15,opt,name=grants_persistent,json=grantsPersistent,proto3" json:"grants_persistent,omitempty"`
 	// Host tick deadline for new admissions; 0 for persistent doors / markers.
-	ExpireTick    uint32 `protobuf:"varint,16,opt,name=expire_tick,json=expireTick,proto3" json:"expire_tick,omitempty"`
+	ExpireTick uint32 `protobuf:"varint,16,opt,name=expire_tick,json=expireTick,proto3" json:"expire_tick,omitempty"`
+	// A Wilds drop, not opened at the board. Same lifetime rules as an opened entrance.
+	Found         bool `protobuf:"varint,17,opt,name=found,proto3" json:"found,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1621,6 +1623,13 @@ func (x *PortalState) GetExpireTick() uint32 {
 		return x.ExpireTick
 	}
 	return 0
+}
+
+func (x *PortalState) GetFound() bool {
+	if x != nil {
+		return x.Found
+	}
+	return false
 }
 
 // A personal loot bag on the ground (tile units). Item details stay
@@ -2666,7 +2675,9 @@ type InstanceInfo struct {
 	DisplayName string `protobuf:"bytes,10,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
 	// Packed dungeon id of a dungeon instance (for example "hollowmere_vault");
 	// unset for the overworld. Public to every viewer who can see the row.
-	DungeonId     string `protobuf:"bytes,11,opt,name=dungeon_id,json=dungeonId,proto3" json:"dungeon_id,omitempty"`
+	DungeonId string `protobuf:"bytes,11,opt,name=dungeon_id,json=dungeonId,proto3" json:"dungeon_id,omitempty"`
+	// True when this row is a found (Wilds) entrance, including before anyone enters.
+	Found         bool `protobuf:"varint,12,opt,name=found,proto3" json:"found,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2776,6 +2787,13 @@ func (x *InstanceInfo) GetDungeonId() string {
 		return x.DungeonId
 	}
 	return ""
+}
+
+func (x *InstanceInfo) GetFound() bool {
+	if x != nil {
+		return x.Found
+	}
+	return false
 }
 
 type OpenPortalOk struct {
@@ -3578,7 +3596,7 @@ const file_v1_protocol_proto_rawDesc = "" +
 	"\x03a_y\x18\b \x01(\x02R\x02aY\x12\x0f\n" +
 	"\x03b_x\x18\t \x01(\x02R\x02bX\x12\x0f\n" +
 	"\x03b_y\x18\n" +
-	" \x01(\x02R\x02bY\"\xda\x03\n" +
+	" \x01(\x02R\x02bY\"\xf0\x03\n" +
 	"\vPortalState\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x04R\x02id\x12\f\n" +
 	"\x01x\x18\x02 \x01(\x02R\x01x\x12\f\n" +
@@ -3601,7 +3619,8 @@ const file_v1_protocol_proto_rawDesc = "" +
 	"persistent\x12+\n" +
 	"\x11grants_persistent\x18\x0f \x01(\bR\x10grantsPersistent\x12\x1f\n" +
 	"\vexpire_tick\x18\x10 \x01(\rR\n" +
-	"expireTick\"\x93\x01\n" +
+	"expireTick\x12\x14\n" +
+	"\x05found\x18\x11 \x01(\bR\x05found\"\x93\x01\n" +
 	"\aLootBag\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x04R\x02id\x12\f\n" +
 	"\x01x\x18\x02 \x01(\x02R\x01x\x12\f\n" +
@@ -3678,7 +3697,7 @@ const file_v1_protocol_proto_rawDesc = "" +
 	"\tportal_id\x18\x01 \x01(\x04R\bportalId\x12\x1d\n" +
 	"\n" +
 	"dungeon_id\x18\x02 \x01(\tR\tdungeonId\x12\x12\n" +
-	"\x04m100\x18\x03 \x01(\rR\x04m100\"\xd0\x02\n" +
+	"\x04m100\x18\x03 \x01(\rR\x04m100\"\xe6\x02\n" +
 	"\fInstanceInfo\x12\x1a\n" +
 	"\binstance\x18\x01 \x01(\x04R\binstance\x12\x12\n" +
 	"\x04m100\x18\x02 \x01(\rR\x04m100\x12\x12\n" +
@@ -3694,7 +3713,8 @@ const file_v1_protocol_proto_rawDesc = "" +
 	"\fdisplay_name\x18\n" +
 	" \x01(\tR\vdisplayName\x12\x1d\n" +
 	"\n" +
-	"dungeon_id\x18\v \x01(\tR\tdungeonId\"R\n" +
+	"dungeon_id\x18\v \x01(\tR\tdungeonId\x12\x14\n" +
+	"\x05found\x18\f \x01(\bR\x05found\"R\n" +
 	"\fOpenPortalOk\x12\x1a\n" +
 	"\binstance\x18\x01 \x01(\x04R\binstance\x12\x12\n" +
 	"\x04m100\x18\x02 \x01(\rR\x04m100\x12\x12\n" +

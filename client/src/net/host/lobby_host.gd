@@ -105,6 +105,8 @@ signal death_event(player_id: int, instance_index: int, persistent: bool)
 ## raised once after the body is placed there. One banking transaction
 ## belongs here. TODO(§7.1): needs a banked wallet and ledger.
 signal hearth_entered(player_id: int)
+## A Wilds elite has respawned. The packed announce text is for the Hearth.
+signal wilds_announced(text: String)
 
 
 class HostConn:
@@ -184,6 +186,8 @@ class PortalRecord:
 	var persistent: bool = false
 	var grants_persistent: bool = false
 	var reset_when_empty: bool = false
+	## A Wilds drop, not opened at the board. Never has an opener.
+	var found: bool = false
 
 
 class HostPlayer:
@@ -366,6 +370,8 @@ const RESPAWN_DELAY_TICKS: int = 3 * SimConstants.TICK_HZ
 const INSTANCE_MAX_LIFETIME_TICKS: int = 30 * 60 * SimConstants.TICK_HZ
 var death_events: int = 0
 var hearth_entries: int = 0
+## Latest Wilds elite announcement (empty until one fires).
+var last_wilds_announcement: String = ""
 var respawns: int = 0
 var collapses: int = 0
 ## After any crossing, either gate refuses that character for this long.
@@ -469,6 +475,7 @@ func _init(config: SimConfig = null) -> void:
 	catalog = DataCatalog.load_default()
 	ledger = HostLedger.new(catalog)
 	sim = LocalSim.new(_config, 0.0, 0.0, catalog)
+	sim.drop_roll_seed = _new_drop_roll_seed()
 	# LocalSim starts with a solo player 1; the host owns the roster, so
 	# drop it at the first step unless a host player 1 joins first.
 	sim.remove_player(1)
@@ -489,10 +496,23 @@ func _configure_sim() -> void:
 	sim.set_bounds(0.0, 0.0, arena_size, arena_size)
 	sim.set_world_seed(instance_seed)
 	sim.set_lobby_settings(_settings)
+	if not sim.wilds_announced.is_connected(_on_wilds_announced):
+		sim.wilds_announced.connect(_on_wilds_announced)
+	# Ids just below the Wilds gate, so they never collide with player ids.
+	sim.configure_wilds_elites(INSTANCE_ID_BLOCK - 2)
 	if _wilds_gate_id != 0:
 		var gate := sim.portal_by_id(_wilds_gate_id)
 		gate.x = arena_size * 0.5
 		gate.y = arena_size - GATE_RADIUS
+
+
+## Host-side seed for drop rolls. Not sent to clients. Stable for the life of this host.
+func _new_drop_roll_seed() -> int:
+	var raw := Crypto.new().generate_random_bytes(8)
+	if raw.size() < 8:
+		return 1
+	var n: int = raw.decode_s64(0)
+	return n if n != 0 else 1
 
 
 ## A permanent safe zone, separate from both the Wilds and dungeon slices.
@@ -696,6 +716,24 @@ func _prune_board_portals() -> void:
 			_portal_records.erase(key)
 
 
+## Drop expired found entrances that no longer have a live instance, so they
+## leave the overworld and the open-portal list.
+func _prune_found_portals() -> void:
+	var drop: Array = []
+	for key in _portal_records.keys():
+		var rec: PortalRecord = _portal_records[key]
+		if not rec.found or rec.instance != null:
+			continue
+		if tick < rec.created_tick + _entrance_lifetime_ticks(rec):
+			continue
+		drop.append(key)
+	for key in drop:
+		var rec: PortalRecord = _portal_records[key]
+		if rec.source != null and rec.source.sim != null:
+			rec.source.sim.remove_portal(rec.portal_id)
+		_portal_records.erase(key)
+
+
 ## vision §6.1 rule 10: one still-open board portal per player, plus the
 ## shared cooldown. Found and practice entrances have no opener and do not count.
 func _open_portal_limit_refusal(p: HostPlayer) -> Array:
@@ -786,6 +824,7 @@ func _encode_board_portal_list() -> PackedByteArray:
 		entry.set_capacity(rec.capacity)
 		entry.set_admitted_count(_admitted_count(rec))
 		entry.set_closed(_entrance_closed(rec))
+		entry.set_found(rec.found)
 		entry.set_expire_tick(rec.created_tick + _entrance_lifetime_ticks(rec))
 		if rec.instance != null:
 			entry.set_instance(rec.instance.index)
@@ -858,6 +897,11 @@ func _on_hearth_entry(p: HostPlayer) -> void:
 	# The playtest kit is session-only: it is never banked and never
 	# written to a ledger (playtest_bank_writes stays 0).
 	hearth_entered.emit(p.id)
+
+
+func _on_wilds_announced(text: String) -> void:
+	last_wilds_announcement = text
+	wilds_announced.emit(text)
 
 
 ## vision §7.2 steps 1-3, at the death event. Nothing is taken yet: the fee
@@ -2522,6 +2566,7 @@ func _drop_player(c: HostConn) -> void:
 ## [owner, host_spawn_tick, x, y, angle].
 func _step_sim() -> Array[PackedFloat64Array]:
 	_prune_board_portals()
+	_prune_found_portals()
 	_sync_portal_records()
 	for p in players:
 		if p.is_unplaced() or p.instance == null:
@@ -2755,6 +2800,9 @@ func _record_for(source: HostInstance, portal_id: int) -> PortalRecord:
 		record.grants_persistent = bool(policy.get("grants_persistent", false))
 		# Reset is permitted only with host-enforced progression isolation.
 		record.reset_when_empty = record.persistent and not record.grants_persistent and bool(policy.get("reset_when_empty", false))
+		var portal := source.sim.portal_by_id(portal_id)
+		if portal != null:
+			record.found = portal.found
 		_portal_records[key] = record
 	return _portal_records[key]
 
@@ -2850,13 +2898,18 @@ func _route_transfer(source: HostInstance, xfer: PortalTransfer) -> void:
 		# The opener as they are in the source world (the sim that queued
 		# this transfer), never an id from the new instance. An entrance that
 		# already has an opener (the Hearth board) keeps it; only an entrance
-		# with none takes the first entrant.
-		if record.opener_lobby_id == 0:
-			record.opener_source_id = p.sim_id
-			record.opener_lobby_id = p.id
-			record.opener_lp = xfer.opener_lp
-		xfer.opener_id = record.opener_source_id
-		xfer.opener_lp = record.opener_lp
+		# with none takes the first entrant. A found portal has no opener;
+		# B and M are already locked on the entrance.
+		if record.found:
+			xfer.opener_id = 0
+			xfer.opener_lp = 0
+		else:
+			if record.opener_lobby_id == 0:
+				record.opener_source_id = p.sim_id
+				record.opener_lobby_id = p.id
+				record.opener_lp = xfer.opener_lp
+			xfer.opener_id = record.opener_source_id
+			xfer.opener_lp = record.opener_lp
 		dest = _create_dungeon_instance(xfer, record.grants_persistent)
 		if dest == null:
 			_reject_portal(p, PB.ErrorCode.INSTANCE_NOT_FOUND, "dungeon unavailable or instance id space exhausted")
@@ -3755,6 +3808,24 @@ func _encode_instance_list(viewer: HostPlayer) -> PackedByteArray:
 		info.set_admitted_count(_admitted_count(record) if record != null else _occupants(inst, -1))
 		if inst.is_hearth():
 			info.set_display_name("The Hearth")
+		if record != null and record.found:
+			info.set_found(true)
+	# Found entrances that nobody has entered yet still belong in the open-portal list.
+	for value in _portal_records.values():
+		var rec: PortalRecord = value
+		if not rec.found or rec.instance != null:
+			continue
+		var portal: PortalSnapshot = rec.source.sim.portal_by_id(rec.portal_id) if rec.source != null and rec.source.sim != null else null
+		if portal == null:
+			continue
+		var found_info = listing.add_instances()
+		found_info.set_m100(portal.m100)
+		found_info.set_base_level(portal.base_level)
+		found_info.set_closed(_entrance_closed(rec))
+		found_info.set_dungeon_id(portal.dungeon_id)
+		found_info.set_capacity(rec.capacity)
+		found_info.set_admitted_count(_admitted_count(rec))
+		found_info.set_found(true)
 	return msg.to_bytes()
 
 
@@ -3798,6 +3869,7 @@ func _encode_portal(out, portal: PortalSnapshot, inst: HostInstance) -> void:
 		if record == null:
 			# An entrance must have host admission policy before advertising it.
 			out.set_closed(true)
+			out.set_found(portal.found)
 			return
 		out.set_capacity(record.capacity)
 		out.set_admitted_count(_admitted_count(record))
@@ -3806,6 +3878,7 @@ func _encode_portal(out, portal: PortalSnapshot, inst: HostInstance) -> void:
 		out.set_grants_persistent(record.grants_persistent)
 		if not record.persistent:
 			out.set_expire_tick(record.created_tick + _entrance_lifetime_ticks(record))
+		out.set_found(record.found or portal.found)
 
 
 ## Live bags in every instance, grouped by owner's lobby id:

@@ -127,6 +127,7 @@ static func portal_from_state(state, admitted: Dictionary, catalog: DataCatalog)
 	portal.persistent = bool(state.get_persistent())
 	portal.grants_persistent = bool(state.get_grants_persistent())
 	portal.expire_tick = int(state.get_expire_tick())
+	portal.found = bool(state.get_found())
 	portal.admitted_for_me = admitted.has(portal.id)
 	fill_names(portal, catalog)
 	return portal

@@ -407,6 +407,42 @@ def test_wilds_rejects_a_duplicate_elite() -> None:
     print("test_wilds_rejects_a_duplicate_elite: ok")
 
 
+def test_wilds_rejects_a_missing_found_portal_dungeon() -> None:
+    api = _load_validator()
+    doc = _wilds()
+    seer = next(e for e in doc["elites"] if e.get("enemy_id") == "glasswater_seer")
+    del seer["found_portal_dungeon"]
+    enemies = json.loads((REPO / "data" / "enemies.json").read_text(encoding="utf-8"))
+    ranks = {e["id"]: e.get("rank", "normal") for e in enemies.get("enemies") or [] if e.get("id")}
+    ranks.update({i: "normal" for i in api["WILDS_ENEMY_IDS_PENDING"]})
+    dungeons = {path.stem for path in (REPO / "data" / "dungeons").glob("*.json")}
+    msgs = api["check_wilds_doc"](doc, ranks, api["WILDS_ENEMY_IDS_PENDING"], dungeons)
+    if not any("no found_portal_dungeon" in m for m in msgs):
+        raise SystemExit(
+            "test_wilds_rejects_a_missing_found_portal_dungeon: expected a rejection:\n"
+            + "\n".join(msgs)
+        )
+    print("test_wilds_rejects_a_missing_found_portal_dungeon: ok")
+
+
+def test_wilds_rejects_an_unknown_found_portal_dungeon() -> None:
+    api = _load_validator()
+    doc = _wilds()
+    seer = next(e for e in doc["elites"] if e.get("enemy_id") == "glasswater_seer")
+    seer["found_portal_dungeon"] = "nowhere"
+    enemies = json.loads((REPO / "data" / "enemies.json").read_text(encoding="utf-8"))
+    ranks = {e["id"]: e.get("rank", "normal") for e in enemies.get("enemies") or [] if e.get("id")}
+    ranks.update({i: "normal" for i in api["WILDS_ENEMY_IDS_PENDING"]})
+    dungeons = {path.stem for path in (REPO / "data" / "dungeons").glob("*.json")}
+    msgs = api["check_wilds_doc"](doc, ranks, api["WILDS_ENEMY_IDS_PENDING"], dungeons)
+    if not any("nowhere" in m for m in msgs):
+        raise SystemExit(
+            "test_wilds_rejects_an_unknown_found_portal_dungeon: expected a rejection:\n"
+            + "\n".join(msgs)
+        )
+    print("test_wilds_rejects_an_unknown_found_portal_dungeon: ok")
+
+
 def test_wilds_schema_rejects_missing_fields() -> None:
     for field in ("reach", "biomes", "elites"):
         def mutate(doc, field=field):
@@ -691,6 +727,8 @@ if __name__ == "__main__":
     test_wilds_schema_rejects_additional_properties()
     test_wilds_schema_rejects_a_negative_roster_weight()
     test_wilds_rejects_a_duplicate_elite()
+    test_wilds_rejects_a_missing_found_portal_dungeon()
+    test_wilds_rejects_an_unknown_found_portal_dungeon()
     test_wilds_schema_rejects_missing_fields()
     test_wilds_lairs_match_the_doc_table()
     test_wilds_rings_and_rosters_match_the_doc()
