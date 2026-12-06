@@ -30,6 +30,11 @@ extends SceneTree
 ##   --warden-log           DEV ONLY: enable the sim Warden fight log (stdout).
 ##                          Off by default; refused in a release export.
 ##                          Never sent to clients.
+##   --ledger-db PATH       keep the persistent ledger in this SQLite file. The host
+##                          holds the file's lock; a second host on it exits 2.
+##                          A file that is missing or cannot be trusted leaves the
+##                          host up with ledger commands refused (never reset).
+##   --ledger-db-create     create --ledger-db when it does not exist yet
 ##   --arena TILES          square arena edge in tiles (default 48)
 ##   --expect-clients N     record stats only while >= N players are connected
 ##   --run-seconds S        hard stop after S seconds (default 0 = no limit)
@@ -84,6 +89,10 @@ func _initialize() -> void:
 				_host.playtest_vault = true
 			"--warden-log":
 				_host.warden_log = true
+			"--ledger-db":
+				_host.ledger_db_path = v; i += 1
+			"--ledger-db-create":
+				_host.ledger_db_create = true
 			"--arena":
 				_host.arena_size = float(v); i += 1
 			"--expect-clients":
@@ -115,6 +124,11 @@ func _initialize() -> void:
 	if err != OK:
 		if err == ERR_UNAVAILABLE:
 			printerr("HOST_ERROR --warden-log and --playtest-vault are not available in release exports")
+			_host = null
+			quit(2)
+			return
+		if err == ERR_ALREADY_IN_USE:
+			printerr("HOST_ERROR the ledger database is in use by another host")
 			_host = null
 			quit(2)
 			return

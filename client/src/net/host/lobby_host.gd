@@ -375,6 +375,13 @@ var portal_rejections: int = 0
 var catalog: DataCatalog
 ## Session ledger until #50 (no persistent writes for unverified remotes).
 var ledger: HostLedger
+## Optional SQLite ledger file (--ledger-db). Empty keeps the in-memory ledger.
+## A file that is missing is only created when ledger_db_create is set. The
+## host holds the file's lock while it runs; a second host on the same file
+## does not start, and a file that cannot be trusted leaves the host running
+## with every ledger command refused (LEDGER_FAULT), never reset.
+var ledger_db_path: String = ""
+var ledger_db_create: bool = false
 ## offer_id -> {slot, base_id, tier} for VendorBuy. Filled by the host, not the client.
 var vendor_offers: Dictionary = {}
 ## identity key -> {"id", "cooldown", "focus"} for players who left (bounded
@@ -830,12 +837,32 @@ func start() -> Error:
 		if not _debug_build():
 			return ERR_UNAVAILABLE
 		_enable_warden_log()
+	var ledger_err := _open_ledger_db()
+	if ledger_err != OK:
+		return ledger_err
 	var err := _tcp.listen(port, bind_address)
 	if err != OK:
+		ledger.close()
 		return err
 	port = _tcp.get_local_port()
 	_start_usec = clock.call()
 	_n = 1
+	return OK
+
+
+## Opens the configured ledger file. ERR_ALREADY_IN_USE when another host
+## holds it (the host does not start). Any other failure leaves the store
+## unavailable and the host refuses ledger commands.
+func _open_ledger_db() -> Error:
+	if ledger_db_path == "":
+		return OK
+	var store := SqliteLedgerStore.open(ledger_db_path, ledger_db_create)
+	ledger.use_persistent(store)
+	if store.available:
+		return OK
+	if store.open_failure == SqliteLedgerStore.Fail.LOCKED:
+		return ERR_ALREADY_IN_USE
+	printerr("HOST_WARNING ledger database unavailable: %s. Ledger commands are refused." % store.open_error)
 	return OK
 
 
@@ -1020,6 +1047,7 @@ func stop() -> void:
 	_ability_stash_order.clear()
 	_pending_respawns.clear()
 	_tcp.stop()
+	ledger.close()
 
 
 ## Validates and applies lobby settings. An empty join_code keeps the current
@@ -1497,6 +1525,9 @@ func _on_ledger_command(c: HostConn, msg) -> void:
 		request_id = int(msg.get_vendor_buy().get_request_id())
 	if request_id == 0:
 		_send_ledger_result(c, request_id, PB.LedgerCode.LEDGER_INVALID_REQUEST)
+		return
+	if not ledger.available():
+		_send_ledger_result(c, request_id, PB.LedgerCode.LEDGER_FAULT)
 		return
 	_ensure_ledger_wallet(p)
 	var profile: String = _ledger_profile(p)
