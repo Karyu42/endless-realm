@@ -409,7 +409,9 @@
             "fire",
             "telegraph",
             "dash",
-            "wander"
+            "wander",
+            "orbit",
+            "summon"
           ]
         },
         "min": {
@@ -453,6 +455,31 @@
         },
         "contact": {
           "type": "boolean"
+        },
+        "radius": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "enemy": {
+          "type": "string",
+          "minLength": 1
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "cap": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "below_hp": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1
+        },
+        "every_cycles": {
+          "type": "integer",
+          "minimum": 1
         }
       },
       "allOf": [
@@ -482,7 +509,8 @@
                 "enum": [
                   "wait",
                   "telegraph",
-                  "wander"
+                  "wander",
+                  "orbit"
                 ]
               }
             },
@@ -529,6 +557,42 @@
               "speed",
               "ticks",
               "target"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "orbit"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "required": [
+              "radius"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "summon"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "required": [
+              "enemy",
+              "count",
+              "cap"
             ]
           }
         }

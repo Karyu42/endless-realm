@@ -1074,7 +1074,7 @@ func _step_one_enemy(e: EnemyState, sim_tick: int) -> void:
 			# Leashed, or nobody alive in deaggro range: idle and return toward spawn.
 			e.aggro = false
 			e.target_id = 0
-			_reset_wilds_encounter(e)
+			_reset_wilds_encounter(e, sim_tick)
 	elif nearest_id != 0 and not leashed:
 		e.aggro = true
 	# content-v0.1 §2.3: first attack comes fire_interval after aggro (and re-aggro).
@@ -1202,6 +1202,7 @@ func _reset_sequence(e: EnemyState) -> void:
 	e.seq_dash_dx = 0.0
 	e.seq_dash_dy = 0.0
 	e.seq_fire_done = false
+	e.seq_summon_seen = 0
 
 
 func _seq_advance(e: EnemyState) -> void:
@@ -1284,17 +1285,32 @@ func _tick_sequence(e: EnemyState, sim_tick: int, dx: float, dy: float, dist: fl
 		elif action == "dash":
 			if e.seq_age == 0:
 				e.aim = atan2(e.seq_dash_dy, e.seq_dash_dx)
-				# A fire right after a dash is the dash's own trail: start it with the dash.
+				# A line_drop fired right after a dash is the dash's own trail (it drops while the
+				# source moves): start it with the dash. Any other pattern fires when the dash ends.
 				var nxt: Dictionary = steps[(e.seq_index + 1) % steps.size()]
 				if String(nxt.get("action", "")) == "fire":
-					_seq_fire(e, String(nxt.get("pattern", "")), sim_tick)
-					e.seq_fire_done = true
+					var trail: PatternDef = _catalog.pattern(String(nxt.get("pattern", ""))) if _catalog != null else null
+					if trail != null and trail.type == "line_drop":
+						_seq_fire(e, String(nxt.get("pattern", "")), sim_tick)
+						e.seq_fire_done = true
 			if e.seq_age >= ticks:
 				_seq_advance(e)
 				continue
 			e.seq_age += 1
 			_seq_dash_now = true
 			return Vector3(e.seq_dash_dx, e.seq_dash_dy, float(step.get("speed", 0.0)))
+		elif action == "orbit":
+			# Circle the target at `radius` for `ticks` (the Harrier's 2.5 s loop).
+			if e.seq_age >= ticks:
+				_seq_advance(e)
+				continue
+			e.seq_age += 1
+			var om: Vector2 = _seq_orbit_move(e, float(step.get("radius", 0.0)), dx, dy, dist)
+			return Vector3(om.x, om.y, e.def.move_speed)
+		elif action == "summon":
+			_seq_summon(e, step)
+			_seq_advance(e)
+			continue
 		elif action == "wander":
 			if e.seq_age == 0:
 				e.wander_angle = _pcg_wander_angle(e.id, sim_tick)
@@ -1306,6 +1322,61 @@ func _tick_sequence(e: EnemyState, sim_tick: int, dx: float, dy: float, dist: fl
 		else:
 			_seq_advance(e)
 	return Vector3.ZERO
+
+
+## Unit move for one tick of an orbit step: the tangent around the target (the
+## enemy's strafe sign picks the turn direction) plus a radial pull of at most
+## one tile of error toward the ring, so it closes in from afar and holds `radius`.
+func _seq_orbit_move(e: EnemyState, radius: float, dx: float, dy: float, dist: float) -> Vector2:
+	if dist <= SimConstants.MOVE_EPS:
+		return Vector2.ZERO
+	var rx: float = dx / dist
+	var ry: float = dy / dist
+	var pull: float = clampf(dist - radius, -1.0, 1.0)
+	var v := Vector2(-ry * e.strafe_sign + rx * pull, rx * e.strafe_sign + ry * pull)
+	return v.normalized()
+
+
+## A summon step (the Matron's brood). It fires only while HP is below `below_hp`
+## of max (when given), then only on every `every_cycles`-th such pass (the first
+## open pass counts), and never past `cap` living summons from this source.
+func _seq_summon(e: EnemyState, step: Dictionary) -> void:
+	var enemy_id: String = String(step.get("enemy", ""))
+	if enemy_id == "" or _catalog == null or _catalog.enemy(enemy_id) == null:
+		return
+	if step.has("below_hp"):
+		if float(e.hp) >= float(step["below_hp"]) * float(e.max_hp()):
+			return
+	var every: int = maxi(int(step.get("every_cycles", 1)), 1)
+	var pass_index: int = e.seq_summon_seen
+	e.seq_summon_seen += 1
+	if pass_index % every != 0:
+		return
+	var alive: int = 0
+	for other in _enemies:
+		if other.alive and other.summoner_id == e.id:
+			alive += 1
+	var n: int = mini(int(step.get("count", 0)), int(step.get("cap", 0)) - alive)
+	if n <= 0:
+		return
+	var ring: float = e.radius() + 0.75
+	for i in range(n):
+		var ang: float = e.aim + TAU * float(i) / float(n)
+		var sx: float = e.x + cos(ang) * ring
+		var sy: float = e.y + sin(ang) * ring
+		if _has_bounds:
+			sx = clampf(sx, _bound_min_x, _bound_max_x)
+			sy = clampf(sy, _bound_min_y, _bound_max_y)
+		var sid: int = spawn_enemy(enemy_id, sx, sy, e.content_level)
+		var add: EnemyState = _enemy_by_id(sid)
+		if add == null:
+			continue
+		add.summoned = true
+		add.summoner_id = e.id
+		add.drops_loot = false
+		add.room_id = e.room_id
+		_apply_n_peak(add, e.n_peak)
+		add.hp = add.scaled_max_hp
 
 
 func _seq_fire(e: EnemyState, pattern_id: String, sim_tick: int) -> void:
@@ -3478,12 +3549,14 @@ func _count_living_near(x: float, y: float, radius: float) -> int:
 	return n
 
 
-func _reset_wilds_encounter(e: EnemyState) -> void:
+func _reset_wilds_encounter(e: EnemyState, sim_tick: int = 0) -> void:
 	if e == null or e.def == null:
 		return
 	# Patterns and the sequence reset on every de-aggro or leash; the HP and
-	# n_peak reset is the Wilds rule only.
+	# n_peak reset is the Wilds rule only. Encounter-owned summons (the Matron's
+	# brood) despawn on this tick with no drops.
 	_clear_enemy_patterns(e)
+	_despawn_owned_summons(e, sim_tick)
 	_reset_sequence(e)
 	_reset_volley_counters(e)
 	e.sidestep_left = 0
@@ -3491,6 +3564,19 @@ func _reset_wilds_encounter(e: EnemyState) -> void:
 		return
 	_apply_n_peak(e, 1)
 	e.hp = e.scaled_max_hp
+
+
+## Despawn every living summon this enemy owns, with no loot, XP or Glint.
+## Used when the owner resets (de-aggro or leash) or dies.
+func _despawn_owned_summons(owner: EnemyState, sim_tick: int) -> void:
+	if owner == null:
+		return
+	for other in _enemies:
+		if other.alive and other.summoner_id == owner.id:
+			other.drops_loot = false
+			other.invulnerable = false
+			_clear_enemy_patterns(other)
+			_kill_enemy(other, sim_tick)
 
 
 ## Vision §3.5: nothing this enemy fired is left over for the next aggro.
@@ -3842,6 +3928,7 @@ func _kill_enemy(e: EnemyState, sim_tick: int) -> void:
 	if e.flash_ticks <= 0:
 		e.flash_ticks = _config.player_flash_ticks
 	_fire_on_death_pattern(e, sim_tick)
+	_despawn_owned_summons(e, sim_tick)
 	if e.is_boss() and not _boss_defeated:
 		_on_boss_defeated(e, sim_tick)
 	elif e.summoned:
