@@ -221,6 +221,58 @@ func TestLedgerResultRoundTripKeepsFieldEight(t *testing.T) {
 	}
 }
 
+const (
+	goldenListBoardPortalsHex  = "6200"                                                                                                                   // ClientMessage{list_board_portals: {}}
+	goldenOpenBoardPortalHex   = "6a140a10686f6c6c6f776d6572655f7661756c741064"                                                                           // ClientMessage{open_board_portal: {dungeon_id "hollowmere_vault", m100 100}}
+	goldenBoardPortalListHex   = "4a390a120a10686f6c6c6f776d6572655f7661756c74122308071210686f6c6c6f776d6572655f7661756c741864200a280a3004380150e0125803" // ServerMessage{board_portal_list: one dungeon choice and one entrance}
+	goldenOpenBoardPortalOkHex = "521608071210686f6c6c6f776d6572655f7661756c741864"                                                                       // ServerMessage{open_board_portal_ok: {portal_id 7, dungeon_id "hollowmere_vault", m100 100}}
+)
+
+func TestBoardPortalMessagesRoundTrip(t *testing.T) {
+	list := &protocolv1.ClientMessage{Payload: &protocolv1.ClientMessage_ListBoardPortals{ListBoardPortals: &protocolv1.ListBoardPortals{}}}
+	if got := hex.EncodeToString(roundTrip(t, list, &protocolv1.ClientMessage{})); got != goldenListBoardPortalsHex {
+		t.Fatalf("list_board_portals bytes %s, want %s", got, goldenListBoardPortalsHex)
+	}
+	open := &protocolv1.ClientMessage{Payload: &protocolv1.ClientMessage_OpenBoardPortal{OpenBoardPortal: &protocolv1.OpenBoardPortal{DungeonId: "hollowmere_vault", M100: 100}}}
+	outOpen := &protocolv1.ClientMessage{}
+	if got := hex.EncodeToString(roundTrip(t, open, outOpen)); got != goldenOpenBoardPortalHex {
+		t.Fatalf("open_board_portal bytes %s, want %s", got, goldenOpenBoardPortalHex)
+	}
+	if outOpen.GetOpenBoardPortal().GetDungeonId() != "hollowmere_vault" || outOpen.GetOpenBoardPortal().GetM100() != 100 {
+		t.Fatalf("open_board_portal %+v", outOpen.GetOpenBoardPortal())
+	}
+	listing := &protocolv1.ServerMessage{Payload: &protocolv1.ServerMessage_BoardPortalList{BoardPortalList: &protocolv1.BoardPortalList{
+		Dungeons: []*protocolv1.BoardPortalChoice{{DungeonId: "hollowmere_vault"}},
+		Portals: []*protocolv1.BoardPortalEntry{{
+			PortalId: 7, DungeonId: "hollowmere_vault", M100: 100,
+			BaseLevel: 10, ContentLevel: 10, Capacity: 4, AdmittedCount: 1,
+			ExpireTick: 2400, Instance: 3,
+		}},
+	}}}
+	outList := &protocolv1.ServerMessage{}
+	if got := hex.EncodeToString(roundTrip(t, listing, outList)); got != goldenBoardPortalListHex {
+		t.Fatalf("board_portal_list bytes %s, want %s", got, goldenBoardPortalListHex)
+	}
+	gotListing := outList.GetBoardPortalList()
+	if len(gotListing.GetDungeons()) != 1 || gotListing.GetDungeons()[0].GetDungeonId() != "hollowmere_vault" {
+		t.Fatalf("dungeons %+v", gotListing.GetDungeons())
+	}
+	entry := gotListing.GetPortals()[0]
+	if entry.GetPortalId() != 7 || entry.GetDungeonId() != "hollowmere_vault" || entry.GetM100() != 100 ||
+		entry.GetBaseLevel() != 10 || entry.GetContentLevel() != 10 || entry.GetCapacity() != 4 ||
+		entry.GetAdmittedCount() != 1 || entry.GetFound() || entry.GetExpireTick() != 2400 || entry.GetInstance() != 3 {
+		t.Fatalf("entry %+v", entry)
+	}
+	ok := &protocolv1.ServerMessage{Payload: &protocolv1.ServerMessage_OpenBoardPortalOk{OpenBoardPortalOk: &protocolv1.OpenBoardPortalOk{PortalId: 7, DungeonId: "hollowmere_vault", M100: 100}}}
+	outOK := &protocolv1.ServerMessage{}
+	if got := hex.EncodeToString(roundTrip(t, ok, outOK)); got != goldenOpenBoardPortalOkHex {
+		t.Fatalf("open_board_portal_ok bytes %s, want %s", got, goldenOpenBoardPortalOkHex)
+	}
+	if outOK.GetOpenBoardPortalOk().GetPortalId() != 7 || outOK.GetOpenBoardPortalOk().GetDungeonId() != "hollowmere_vault" || outOK.GetOpenBoardPortalOk().GetM100() != 100 {
+		t.Fatalf("open_board_portal_ok %+v", outOK.GetOpenBoardPortalOk())
+	}
+}
+
 func TestChangeClassRoundTrip(t *testing.T) {
 	in := &protocolv1.ClientMessage{Payload: &protocolv1.ClientMessage_ChangeClass{
 		ChangeClass: &protocolv1.ChangeClass{ClassId: "thornguard"},
