@@ -117,6 +117,7 @@ class HostConn:
 	var error_window_start: int = 0
 	var errors_in_window: int = 0
 	var last_instance_list_tick: int = -1000
+	var last_board_list_tick: int = -1000
 	## Last tick a ChangeClass from this peer was considered.
 	var last_change_class_tick: int = -1000
 
@@ -364,12 +365,16 @@ const GATE_COOLDOWN_TICKS: int = 5 * SimConstants.TICK_HZ
 ## vision §6.1 rule 10: after a character opens a portal, they wait this
 ## long before opening another, in any dungeon.
 const OPEN_PORTAL_COOLDOWN_TICKS: int = 60 * SimConstants.TICK_HZ
-## Hearth board entrances, clear of the gate at (8, 2) and the arrival at (8, 4).
-const HEARTH_BOARD := Vector2(12.0, 10.0)
-## Floor slots for board entrances: 1.5 tiles apart, on the Hearth floor, clear of the gate and arrival.
-const BOARD_SLOT_COLUMNS: Array[int] = [0, 1, 2, -1, -2, -3, -4, -5, -6]
-const BOARD_SLOT_ROWS: int = 4
+## The portal board in the Hearth (matches data/hearth.json's portal_board).
+const HEARTH_BOARD := Vector2(8.0, 11.0)
+## Landmark footprints entrances keep clear of: gate, vendor, stash, board, practice door.
+const HEARTH_KEEP_CLEAR: Array = [
+	[Vector2(8.0, 2.0), 1.0], [Vector2(3.5, 7.0), 1.0], [Vector2(12.5, 7.0), 1.0],
+	[Vector2(8.0, 11.0), 1.2], [Vector2(13.0, 12.5), 1.2]]
+const BOARD_ENTRANCE_RADIUS := 0.75
+## Floor slots for board entrances sit on a 1.5-tile grid.
 const BOARD_SLOT_SPACING := 1.5
+var _board_slots: Array[Vector2] = []
 var _instance_by_portal: Dictionary = {}  # portal_key -> HostInstance
 var portal_rejections: int = 0
 var catalog: DataCatalog
@@ -528,16 +533,35 @@ func place_in_hearth_for_test(player_id: int) -> bool:
 	return p != null and not p.is_lingering() and _enter_hearth(p)
 
 
+## True when the player is in the Hearth and within accept range of the board.
+func _at_portal_board(p: HostPlayer) -> bool:
+	if p == null or p.is_lingering() or p.instance != hearth:
+		return false
+	var body := hearth.sim.get_player(p.sim_id)
+	var sc := hearth.sim.scaling()
+	if body == null or sc == null:
+		return false
+	return sc.in_accept_range(SimConstants.interact_distance(body.x, body.y, HEARTH_BOARD.x, HEARTH_BOARD.y))
+
+
+func _board_command_refusal(p: HostPlayer) -> Array:
+	if p == null or p.is_lingering() or p.instance != hearth:
+		return [PB.ErrorCode.COMMAND_NOT_ALLOWED, "the portal board is only in the Hearth"]
+	if not _at_portal_board(p):
+		return [PB.ErrorCode.COMMAND_NOT_ALLOWED, "you are not close enough to the portal board"]
+	return [0, ""]
+
+
 ## Opens a dungeon entrance from the Hearth board (vision §6.1 rule 10).
 ## The reserved OpenPortal command stays refused. Sigil payment is a later claim.
 ## Returns [ErrorCode or 0, reason, portal_id].
 func open_board_portal(player_id: int, dungeon_id: String, m100: int = 100) -> Array:
 	var p := _find_player(player_id)
-	if p == null or p.is_lingering() or p.instance != hearth:
-		var who: HostPlayer = p
-		if who != null:
-			_reject_portal(who, PB.ErrorCode.COMMAND_NOT_ALLOWED, "the portal board is only in the Hearth")
-		return [PB.ErrorCode.COMMAND_NOT_ALLOWED, "the portal board is only in the Hearth", 0]
+	var place := _board_command_refusal(p)
+	if int(place[0]) != 0:
+		if p != null:
+			_reject_portal(p, int(place[0]), String(place[1]))
+		return [place[0], place[1], 0]
 	var def: DungeonDef = catalog.dungeon(dungeon_id) if catalog != null else null
 	if def == null:
 		_reject_portal(p, PB.ErrorCode.INSTANCE_NOT_FOUND, "dungeon is not available")
@@ -586,16 +610,36 @@ func open_board_portal(player_id: int, dungeon_id: String, m100: int = 100) -> A
 
 
 func _board_slot_count() -> int:
-	return BOARD_SLOT_COLUMNS.size() * BOARD_SLOT_ROWS
+	return _board_slot_table().size()
 
 
 func _board_slot_position(slot: int) -> Vector2:
-	var cols := BOARD_SLOT_COLUMNS.size()
-	var col: int = BOARD_SLOT_COLUMNS[slot % cols]
-	var row: int = slot / cols
-	return Vector2(
-		HEARTH_BOARD.x + float(col) * BOARD_SLOT_SPACING,
-		HEARTH_BOARD.y + float(row) * BOARD_SLOT_SPACING)
+	return _board_slot_table()[slot]
+
+
+## Grid cells on the Hearth floor clear of every landmark, nearest the board first.
+func _board_slot_table() -> Array[Vector2]:
+	if not _board_slots.is_empty():
+		return _board_slots
+	var cells: Array[Vector2] = []
+	for j in range(5):
+		for i in range(9):
+			var at := Vector2(2.0 + BOARD_SLOT_SPACING * float(i), 9.0 + BOARD_SLOT_SPACING * float(j))
+			if at.y > HEARTH_SIZE - 1.0:
+				continue
+			var clear := true
+			for row in HEARTH_KEEP_CLEAR:
+				if at.distance_to(row[0]) < float(row[1]) + BOARD_ENTRANCE_RADIUS + 0.05:
+					clear = false
+					break
+			if clear:
+				cells.append(at)
+	cells.sort_custom(func(a: Vector2, b: Vector2) -> bool:
+		var da := a.distance_to(HEARTH_BOARD)
+		var db := b.distance_to(HEARTH_BOARD)
+		return da < db if not is_equal_approx(da, db) else (a.y < b.y if a.y != b.y else a.x < b.x))
+	_board_slots = cells
+	return _board_slots
 
 
 ## Lowest slot not held by an entrance still in the Hearth, or -1 when full.
@@ -669,6 +713,64 @@ func _live_board_portal_count() -> int:
 			continue
 		n += 1
 	return n
+
+
+func _on_list_board_portals(c: HostConn) -> void:
+	if tick - c.last_board_list_tick < SimConstants.TICK_HZ / 2:
+		return
+	c.last_board_list_tick = tick
+	var p: HostPlayer = c.player
+	var place := _board_command_refusal(p)
+	if int(place[0]) != 0:
+		_send_error(c, int(place[0]), String(place[1]))
+		return
+	c.ws.put_packet(_encode_board_portal_list())
+
+
+func _on_open_board_portal(c: HostConn, dungeon_id: String, m100: int) -> void:
+	var p: HostPlayer = c.player
+	var result: Array = open_board_portal(p.id if p != null else 0, dungeon_id, m100)
+	if int(result[0]) != 0:
+		return
+	var out = PB.ServerMessage.new()
+	var ok = out.new_open_board_portal_ok()
+	ok.set_portal_id(int(result[2]))
+	ok.set_dungeon_id(dungeon_id)
+	ok.set_m100(m100)
+	c.ws.put_packet(out.to_bytes())
+
+
+func _encode_board_portal_list() -> PackedByteArray:
+	var msg = PB.ServerMessage.new()
+	var listing = msg.new_board_portal_list()
+	if catalog != null:
+		var ids: Array = catalog.dungeons.keys()
+		ids.sort()
+		for did in ids:
+			var choice = listing.add_dungeons()
+			choice.set_dungeon_id(String(did))
+	for value in _portal_records.values():
+		var rec: PortalRecord = value
+		# A board entrance stays in the list while it holds a floor slot,
+		# including after its lifetime if a live instance still uses it.
+		if not rec.is_board or rec.board_slot < 0 or rec.closed or rec.persistent:
+			continue
+		var portal: PortalSnapshot = rec.source.sim.portal_by_id(rec.portal_id) if rec.source != null and rec.source.sim != null else null
+		if portal == null:
+			continue
+		var entry = listing.add_portals()
+		entry.set_portal_id(portal.id)
+		entry.set_dungeon_id(portal.dungeon_id)
+		entry.set_m100(portal.m100)
+		entry.set_base_level(portal.base_level)
+		entry.set_content_level(portal.content_level)
+		entry.set_capacity(rec.capacity)
+		entry.set_admitted_count(_admitted_count(rec))
+		entry.set_closed(_entrance_closed(rec))
+		entry.set_expire_tick(rec.created_tick + _entrance_lifetime_ticks(rec))
+		if rec.instance != null:
+			entry.set_instance(rec.instance.index)
+	return msg.to_bytes()
 
 
 ## Moves a body into the Hearth, carrying the character. `respawn` is the
@@ -1574,6 +1676,11 @@ func _on_packet(c: HostConn, data: PackedByteArray) -> void:
 		if tick - c.last_instance_list_tick >= SimConstants.TICK_HZ / 2:
 			c.last_instance_list_tick = tick
 			c.ws.put_packet(_encode_instance_list(c.player))
+	elif c.player != null and msg.has_list_board_portals():
+		_on_list_board_portals(c)
+	elif c.player != null and msg.has_open_board_portal():
+		var req = msg.get_open_board_portal()
+		_on_open_board_portal(c, String(req.get_dungeon_id()), int(req.get_m100()))
 	elif c.player != null and msg.has_change_class():
 		_on_change_class(c, String(msg.get_change_class().get_class_id()))
 	elif c.player != null and (msg.has_tier_up() or msg.has_salvage() \
@@ -1581,8 +1688,8 @@ func _on_packet(c: HostConn, data: PackedByteArray) -> void:
 		_on_ledger_command(c, msg)
 	elif c.player != null and (msg.has_open_portal() or msg.has_join_instance() \
 			or msg.has_leave_instance()):
-		# vision §6.1 rule 11: entry only at an entrance portal, no command
-		# to leave an instance, portals are opened in the world.
+		# vision §6.1 rule 11: entry only at an entrance portal, JoinInstance
+		# by id stays disabled, and the reserved OpenPortal command stays refused.
 		_send_error(c, PB.ErrorCode.COMMAND_NOT_ALLOWED, "command is not allowed")
 
 
@@ -1656,6 +1763,22 @@ func _add_player(character: Variant = null, identity: String = "", ready_if_new:
 	# while the body is lingering or held for a rejoin, since the Wilds lock
 	# the class like a dungeon and only the Hearth is town.
 	var locked_class := _locked_class_for(identity, saved)
+	if locked_class != "" and not _catalog_has_class(locked_class):
+		# A stored class that is not enabled is not applied. A rejoin
+		# with no valid request falls back to the default; a lingering
+		# body changes to that fallback on Hearth arrival.
+		var lingering := _lingering_for_identity(identity)
+		if lingering != null:
+			var requested: Variant = _requested_class_id(character)
+			if requested != null and String(requested) != "" and not _catalog_has_class(String(requested)):
+				return null
+			var fallback := _default_class_id()
+			if requested != null and String(requested) != "" and _catalog_has_class(String(requested)):
+				fallback = String(requested)
+			if fallback == "":
+				return null
+			return _hold_class_change(lingering, identity, _with_class(character, fallback), fallback)
+		locked_class = ""
 	# A different class is applied only on arrival in the Hearth (the only
 	# town): after the linger if the body still lingers, else right away.
 	var arrival_class := ""
@@ -1884,7 +2007,9 @@ func _requested_class_id(character: Variant) -> Variant:
 
 
 func _catalog_has_class(class_id: String) -> bool:
-	return class_id != "" and catalog != null and catalog.class_def(class_id) != null
+	# The class must exist and be enabled. A missing enabled flag counts
+	# as enabled; only an explicit false refuses.
+	return class_id != "" and catalog != null and catalog.class_is_enabled(class_id)
 
 
 func _default_class_id() -> String:
