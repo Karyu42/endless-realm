@@ -152,6 +152,8 @@ var _wall_k: Dictionary = {}
 var _wall_gap_prev: Dictionary = {}
 var _wall_hits: Dictionary = {}
 var _pattern_jobs: Array[PatternJob] = []
+## Set by _tick_sequence on a tick that moves the source along a dash lane.
+var _seq_dash_now: bool = false
 var _lobby_settings: LobbySettings = null
 ## Off-by-default Warden playtest log (playtest-warden.md §2).
 var _warden_log: WardenFightLog = WardenFightLog.new()
@@ -1072,13 +1074,14 @@ func _step_one_enemy(e: EnemyState, sim_tick: int) -> void:
 			# Leashed, or nobody alive in deaggro range: idle and return toward spawn.
 			e.aggro = false
 			e.target_id = 0
-			_reset_wilds_encounter(e)
+			_reset_wilds_encounter(e, sim_tick)
 	elif nearest_id != 0 and not leashed:
 		e.aggro = true
 	# content-v0.1 §2.3: first attack comes fire_interval after aggro (and re-aggro).
 	# The target is the nearest living player in aggro range, re-picked every 1 s.
 	if e.aggro and not was_aggro:
 		e.fire_cooldown = e.def.fire_interval_ticks
+		_reset_sequence(e)
 		e.target_id = nearest_id
 		e.target_repick_tick = sim_tick + TARGET_REPICK_TICKS
 		if e.def.sidestep_interval_ticks > 0:
@@ -1104,9 +1107,17 @@ func _step_one_enemy(e: EnemyState, sim_tick: int) -> void:
 		e.contact_cooldown -= 1
 	var mx: float = 0.0
 	var my: float = 0.0
+	var clip_walls: bool = false
 	var rooted: bool = e.def.is_rooted()
 	var speed: float = 0.0 if rooted else e.def.wander_speed
-	if e.aggro:
+	if e.aggro and e.def.is_sequence():
+		_seq_dash_now = false
+		var mv: Vector3 = _tick_sequence(e, sim_tick, dx, dy, dist)
+		clip_walls = _seq_dash_now
+		mx = mv.x
+		my = mv.y
+		speed = mv.z
+	elif e.aggro:
 		if not rooted:
 			speed = e.def.move_speed
 			if dist > e.def.hover_radius and dist > SimConstants.MOVE_EPS:
@@ -1136,21 +1147,226 @@ func _step_one_enemy(e: EnemyState, sim_tick: int) -> void:
 	elif not rooted:
 		e.wander_ticks -= 1
 		if e.wander_ticks <= 0:
-			var rng := PCG32.new(_mix_seed(_world_seed, e.id, sim_tick), 1)
-			e.wander_angle = (float(rng.uint32()) / 4294967296.0) * TAU
+			e.wander_angle = _pcg_wander_angle(e.id, sim_tick)
 			e.wander_ticks = e.def.strafe_switch_ticks
 		mx = cos(e.wander_angle)
 		my = sin(e.wander_angle)
 	if e.fire_cooldown > 0:
 		e.fire_cooldown -= 1
 	var step: float = speed * SimConstants.TICK_DT
-	e.x += mx * step
-	e.y += my * step
+	if clip_walls and step > 0.0 and (abs(mx) > SimConstants.MOVE_EPS or abs(my) > SimConstants.MOVE_EPS):
+		# Only the Eel dash is stopped by walls (GD ruling); other movement is unchanged.
+		var dest: PackedFloat64Array = _displace_against_walls(e.x, e.y, mx * step, my * step)
+		e.x = dest[0]
+		e.y = dest[1]
+	else:
+		e.x += mx * step
+		e.y += my * step
 	_tick_sidestep(e, sim_tick)
 	if _has_bounds:
 		var r: float = e.radius()
 		e.x = clampf(e.x, _bound_min_x + r, _bound_max_x - r)
 		e.y = clampf(e.y, _bound_min_y + r, _bound_max_y - r)
+
+
+## Unit interval from the shared PCG32 stream (initseq 1), then a turn.
+## The same constructor and uint32() path is what the Go sim uses.
+func _pcg_wander_angle(source_id: int, sim_tick: int) -> float:
+	var rng := PCG32.new(_mix_seed(_world_seed, source_id, sim_tick), 1)
+	return (float(rng.uint32()) / 4294967296.0) * TAU
+
+
+func _reset_sequence(e: EnemyState) -> void:
+	e.seq_index = 0
+	e.seq_age = 0
+	e.seq_dash_dx = 0.0
+	e.seq_dash_dy = 0.0
+	e.seq_fire_done = false
+	e.seq_summon_seen = 0
+
+
+func _seq_advance(e: EnemyState) -> void:
+	e.seq_index = (e.seq_index + 1) % e.def.steps.size()
+	e.seq_age = 0
+
+
+## The band of a keep_range step with until "never": it applies in every
+## step that moves the source freely (the Seer's drift), not just its own turn.
+func _seq_background_range(e: EnemyState) -> Vector2:
+	for step in e.def.steps:
+		if String(step.get("action", "")) == "keep_range" and String(step.get("until", "")) == "never":
+			return Vector2(float(step.get("min", 0.0)), float(step.get("max", 0.0)))
+	return Vector2(-1.0, -1.0)
+
+
+func _seq_band_move(band: Vector2, dx: float, dy: float, dist: float) -> Vector2:
+	if dist <= SimConstants.MOVE_EPS:
+		return Vector2.ZERO
+	if dist < band.x:
+		return Vector2(-dx / dist, -dy / dist)
+	if dist > band.y:
+		return Vector2(dx / dist, dy / dist)
+	return Vector2.ZERO
+
+
+## One tick of an ai.type "sequence" enemy (dungeon-2 §9). Returns (mx, my, speed).
+## Steps run in order and loop. A step that takes no time (a fire, or a
+## keep_range that is already satisfied) hands over to the next on the same tick.
+func _tick_sequence(e: EnemyState, sim_tick: int, dx: float, dy: float, dist: float) -> Vector3:
+	var steps: Array[Dictionary] = e.def.steps
+	if steps.is_empty():
+		return Vector3.ZERO
+	if dist > SimConstants.MOVE_EPS:
+		e.aim = atan2(dy, dx)
+	var bg: Vector2 = _seq_background_range(e)
+	var guard: int = 0
+	while guard <= steps.size():
+		guard += 1
+		var step: Dictionary = steps[e.seq_index]
+		var action: String = String(step.get("action", ""))
+		var ticks: int = int(step.get("ticks", 0))
+		if action == "keep_range":
+			if String(step.get("until", "")) == "never":
+				_seq_advance(e)
+				continue
+			var band := Vector2(float(step.get("min", 0.0)), float(step.get("max", 0.0)))
+			if dist >= band.x and dist <= band.y:
+				_seq_advance(e)
+				continue
+			var mv: Vector2 = _seq_band_move(band, dx, dy, dist)
+			return Vector3(mv.x, mv.y, e.def.move_speed)
+		elif action == "wait":
+			if e.seq_age >= ticks:
+				_seq_advance(e)
+				continue
+			e.seq_age += 1
+			var drift: Vector2 = _seq_band_move(bg, dx, dy, dist) if bg.x >= 0.0 else Vector2.ZERO
+			return Vector3(drift.x, drift.y, e.def.move_speed)
+		elif action == "fire":
+			if e.seq_fire_done:
+				e.seq_fire_done = false
+			else:
+				_seq_fire(e, String(step.get("pattern", "")), sim_tick)
+			_seq_advance(e)
+			continue
+		elif action == "telegraph":
+			if e.seq_age >= ticks:
+				# The lane is locked where the target is when the telegraph ends.
+				if dist > SimConstants.MOVE_EPS:
+					e.seq_dash_dx = dx / dist
+					e.seq_dash_dy = dy / dist
+				else:
+					e.seq_dash_dx = cos(e.aim)
+					e.seq_dash_dy = sin(e.aim)
+				_seq_advance(e)
+				continue
+			e.seq_age += 1
+			return Vector3.ZERO
+		elif action == "dash":
+			if e.seq_age == 0:
+				e.aim = atan2(e.seq_dash_dy, e.seq_dash_dx)
+				# A line_drop fired right after a dash is the dash's own trail (it drops while the
+				# source moves): start it with the dash. Any other pattern fires when the dash ends.
+				var nxt: Dictionary = steps[(e.seq_index + 1) % steps.size()]
+				if String(nxt.get("action", "")) == "fire":
+					var trail: PatternDef = _catalog.pattern(String(nxt.get("pattern", ""))) if _catalog != null else null
+					if trail != null and trail.type == "line_drop":
+						_seq_fire(e, String(nxt.get("pattern", "")), sim_tick)
+						e.seq_fire_done = true
+			if e.seq_age >= ticks:
+				_seq_advance(e)
+				continue
+			e.seq_age += 1
+			_seq_dash_now = true
+			return Vector3(e.seq_dash_dx, e.seq_dash_dy, float(step.get("speed", 0.0)))
+		elif action == "orbit":
+			# Circle the target at `radius` for `ticks` (the Harrier's 2.5 s loop).
+			if e.seq_age >= ticks:
+				_seq_advance(e)
+				continue
+			e.seq_age += 1
+			var om: Vector2 = _seq_orbit_move(e, float(step.get("radius", 0.0)), dx, dy, dist)
+			return Vector3(om.x, om.y, e.def.move_speed)
+		elif action == "summon":
+			_seq_summon(e, step)
+			_seq_advance(e)
+			continue
+		elif action == "wander":
+			if e.seq_age == 0:
+				e.wander_angle = _pcg_wander_angle(e.id, sim_tick)
+			if e.seq_age >= ticks:
+				_seq_advance(e)
+				continue
+			e.seq_age += 1
+			return Vector3(cos(e.wander_angle), sin(e.wander_angle), e.def.wander_speed)
+		else:
+			_seq_advance(e)
+	return Vector3.ZERO
+
+
+## Unit move for one tick of an orbit step: the tangent around the target (the
+## enemy's strafe sign picks the turn direction) plus a radial pull of at most
+## one tile of error toward the ring, so it closes in from afar and holds `radius`.
+func _seq_orbit_move(e: EnemyState, radius: float, dx: float, dy: float, dist: float) -> Vector2:
+	if dist <= SimConstants.MOVE_EPS:
+		return Vector2.ZERO
+	var rx: float = dx / dist
+	var ry: float = dy / dist
+	var pull: float = clampf(dist - radius, -1.0, 1.0)
+	var v := Vector2(-ry * e.strafe_sign + rx * pull, rx * e.strafe_sign + ry * pull)
+	return v.normalized()
+
+
+## A summon step (the Matron's brood). It fires only while HP is below `below_hp`
+## of max (when given), then only on every `every_cycles`-th such pass (the first
+## open pass counts), and never past `cap` living summons from this source.
+func _seq_summon(e: EnemyState, step: Dictionary) -> void:
+	var enemy_id: String = String(step.get("enemy", ""))
+	if enemy_id == "" or _catalog == null or _catalog.enemy(enemy_id) == null:
+		return
+	if step.has("below_hp"):
+		if float(e.hp) >= float(step["below_hp"]) * float(e.max_hp()):
+			return
+	var every: int = maxi(int(step.get("every_cycles", 1)), 1)
+	var pass_index: int = e.seq_summon_seen
+	e.seq_summon_seen += 1
+	if pass_index % every != 0:
+		return
+	var alive: int = 0
+	for other in _enemies:
+		if other.alive and other.summoner_id == e.id:
+			alive += 1
+	var n: int = mini(int(step.get("count", 0)), int(step.get("cap", 0)) - alive)
+	if n <= 0:
+		return
+	var ring: float = e.radius() + 0.75
+	for i in range(n):
+		var ang: float = e.aim + TAU * float(i) / float(n)
+		var sx: float = e.x + cos(ang) * ring
+		var sy: float = e.y + sin(ang) * ring
+		if _has_bounds:
+			sx = clampf(sx, _bound_min_x, _bound_max_x)
+			sy = clampf(sy, _bound_min_y, _bound_max_y)
+		var sid: int = spawn_enemy(enemy_id, sx, sy, e.content_level)
+		var add: EnemyState = _enemy_by_id(sid)
+		if add == null:
+			continue
+		add.summoned = true
+		add.summoner_id = e.id
+		add.drops_loot = false
+		add.room_id = e.room_id
+		_apply_n_peak(add, e.n_peak)
+		add.hp = add.scaled_max_hp
+
+
+func _seq_fire(e: EnemyState, pattern_id: String, sim_tick: int) -> void:
+	if pattern_id == "" or _catalog == null:
+		return
+	var def := _catalog.pattern(pattern_id)
+	if def == null:
+		return
+	_fire_pattern(e, def, sim_tick, e.aim, e.volley_index)
+	e.volley_index += 1
 
 
 func _emit_enemy_pattern(e: EnemyState, sim_tick: int) -> void:
@@ -2320,6 +2536,13 @@ func ally_hp(id: int) -> int:
 	return p.hp if p != null else 0
 
 
+## Stop a displacement at the first blocked dungeon tile. Used by the Eel dash
+## (a wall ends the travel early; the wake still emits on its schedule).
+func _displace_against_walls(sx: float, sy: float, dx: float, dy: float) -> PackedFloat64Array:
+	var t_end: float = _clip_blocked_tiles_t(sx, sy, sx + dx, sy + dy, 1.0)
+	return PackedFloat64Array([sx + dx * t_end, sy + dy * t_end])
+
+
 func set_blocking_tile(tx: int, ty: int, blocked: bool = true) -> void:
 	var key := Vector2i(tx, ty)
 	if blocked:
@@ -3306,11 +3529,48 @@ func _count_living_near(x: float, y: float, radius: float) -> int:
 	return n
 
 
-func _reset_wilds_encounter(e: EnemyState) -> void:
-	if _dungeon != null or e == null or e.def == null:
+func _reset_wilds_encounter(e: EnemyState, sim_tick: int = 0) -> void:
+	if e == null or e.def == null:
+		return
+	# Patterns and the sequence reset on every de-aggro or leash; the HP and
+	# n_peak reset is the Wilds rule only. Encounter-owned summons (the Matron's
+	# brood) despawn on this tick with no drops.
+	_clear_enemy_patterns(e)
+	_despawn_owned_summons(e, sim_tick)
+	_reset_sequence(e)
+	if _dungeon != null:
 		return
 	_apply_n_peak(e, 1)
 	e.hp = e.scaled_max_hp
+
+
+## Despawn every living summon this enemy owns, with no loot, XP or Glint.
+## Used when the owner resets (de-aggro or leash) or dies.
+func _despawn_owned_summons(owner: EnemyState, sim_tick: int) -> void:
+	if owner == null:
+		return
+	for other in _enemies:
+		if other.alive and other.summoner_id == owner.id:
+			other.drops_loot = false
+			other.invulnerable = false
+			_clear_enemy_patterns(other)
+			_kill_enemy(other, sim_tick)
+
+
+## Vision §3.5: nothing this enemy fired is left over for the next aggro.
+## Runs once per de-aggro or leash, never per tick.
+func _clear_enemy_patterns(e: EnemyState) -> void:
+	_cancel_jobs_from(e.id)
+	_cancel_beams_from(e.id)
+	_cancel_echoes_from(e.id)
+	_cancel_walls_from(e.id)
+	_cancel_hazards_from(e.id)
+	var write: int = 0
+	for b in _pattern_bullets:
+		if b.source_id != e.id:
+			_pattern_bullets[write] = b
+			write += 1
+	_pattern_bullets.resize(write)
 
 
 func _reset_boss_fight_trackers() -> void:
@@ -3644,6 +3904,7 @@ func _kill_enemy(e: EnemyState, sim_tick: int) -> void:
 	if e.flash_ticks <= 0:
 		e.flash_ticks = _config.player_flash_ticks
 	_fire_on_death_pattern(e, sim_tick)
+	_despawn_owned_summons(e, sim_tick)
 	if e.is_boss() and not _boss_defeated:
 		_on_boss_defeated(e, sim_tick)
 	elif e.summoned:
@@ -4009,6 +4270,9 @@ func _fire_pattern(e: EnemyState, def: PatternDef, sim_tick: int, aim: float, vo
 	if def.type == "wall":
 		_spawn_wall(e, def, sim_tick, volley)
 		return
+	if def.type == "line_drop":
+		_start_line_drop_job(e, def, sim_tick, aim)
+		return
 	if def.type == "tether":
 		_spawn_tether(e, def, sim_tick)
 		return
@@ -4046,6 +4310,24 @@ func _start_burst_job(e: EnemyState, def: PatternDef, sim_tick: int, aim: float)
 	job.reaim = def.reaim
 	job.aim = aim
 	job.interval = def.interval_ticks if def.interval_ticks > 0 else 1
+	job.live = true
+	_pattern_jobs.append(job)
+	_emit_job(job, e, sim_tick)
+
+
+func _start_line_drop_job(e: EnemyState, def: PatternDef, sim_tick: int, heading: float) -> void:
+	# A drop emits `emits` times, every emit_interval_ticks, from the source's
+	# position at that tick, at angles measured from the heading it had at the start.
+	var job := PatternJob.new()
+	job.source_id = e.id
+	job.def = def
+	job.start_tick = sim_tick
+	job.next_emit_tick = sim_tick
+	job.emit_index = 0
+	job.repeats_left = maxi(def.emits, 1)
+	job.reaim = false
+	job.aim = heading
+	job.interval = maxi(def.emit_interval_ticks, 1)
 	job.live = true
 	_pattern_jobs.append(job)
 	_emit_job(job, e, sim_tick)
