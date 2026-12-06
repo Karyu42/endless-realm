@@ -329,6 +329,10 @@ _ABILITY_REQUIRED = {
     "thorn_ward": ("duration_ticks", "damage_taken_mult"),
     "kindle_pulse": ("cast_lock_ticks", "heal_radius_tiles", "heal_max_hp_frac"),
     "slipstep": ("blink_tiles", "invuln_ticks"),
+    "hush_ring": ("bullet_clear_radius_tiles",),
+    "slagpool": (
+        "pool_range_tiles", "pool_radius_tiles", "duration_ticks", "slow_mult_normal", "slow_mult_elite",
+    ),
 }
 
 
@@ -435,6 +439,10 @@ PATTERN_TYPE_FIELDS = {
         "slow_pct", "telegraph_ticks", "tick_interval_ticks",
         "grid", "cell_size", "cells_per_wave", "exclude_cells", "max_edge_cells",
         "no_repeat_prev",
+    },
+    "tether": _PATTERN_BASE_FIELDS | {
+        "damage_key", "duration_ticks", "max_length", "min_living", "pairs",
+        "tick_interval_ticks",
     },
 }
 
@@ -622,6 +630,71 @@ def check_wilds_doc(doc, enemy_ranks, pending=frozenset(), where="wilds.json"):
                     f"{where}: elite {eid!r} lair [{i}] is within {free} tiles of the gate"
                 )
     return msgs
+
+
+# --- classes-2.md §9 (C2-G1): weapons.json against classes.json and loot.json ---
+def check_weapons_doc(weapons_doc, classes_doc, loot_doc, where="weapons.json"):
+    """Messages for weapons.json: ids, owning class, and agreement with classes.json and loot.json."""
+    msgs = []
+    class_weapon = {
+        c.get("id"): c.get("weapon_id")
+        for c in (classes_doc or {}).get("classes") or []
+        if isinstance(c, dict)
+    }
+    loot_weapons = (loot_doc or {}).get("weapons") or {}
+    seen_ids = set()
+    seen_classes = set()
+    for w in (weapons_doc or {}).get("weapons") or []:
+        if not isinstance(w, dict):
+            continue
+        wid, cid = w.get("id"), w.get("class_id")
+        if wid in seen_ids:
+            msgs.append(f"{where}: duplicate id {wid!r}")
+        seen_ids.add(wid)
+        if cid in seen_classes:
+            msgs.append(f"{where}: class {cid!r} has more than one weapon row")
+        seen_classes.add(cid)
+        if cid not in class_weapon:
+            msgs.append(f"{where} {wid}: unknown class_id {cid!r} (not in classes.json)")
+        elif class_weapon[cid] != wid:
+            msgs.append(
+                f"{where} {wid}: classes.json gives {cid!r} the weapon {class_weapon[cid]!r}"
+            )
+        lw = loot_weapons.get(cid)
+        if not isinstance(lw, dict):
+            msgs.append(f"{where} {wid}: loot.json weapons has no row for class {cid!r}")
+            continue
+        for field, mine in (("id", wid), ("name", w.get("name")), ("base_damage", w.get("base_damage"))):
+            if lw.get(field) != mine:
+                msgs.append(
+                    f"{where} {wid}: {field} {mine!r} differs from loot.json weapons.{cid}.{field} {lw.get(field)!r}"
+                )
+    return msgs
+
+
+_weapons_path = root / "weapons.json"
+if _weapons_path.exists() and (root / "classes.json").exists() and (root / "loot.json").exists():
+    for _m in check_weapons_doc(
+        json.loads(_weapons_path.read_text(encoding="utf-8")),
+        json.loads((root / "classes.json").read_text(encoding="utf-8")),
+        json.loads((root / "loot.json").read_text(encoding="utf-8")),
+    ):
+        err(_m)
+_W_CLASSES = {"classes": [{"id": "c", "weapon_id": "w"}]}
+_W_LOOT = {"weapons": {"c": {"id": "w", "name": "W", "base_damage": 5}}}
+_W_ROW = {"id": "w", "name": "W", "class_id": "c", "base_damage": 5}
+if check_weapons_doc({"weapons": [_W_ROW]}, _W_CLASSES, _W_LOOT) != []:
+    err("check_weapons_doc rejected a consistent weapon row")
+if not any("unknown class_id" in m for m in check_weapons_doc({"weapons": [{**_W_ROW, "class_id": "z"}]}, _W_CLASSES, _W_LOOT)):
+    err("check_weapons_doc accepted an unknown class_id")
+if not any("base_damage" in m for m in check_weapons_doc({"weapons": [{**_W_ROW, "base_damage": 6}]}, _W_CLASSES, _W_LOOT)):
+    err("check_weapons_doc accepted a base_damage that differs from loot.json")
+if not any("classes.json gives" in m for m in check_weapons_doc({"weapons": [{**_W_ROW, "id": "x"}]}, _W_CLASSES, _W_LOOT)):
+    err("check_weapons_doc accepted a weapon the class does not use")
+if not any("duplicate id" in m for m in check_weapons_doc({"weapons": [_W_ROW, _W_ROW]}, _W_CLASSES, _W_LOOT)):
+    err("check_weapons_doc accepted a duplicate weapon id")
+if not any("no row for class" in m for m in check_weapons_doc({"weapons": [_W_ROW]}, _W_CLASSES, {"weapons": {}})):
+    err("check_weapons_doc accepted a class with no loot.json weapon")
 
 
 def _rect_contains(rect, x, y):

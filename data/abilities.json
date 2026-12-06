@@ -27,6 +27,26 @@
       "cooldown_ticks": 60,
       "blink_tiles": 4.0,
       "invuln_ticks": 6
+    },
+    {
+      "id": "hush_ring",
+      "name": "Hush Ring",
+      "class_id": "spindlewright",
+      "focus_cost": 50,
+      "cooldown_ticks": 200,
+      "bullet_clear_radius_tiles": 3.5
+    },
+    {
+      "id": "slagpool",
+      "name": "Slagpool",
+      "class_id": "kilnsworn",
+      "focus_cost": 35,
+      "cooldown_ticks": 140,
+      "pool_range_tiles": 6.0,
+      "pool_radius_tiles": 2.5,
+      "duration_ticks": 80,
+      "slow_mult_normal": 0.5,
+      "slow_mult_elite": 0.75
     }
   ]
 }

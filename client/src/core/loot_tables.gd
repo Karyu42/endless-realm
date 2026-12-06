@@ -26,12 +26,17 @@ var charm_id: String = ""
 var charm_name: String = ""
 var weapons: Dictionary = {} # class_id -> {id, name, base_damage}
 var class_order: PackedStringArray = PackedStringArray()
+## Classes whose weapon type is out of the weapon roll (a class with
+## `enabled: false`, see DataCatalog.load_from). Set of class id -> true.
+var hidden_classes: Dictionary = {}
 var tables: Dictionary = {}
 var rank_tables: Dictionary = {}
 var eligibility_range_tiles: float = 10.0
 var ground_expiry_ticks: int = 1200
 var inventory_slots: int = 8
 var glint_kill_boss_mult: int = 30
+var e_max: int = SimScaling.E_MAX
+var t_max: int = SimScaling.T_MAX
 
 
 static func from_json(d: Dictionary) -> LootTables:
@@ -89,6 +94,85 @@ static func drop_id(instance_seed: int, enemy_id: int, looter_id: int, drop_inde
 static func mix_seed(a: int, b: int, c: int) -> int:
 	# Same SplitMix-style mix as LocalSim._mix_seed.
 	return a * -7046029254386353131 + b * -4658895280553007687 + c * -7723592293110705685
+
+
+
+## Copy limits and the boss_deep row from gear_tiers.json when loot.json
+## does not already have the row (gear-tiers.md §8.2).
+func attach_gear_tiers(gt: GearTiers) -> void:
+	if gt == null:
+		return
+	if gt.e_max > 0:
+		e_max = gt.e_max
+	if gt.t_max > 0:
+		t_max = gt.t_max
+	var deep: Array = gt.boss_deep_row()
+	if not deep.is_empty() and not tier_rows.has("boss_deep"):
+		tier_rows["boss_deep"] = deep
+
+
+## True when every weight is >= 0 and the weights sum to 100.
+func row_weights_ok(row: Variant) -> bool:
+	if not (row is Array) or (row as Array).is_empty():
+		return false
+	var total: int = 0
+	for entry in row:
+		if not (entry is Dictionary):
+			return false
+		var w: int = int(entry.get("w", -1))
+		if w < 0:
+			return false
+		total += w
+	return total == 100
+
+
+func invalid_tier_row_ids() -> PackedStringArray:
+	var ids: PackedStringArray = PackedStringArray()
+	for name in tier_rows.keys():
+		if not row_weights_ok(tier_rows[name]):
+			ids.append("loot.tier_rows.%s" % String(name))
+	return ids
+
+
+## T = clamp(max(0, T*(E) + offset), 0, t_max), with E already capped.
+## Addition is refused in favour of a cap when it would pass t_max.
+func resolve_rolled_tier(t_star: int, offset: int) -> int:
+	var t: int = t_star if t_star > 0 else 0
+	if t > t_max:
+		t = t_max
+	if offset >= 0:
+		if t > t_max - offset:
+			return t_max
+		return t + offset
+	# Merge a negative result into T0 (gear-tiers.md §4.1).
+	if t < -offset:
+		return 0
+	return t + offset
+
+
+## Public roller used by tests and by _roll_tier. Deterministic for a
+## given PCG32 stream (same seed and draws as the rest of roll_item).
+func roll_tier(rng: PCG32, content_level: int, row_name: String) -> int:
+	var e: int = content_level
+	if e > e_max:
+		e = e_max
+	var t_star: int = 0
+	if e > 0:
+		t_star = int(e / 5)
+	if t_star > t_max:
+		t_star = t_max
+	var row: Variant = tier_rows.get(row_name, [])
+	if not row_weights_ok(row):
+		return 0
+	var weights: Array[int] = []
+	var offsets: Array[int] = []
+	for entry in row:
+		offsets.append(int(entry.get("offset", 0)))
+		weights.append(int(entry.get("w", 0)))
+	var off: int = 0
+	if not weights.is_empty():
+		off = offsets[_weighted(rng, weights)]
+	return resolve_rolled_tier(t_star, off)
 
 
 func table_for_rank(rank: String) -> Dictionary:
@@ -183,9 +267,14 @@ func _roll_slot(rng: PCG32) -> String:
 
 
 func _fill_weapon(item: ItemState, rng: PCG32, looter_class: String) -> void:
+	# A hidden class (not enabled yet) is out of the roll, so its share goes to
+	# the rest in proportion to their weights and no drop is wasted on a weapon
+	# nobody can use. With nothing hidden this is exactly own + other_each each.
+	# The looter's own class always stays in: it is the only entry that cannot
+	# be hidden by mistake of the roll itself.
 	var others: PackedStringArray = PackedStringArray()
 	for c in class_order:
-		if c != looter_class:
+		if c != looter_class and not hidden_classes.has(c):
 			others.append(c)
 	var weights: Array[int] = [weapon_own]
 	for _i in range(others.size()):
@@ -228,24 +317,7 @@ func _fill_charm(item: ItemState, rng: PCG32) -> void:
 
 func _roll_tier(rng: PCG32, content_level: int, rank: String) -> int:
 	var tab := table_for_rank(rank)
-	var row_name: String = String(tab.get("row", ""))
-	var row: Variant = tier_rows.get(row_name, [])
-	var weights: Array[int] = []
-	var offsets: Array[int] = []
-	if row is Array:
-		for entry in row:
-			if entry is Dictionary:
-				offsets.append(int(entry.get("offset", 0)))
-				weights.append(int(entry.get("w", 0)))
-	var t_star: int = 0
-	if content_level > 0:
-		var e: int = Int64Math.cap_level(content_level)
-		t_star = int(e / 5)
-	var off: int = 0
-	if not weights.is_empty():
-		var i: int = _weighted(rng, weights)
-		off = offsets[i]
-	return maxi(0, t_star + off)
+	return roll_tier(rng, content_level, String(tab.get("row", "")))
 
 
 func _weighted(rng: PCG32, weights: Array) -> int:

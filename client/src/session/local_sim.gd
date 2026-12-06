@@ -146,6 +146,8 @@ var _hazard_prev_cells: Dictionary = {}
 var _beams: Array[BeamState] = []
 var _pending_echoes: Array[PendingEcho] = []
 var _pending_walls: Array[WallState] = []
+var _tethers: Array[TetherState] = []
+var _tether_prev: Dictionary = {}
 var _wall_k: Dictionary = {}
 var _wall_gap_prev: Dictionary = {}
 var _wall_hits: Dictionary = {}
@@ -647,6 +649,7 @@ func step() -> void:
 	_tick_beams(sim_tick)
 	_tick_echoes(sim_tick)
 	_tick_walls(sim_tick)
+	_tick_tethers(sim_tick)
 	if warden_log_enabled():
 		_warden_tick_pools(sim_tick)
 	_apply_combat(sim_tick)
@@ -670,6 +673,7 @@ func step() -> void:
 	_cull_beams(sim_tick)
 	_cull_echoes(sim_tick)
 	_cull_walls(sim_tick)
+	_cull_tethers(sim_tick)
 	_cull_pattern_jobs()
 	_cull_enemies()
 	_maybe_lift_empty_arena(sim_tick)
@@ -744,6 +748,8 @@ func world_view(player_id: int) -> WorldSnapshot:
 	snap.hazards = _hazards.duplicate()
 	snap.beams = _beams.duplicate()
 	snap.walls = _pending_walls.duplicate()
+	snap.echoes = _pending_echoes.duplicate()
+	snap.tethers = _tethers.duplicate()
 	snap.zone_id = _zone_id
 	snap.is_town = is_town()
 	snap.zone_known = true
@@ -921,6 +927,7 @@ func _spawn_projectile(p: SimPlayerState, sim_tick: int) -> void:
 	shot.range_tiles = _config.projectile_range_tiles
 	shot.lifetime_ticks = _config.projectile_lifetime_ticks()
 	shot.radius_tiles = _config.projectile_radius_tiles
+	shot.fired_from_outside_arena = _is_outside_boss_arena(p.x, p.y)
 	_projectiles.append(shot)
 
 
@@ -1347,8 +1354,7 @@ func _emit_enemy_pattern(e: EnemyState, sim_tick: int) -> void:
 	var def := _catalog.pattern(pattern_id)
 	if def == null:
 		return
-	_fire_pattern(e, def, sim_tick, e.aim, e.volley_index)
-	e.volley_index += 1
+	_fire_pattern(e, def, sim_tick, e.aim, _take_pattern_volley(e, pattern_id))
 	e.fire_cycle += 1
 
 
@@ -1380,6 +1386,11 @@ func _player_shots_vs_enemies(sim_tick: int) -> void:
 			):
 				if e.invulnerable:
 					# Transition: bullets already in flight continue and deal no damage.
+					continue
+				if e.is_boss() and e.seal_tick < 0 and shot.fired_from_outside_arena:
+					# Before the arena seal, a shot fired from outside the arena
+					# neither damages the boss nor starts the fight. It continues
+					# in flight like a shot during a transition.
 					continue
 				var owner: int = shot.owner_id if shot.owner_id != 0 else _default_player_id()
 				_hurt_enemy(e, _config.player_projectile_damage, owner, sim_tick)
@@ -1809,6 +1820,15 @@ func add_portal(portal: PortalSnapshot) -> void:
 		_portals.append(portal)
 
 
+## Removes a portal by id (a host retiring an expired entrance). False if unknown.
+func remove_portal(id: int) -> bool:
+	for i in range(_portals.size()):
+		if _portals[i].id == id:
+			_portals.remove_at(i)
+			return true
+	return false
+
+
 func defeat_all_enemies() -> void:
 	for e in _enemies:
 		if e.alive:
@@ -2101,6 +2121,8 @@ func configure_dungeon(
 	_beams.clear()
 	_pending_echoes.clear()
 	_clear_wall_state()
+	_tethers.clear()
+	_tether_prev.clear()
 	_pattern_jobs.clear()
 	_ground_drops.clear()
 	_granted_drop_ids.clear()
@@ -3392,6 +3414,17 @@ func _apply_n_peak(e: EnemyState, n: int) -> void:
 	e.scaled_max_hp = new_max
 
 
+## True when (x, y) is outside the dungeon boss arena's bounds. Doorway and
+## corridor tiles are outside. False when this sim has no boss arena.
+func _is_outside_boss_arena(x: float, y: float) -> bool:
+	if _dungeon == null:
+		return false
+	var room: Dictionary = _arena_room()
+	if room.is_empty():
+		return false
+	return not _dungeon.room_contains(room, x, y)
+
+
 func _arena_room() -> Dictionary:
 	if _dungeon == null:
 		return {}
@@ -3556,6 +3589,29 @@ func _maybe_lift_empty_arena(sim_tick: int) -> void:
 		_reset_abandoned_boss_fight(sim_tick)
 	elif _boss_n_peak > 0:
 		_boss_n_peak = 0
+		_clear_boss_projectiles()
+
+
+## Removes what the boss and its adds have in flight (bullets, hazards, beams,
+## echoes, walls and running pattern jobs). Other sources are left alone and the
+## fight state is not touched.
+func _clear_boss_projectiles() -> void:
+	var ids := {}
+	for e in _enemies:
+		if e.is_boss() or e.summoned:
+			ids[e.id] = true
+	var write: int = 0
+	for b in _pattern_bullets:
+		if not ids.has(b.source_id):
+			_pattern_bullets[write] = b
+			write += 1
+	_pattern_bullets.resize(write)
+	for id in ids:
+		_cancel_jobs_from(id)
+		_cancel_beams_from(id)
+		_cancel_echoes_from(id)
+		_cancel_walls_from(id)
+		_cancel_hazards_from(id)
 
 
 func _reset_abandoned_boss_fight(sim_tick: int) -> void:
@@ -3579,6 +3635,8 @@ func _reset_abandoned_boss_fight(sim_tick: int) -> void:
 	_beams.clear()
 	_pending_echoes.clear()
 	_clear_wall_state()
+	_tethers.clear()
+	_tether_prev.clear()
 	for e in _enemies:
 		if e.is_boss():
 			_cancel_jobs_from(e.id)
@@ -3586,6 +3644,7 @@ func _reset_abandoned_boss_fight(sim_tick: int) -> void:
 			_cancel_beams_from(e.id)
 			_cancel_echoes_from(e.id)
 			_cancel_walls_from(e.id)
+			_cancel_tethers_from(e.id)
 			_cancel_hazards_from(e.id)
 			e.seal_tick = -1
 			e.damaged_by.clear()
@@ -3607,6 +3666,7 @@ func _reset_abandoned_boss_fight(sim_tick: int) -> void:
 			_cancel_beams_from(e.id)
 			_cancel_echoes_from(e.id)
 			_cancel_walls_from(e.id)
+			_cancel_tethers_from(e.id)
 			_cancel_hazards_from(e.id)
 
 func _tick_boss_untouched(sim_tick: int) -> void:
@@ -3834,11 +3894,14 @@ func _on_boss_defeated(e: EnemyState, sim_tick: int) -> void:
 	_beams.clear()
 	_pending_echoes.clear()
 	_clear_wall_state()
+	_tethers.clear()
+	_tether_prev.clear()
 	_cancel_jobs_from(e.id)
 
 	_cancel_beams_from(e.id)
 	_cancel_echoes_from(e.id)
 	_cancel_walls_from(e.id)
+	_cancel_tethers_from(e.id)
 	_cancel_hazards_from(e.id)
 	# Living Waxen Acolytes die on the same tick, with no loot or XP, and
 	# play the normal death flash (content-v0.1, Design).
@@ -3872,6 +3935,7 @@ func _enter_boss_phase(e: EnemyState, index: int) -> void:
 	_cancel_beams_from(e.id)
 	_cancel_echoes_from(e.id)
 	_cancel_walls_from(e.id)
+	_cancel_tethers_from(e.id)
 	# Circle pools (warden_pools) keep running through a phase change, as
 	# they did before cell waves. Only cell hazards are cancelled here.
 	_cancel_cell_hazards_from(e.id)
@@ -4027,8 +4091,17 @@ func _tick_boss_loops(e: EnemyState, phase: Dictionary, sim_tick: int) -> void:
 			if _has_live_job(e.id, def.id):
 				continue
 		var aim: float = _boss_aim(e, def, sim_tick)
-		_fire_pattern(e, def, sim_tick, aim, e.volley_index)
-		e.volley_index += 1
+		_fire_pattern(e, def, sim_tick, aim, _take_pattern_volley(e, pid))
+
+
+## Returns this pattern's own volley number for `e` and advances both the
+## per-pattern counter and the enemy's total. Rotation and per-volley
+## indexing count only a pattern's own volleys.
+func _take_pattern_volley(e: EnemyState, pattern_id: String) -> int:
+	var own: int = int(e.pattern_volleys.get(pattern_id, 0))
+	e.pattern_volleys[pattern_id] = own + 1
+	e.volley_index += 1
+	return own
 
 
 func _loop_is_due(e: EnemyState, loop: Dictionary, clock: int, phase: Dictionary, sim_tick: int) -> bool:
@@ -4168,6 +4241,9 @@ func _fire_pattern(e: EnemyState, def: PatternDef, sim_tick: int, aim: float, vo
 	if def.type == "line_drop":
 		_start_line_drop_job(e, def, sim_tick, aim)
 		return
+	if def.type == "tether":
+		_spawn_tether(e, def, sim_tick)
+		return
 	if def.type == "burst":
 		_start_burst_job(e, def, sim_tick, aim)
 		return
@@ -4235,7 +4311,9 @@ func _start_spiral_job(e: EnemyState, def: PatternDef, sim_tick: int, aim: float
 	job.next_emit_tick = sim_tick
 	job.emit_index = 0
 	job.repeats_left = -1
-	job.reaim = def.aim != "fixed"
+	# Every spiral locks its aim when the volley starts: arm 0 points at the
+	# target on emit 0, then the fixed per-emit step applies (content §5).
+	job.reaim = false
 	job.aim = aim
 	job.interval = def.emit_interval_ticks if def.emit_interval_ticks > 0 else 1
 	if def.duration_ticks > 0:
@@ -4669,6 +4747,137 @@ func _cull_walls(_sim_tick: int) -> void:
 			_pending_walls[write] = wall
 			write += 1
 	_pending_walls.resize(write)
+
+
+func live_tethers() -> Array[TetherState]:
+	var out: Array[TetherState] = []
+	for tether in _tethers:
+		if tether.live:
+			out.append(tether)
+	return out
+
+
+func _tether_prev_key(source_id: int, pattern_id: String) -> String:
+	return "%d:%s" % [source_id, pattern_id]
+
+
+func _clear_tether_prev(source_id: int = -1) -> void:
+	if source_id < 0:
+		_tether_prev.clear()
+		return
+	var drop: Array = []
+	for k in _tether_prev.keys():
+		if String(k).begins_with("%d:" % source_id):
+			drop.append(k)
+	for k in drop:
+		_tether_prev.erase(k)
+
+
+func _player_in_source_arena(e: EnemyState, p: SimPlayerState) -> bool:
+	if e == null or p == null:
+		return false
+	var room: Dictionary = _room_containing(e.x, e.y)
+	if room.is_empty():
+		return true
+	return _dungeon != null and _dungeon.room_contains(room, p.x, p.y)
+
+
+func _spawn_tether(e: EnemyState, def: PatternDef, sim_tick: int) -> void:
+	if e == null or def == null:
+		return
+	var ids: Array[int] = _living_players_in_arena(e)
+	var key: String = _tether_prev_key(e.id, def.id)
+	var prev: Array = _tether_prev.get(key, [])
+	var seed: int = _mix_seed(_world_seed, e.id, sim_tick)
+	var rng := PCG32.new(seed, 1)
+	var pair_count: int = def.pairs if def.pairs > 0 else 1
+	var min_living: int = def.min_living if def.min_living > 0 else 2
+	var chosen: Array = TetherState.choose_pairs(rng, ids, pair_count, min_living, prev)
+	if chosen.is_empty():
+		return
+	_tether_prev[key] = chosen.duplicate(true)
+	for pair in chosen:
+		if not (pair is Array) or (pair as Array).size() < 2:
+			continue
+		var tether := TetherState.new()
+		tether.id = _alloc_id()
+		tether.source_id = e.id
+		tether.pattern_id = def.id
+		tether.a_id = int(pair[0])
+		tether.b_id = int(pair[1])
+		tether.max_length = def.max_length
+		tether.duration_ticks = def.duration_ticks
+		tether.tick_interval_ticks = def.tick_interval_ticks if def.tick_interval_ticks > 0 else 1
+		tether.damage_key = def.damage_key
+		tether.spawn_tick = sim_tick
+		tether.live = true
+		_tethers.append(tether)
+
+
+func _tick_tethers(sim_tick: int) -> void:
+	for tether in _tethers:
+		if not tether.live:
+			continue
+		var src: EnemyState = _enemy_by_id(tether.source_id)
+		if src == null or not src.alive:
+			tether.live = false
+			continue
+		if tether.expired(sim_tick):
+			tether.live = false
+			continue
+		var a: SimPlayerState = _players.get(tether.a_id, null) as SimPlayerState
+		var b: SimPlayerState = _players.get(tether.b_id, null) as SimPlayerState
+		if (
+			a == null
+			or b == null
+			or a.hp <= 0
+			or b.hp <= 0
+			or not _player_in_source_arena(src, a)
+			or not _player_in_source_arena(src, b)
+		):
+			tether.live = false
+			continue
+		if not tether.can_hit(sim_tick):
+			continue
+		if not TetherState.stretched(a.x, a.y, b.x, b.y, tether.max_length):
+			continue
+		tether.mark_hit(sim_tick)
+		var amount: int = 0
+		var attacker_level: int = 1
+		if src.def != null:
+			amount = src.def.damage_for(tether.damage_key)
+			attacker_level = src.content_level
+		var first: SimPlayerState = a
+		var second: SimPlayerState = b
+		if a.id > b.id:
+			first = b
+			second = a
+		var log_pattern: String = tether.pattern_id if tether.pattern_id != "" else "regent_tether"
+		for p in [first, second]:
+			if warden_log_enabled():
+				_warden_log.begin_hit(log_pattern, tether.damage_key)
+			_hurt_player(p, amount, DamageSource.ENEMY, tether.source_id, attacker_level)
+			if warden_log_enabled():
+				_warden_log.clear_hit()
+		if a.hp <= 0 or b.hp <= 0:
+			tether.live = false
+
+
+func _cancel_tethers_from(source_id: int) -> void:
+	for tether in _tethers:
+		if tether.source_id == source_id:
+			tether.live = false
+	_clear_tether_prev(source_id)
+
+
+func _cull_tethers(_sim_tick: int) -> void:
+	var write: int = 0
+	for tether in _tethers:
+		if tether.live:
+			_tethers[write] = tether
+			write += 1
+	_tethers.resize(write)
+
 
 
 func _wall_already_hit(emission_id: int, player_id: int) -> bool:
