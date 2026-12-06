@@ -801,9 +801,7 @@ func _fill_class_picker() -> void:
 	_class_picker.clear()
 	if GameSession.catalog == null:
 		return
-	var ids: Array = GameSession.catalog.classes.keys()
-	ids.sort()
-	for id in ids:
+	for id in GameSession.catalog.pickable_class_ids():
 		var def: ClassDef = GameSession.catalog.class_def(String(id))
 		if def == null:
 			continue

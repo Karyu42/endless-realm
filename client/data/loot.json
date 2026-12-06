@@ -13,7 +13,7 @@
     ]
   },
   "slot_weights": { "weapon": 40, "armor": 35, "charm": 25 },
-  "weapon_class_weights": { "own": 70, "other_each": 15 },
+  "weapon_class_weights": { "own": 68, "other_each": 8 },
   "charm_lines": [
     { "id": "hp", "w": 30, "scale": "g", "coef": 20 },
     { "id": "ward", "w": 30, "scale": "g", "coef": 3 },
@@ -34,9 +34,11 @@
   "weapons": {
     "thornguard": { "id": "bramble_scattergun", "name": "Bramble Scattergun", "base_damage": 12 },
     "gleamwright": { "id": "lumen_rod", "name": "Lumen Rod", "base_damage": 30 },
-    "driftrunner": { "id": "gale_sling", "name": "Gale Sling", "base_damage": 14 }
+    "driftrunner": { "id": "gale_sling", "name": "Gale Sling", "base_damage": 14 },
+    "spindlewright": { "id": "spindle_quoit", "name": "Spindle Quoit", "base_damage": 22 },
+    "kilnsworn": { "id": "cinder_scythe", "name": "Cinder Scythe", "base_damage": 28 }
   },
-  "class_order": ["thornguard", "gleamwright", "driftrunner"],
+  "class_order": ["thornguard", "gleamwright", "driftrunner", "spindlewright", "kilnsworn"],
   "tables": {
     "wilds_normal": { "item_chance": 0.04, "rolls": 1, "row": "normal" },
     "vault_normal": { "item_chance": 0.04, "rolls": 1, "row": "normal" },
