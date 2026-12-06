@@ -7,6 +7,9 @@ var _catalog: DataCatalog
 
 func before_all() -> void:
 	_catalog = DataCatalog.load_default()
+	# The classes stay disabled until G6; this catalog enables them for the sim.
+	for id in ["spindlewright", "kilnsworn"]:
+		_catalog.class_def(id).enabled = true
 
 
 func _sim(class_id: String = "kilnsworn", x: float = 0.0, y: float = 0.0, cfg: SimConfig = null) -> LocalSim:
