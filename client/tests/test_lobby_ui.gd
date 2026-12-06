@@ -330,12 +330,13 @@ func test_drop_restore_drop_drop_restore_keeps_ability_state() -> void:
 
 func test_error_messages_cover_each_portal_code() -> void:
 	var codes: PackedInt32Array = ErrorCodes.packed()
-	assert_eq(codes.size(), 5)
+	assert_eq(codes.size(), 6)
 	assert_true(codes.has(PB.ErrorCode.COMMAND_NOT_ALLOWED))
 	assert_true(codes.has(PB.ErrorCode.MULTIPLIER_NOT_ALLOWED))
 	assert_true(codes.has(PB.ErrorCode.INSTANCE_FULL))
 	assert_true(codes.has(PB.ErrorCode.INSTANCE_NOT_FOUND))
 	assert_true(codes.has(PB.ErrorCode.JOIN_REFUSED))
+	assert_true(codes.has(PB.ErrorCode.OPEN_PORTAL_LIMIT))
 	for code in codes:
 		var name: String = ErrorCodes.name_of(code)
 		assert_ne(name, "UNKNOWN", "unnamed ErrorCode %d" % code)
