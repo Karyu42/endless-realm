@@ -1474,8 +1474,9 @@ func _player_shots_vs_enemies(sim_tick: int) -> void:
 ## the move swept that has not been hit on this leg, then the catch check. The
 ## turn is on the tick the disc reaches out_range or a wall; the return starts
 ## on the next tick, toward the thrower's live position. Hits are sweep tests
-## against the enemy's own move, like any player shot. Walls only turn the
-## outbound leg. Player-owned: a Wilds pack reset does not touch a disc.
+## against the enemy's own move, like any player shot. Walls and a closed
+## sanctum door only turn the outbound leg; the sealed arena bound does not.
+## Player-owned: a Wilds pack reset does not touch a disc.
 func _step_disc(d: SimDisc, sim_tick: int) -> void:
 	if d.consumed:
 		return
@@ -1500,7 +1501,10 @@ func _step_disc(d: SimDisc, sim_tick: int) -> void:
 		var ex: float = d.x + d.dir_x * move
 		var ey: float = d.y + d.dir_y * move
 		var t_end: float = _clip_blocked_tiles_t(d.x, d.y, ex, ey, 1.0)
-		t_end = _clip_arena_seal_t(d.x, d.y, ex, ey, t_end)
+		# The sealed arena bound is a player-movement clip. Generic shots
+		# fly through it; the outbound disc does the same, so a post-seal
+		# doorway throw can reach the boss the way a doorway shot can.
+		# A closed sanctum door still turns the disc.
 		t_end = _clip_sanctum_door_t(d.x, d.y, ex, ey, t_end)
 		if t_end < 1.0:
 			turn = true
