@@ -746,6 +746,7 @@ func world_view(player_id: int) -> WorldSnapshot:
 	snap.hazards = _hazards.duplicate()
 	snap.beams = _beams.duplicate()
 	snap.walls = _pending_walls.duplicate()
+	snap.echoes = _pending_echoes.duplicate()
 	snap.tethers = _tethers.duplicate()
 	snap.zone_id = _zone_id
 	snap.is_town = is_town()
@@ -1137,8 +1138,7 @@ func _emit_enemy_pattern(e: EnemyState, sim_tick: int) -> void:
 	var def := _catalog.pattern(pattern_id)
 	if def == null:
 		return
-	_fire_pattern(e, def, sim_tick, e.aim, e.volley_index)
-	e.volley_index += 1
+	_fire_pattern(e, def, sim_tick, e.aim, _take_pattern_volley(e, pattern_id))
 	e.fire_cycle += 1
 
 
@@ -3839,8 +3839,17 @@ func _tick_boss_loops(e: EnemyState, phase: Dictionary, sim_tick: int) -> void:
 			if _has_live_job(e.id, def.id):
 				continue
 		var aim: float = _boss_aim(e, def, sim_tick)
-		_fire_pattern(e, def, sim_tick, aim, e.volley_index)
-		e.volley_index += 1
+		_fire_pattern(e, def, sim_tick, aim, _take_pattern_volley(e, pid))
+
+
+## Returns this pattern's own volley number for `e` and advances both the
+## per-pattern counter and the enemy's total. Rotation and per-volley
+## indexing count only a pattern's own volleys.
+func _take_pattern_volley(e: EnemyState, pattern_id: String) -> int:
+	var own: int = int(e.pattern_volleys.get(pattern_id, 0))
+	e.pattern_volleys[pattern_id] = own + 1
+	e.volley_index += 1
+	return own
 
 
 func _loop_is_due(e: EnemyState, loop: Dictionary, clock: int, phase: Dictionary, sim_tick: int) -> bool:
@@ -4029,7 +4038,9 @@ func _start_spiral_job(e: EnemyState, def: PatternDef, sim_tick: int, aim: float
 	job.next_emit_tick = sim_tick
 	job.emit_index = 0
 	job.repeats_left = -1
-	job.reaim = def.aim != "fixed"
+	# Every spiral locks its aim when the volley starts: arm 0 points at the
+	# target on emit 0, then the fixed per-emit step applies (content §5).
+	job.reaim = false
 	job.aim = aim
 	job.interval = def.emit_interval_ticks if def.emit_interval_ticks > 0 else 1
 	if def.duration_ticks > 0:
