@@ -2,8 +2,12 @@
 -- amount, tier and balance is a 64-bit INTEGER. No REAL, FLOAT or NUMERIC
 -- columns, and amounts are never stored as JSON numbers.
 -- One ledger transaction = one BEGIN IMMEDIATE ... COMMIT.
--- The host will drive this file through the godot-sqlite GDExtension
--- (not added yet): LedgerStore.apply() becomes one SQL transaction.
+-- The host drives this file through the godot-sqlite GDExtension (vendored
+-- under client/addons/godot-sqlite): SqliteLedgerStore.apply() is one SQL
+-- transaction.
+-- PRAGMA user_version = 1 marks this schema; a file with another version is
+-- refused. client/src/economy/ledger_schema.gd carries a copy of this file
+-- that check-ledger-schema.py keeps identical.
 
 CREATE TABLE wallets (
   profile_id TEXT NOT NULL,
@@ -33,6 +37,9 @@ CREATE TABLE ledger_tx (
   idempotency_key TEXT NOT NULL UNIQUE,
   payload         TEXT NOT NULL,
   reason          TEXT NOT NULL DEFAULT '',
+  -- The stored result of the command, replayed for a repeated request.
+  -- Integers are written as tagged strings (i:123), never as JSON numbers.
+  result          TEXT NOT NULL DEFAULT '',
   UNIQUE (tx_id, mode)
 ) STRICT;
 
