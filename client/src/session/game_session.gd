@@ -32,6 +32,11 @@ var move_x: float = 0.0
 var move_y: float = 0.0
 var aim: float = 0.0
 var fire_held: bool = false
+## Show the first-ten-minutes hints in the arena (docs/design/onboarding.md).
+## Off by default. The new-character grant (SE-1) and per-character hint state
+## (SE-2) are host work: until they set this per character, nothing turns the
+## hints on, so existing solo and hosted play is unchanged.
+var onboarding_enabled: bool = false
 var interact_pressed: bool = false
 var inventory_slot: int = 0
 ## Snapshot id of the interactable the client auto-selected (0 = none).

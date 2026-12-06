@@ -1223,6 +1223,26 @@ func _pcg_wander_angle(source_id: int, sim_tick: int) -> float:
 	return (float(rng.uint32()) / 4294967296.0) * TAU
 
 
+## Every per-pattern volley counter goes back to 0 (ring rotation, gap index
+## or seed, angle_offset_cycle): on a pack reset (de-aggro or leash) and on a
+## boss's abandoned-fight reset. The next volley of any pattern is volley 0.
+func _reset_volley_counters(e: EnemyState) -> void:
+	e.pattern_volleys.clear()
+	e.fire_cycle = 0
+	e.volley_index = 0
+
+
+## A phase change restarts the counter of every pattern the entered phase
+## runs, including one the previous phase also ran.
+func _reset_phase_volleys(e: EnemyState, phase: Dictionary) -> void:
+	var loops: Variant = phase.get("loops", [])
+	if not (loops is Array):
+		return
+	for loop in loops:
+		if loop is Dictionary:
+			e.pattern_volleys.erase(String(loop.get("pattern", "")))
+
+
 func _reset_sequence(e: EnemyState) -> void:
 	e.seq_index = 0
 	e.seq_age = 0
@@ -3715,6 +3735,8 @@ func _reset_wilds_encounter(e: EnemyState, sim_tick: int = 0) -> void:
 	_clear_enemy_patterns(e)
 	_despawn_owned_summons(e, sim_tick)
 	_reset_sequence(e)
+	_reset_volley_counters(e)
+	e.sidestep_left = 0
 	if _dungeon != null:
 		return
 	_apply_n_peak(e, 1)
@@ -3742,6 +3764,7 @@ func _clear_enemy_patterns(e: EnemyState) -> void:
 	_cancel_echoes_from(e.id)
 	_cancel_walls_from(e.id)
 	_cancel_hazards_from(e.id)
+	_cancel_tethers_from(e.id)
 	var write: int = 0
 	for b in _pattern_bullets:
 		if b.source_id != e.id:
@@ -3862,6 +3885,7 @@ func _reset_abandoned_boss_fight(sim_tick: int) -> void:
 			e.alive = true
 			_apply_n_peak(e, 1)
 			e.hp = e.scaled_max_hp
+			_reset_volley_counters(e)
 			if e.def != null and e.def.phases.size() > 0:
 				_enter_boss_phase(e, 0)
 			e.invulnerable = true
@@ -4153,6 +4177,7 @@ func _enter_boss_phase(e: EnemyState, index: int) -> void:
 	e.phase_age = 0
 	e.loop_once_fired.clear()
 	var phase: Dictionary = e.current_phase()
+	_reset_phase_volleys(e, phase)
 	e.invulnerable = bool(phase.get("invulnerable", false))
 	_run_phase_enter(e, phase)
 	_warden_log_phase(e)

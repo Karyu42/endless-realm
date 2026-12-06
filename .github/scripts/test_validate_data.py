@@ -335,11 +335,11 @@ def test_wilds_rejects_a_pending_id_that_already_has_an_enemies_row() -> None:
     enemies = json.loads((REPO / "data" / "enemies.json").read_text(encoding="utf-8"))
     have = {e.get("id") for e in enemies.get("enemies") or []}
     leftover = sorted(i for i in pending if i not in have)
-    if not leftover:
-        raise SystemExit("no pending id left to pin; this test needs a still-pending wilds id")
-    eid = leftover[0]
+    # The shipped set may be empty once every row has landed; pin the rule with a roster id then.
+    eid = leftover[0] if leftover else str(_wilds()["biomes"][0]["rings"][0]["roster"][0]["enemy_id"])
+    pending = frozenset(pending) | {eid}
     ranks = {e["id"]: e.get("rank", "normal") for e in enemies.get("enemies") or [] if e.get("id")}
-    if api["check_wilds_pending"](_wilds(), ranks, pending):
+    if api["check_wilds_pending"](_wilds(), ranks, api["WILDS_ENEMY_IDS_PENDING"]):
         raise SystemExit("check_wilds_pending rejected the shipped pending set")
     ranks[eid] = "normal"
     msgs = api["check_wilds_pending"](_wilds(), ranks, pending)
