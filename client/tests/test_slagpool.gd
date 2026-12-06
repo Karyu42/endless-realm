@@ -7,6 +7,9 @@ var _catalog: DataCatalog
 
 func before_all() -> void:
 	_catalog = DataCatalog.load_default()
+	# The classes stay disabled until G6; this catalog enables them for the sim.
+	for id in ["spindlewright", "kilnsworn"]:
+		_catalog.class_def(id).enabled = true
 
 
 func _sim(x: float = 0.5, y: float = 0.5) -> LocalSim:
@@ -132,7 +135,7 @@ func test_walk_speed_goldens_boar_and_matron() -> void:
 	# A Mossback Boar walks at 2.5 and a Mirebell Matron (elite) at 1.5.
 	var sim := _sim()
 	var boar: int = sim.spawn_enemy_from_def(_walker(2.5), 8.0, 0.5)
-	var matron: int = sim.spawn_enemy_from_def(_walker(1.5, "elite"), 5.0, 1.5)
+	var matron: int = sim.spawn_enemy_from_def(_walker(1.5, "elite"), 6.5, 1.5)
 	_cast(sim, 1)
 	sim.step()
 	assert_almost_eq(_speed_of(sim, boar, 10), 1.25, 1e-6, "slag.boar_walk")
@@ -162,6 +165,9 @@ func test_an_enemy_outside_the_radius_is_not_slowed_and_the_edge_is_inclusive() 
 	var outside: int = sim.spawn_enemy_from_def(_walker(2.5), 9.01, 0.5)
 	_cast(sim, 1)
 	sim.step()
+	# The cast tick moved both walkers; put them back on the two test points.
+	sim.get_enemy(inside).x = 9.0
+	sim.get_enemy(outside).x = 9.01
 	assert_eq(sim._enemy_speed_mult(sim.get_enemy(inside), 1), 0.5, "2.5 from the center")
 	assert_eq(sim._enemy_speed_mult(sim.get_enemy(outside), 1), 1.0, "2.51 from the center")
 
