@@ -748,6 +748,8 @@ func _on_open_board_portal(c: HostConn, dungeon_id: String, m100: int) -> void:
 func _encode_board_portal_list() -> PackedByteArray:
 	var msg = PB.ServerMessage.new()
 	var listing = msg.new_board_portal_list()
+	listing.set_m100_min(_settings.m100_min)
+	listing.set_m100_max(_settings.m100_max)
 	if catalog != null:
 		var ids: Array = catalog.dungeons.keys()
 		ids.sort()
@@ -3550,20 +3552,26 @@ func _shared_snapshot_body(inst: HostInstance) -> PackedByteArray:
 
 
 ## One viewer's own Snapshot fields: their bags, the entrances they may
-## still re-enter, and their Hearth-gate deadline. Empty when there are
-## none. Protobuf merges fields that follow the shared body (repeated
-## fields append), so the two concatenate.
+## still re-enter, their Hearth-gate deadline, and their own position.
+## Empty when there are none. Protobuf merges fields that follow the
+## shared body (repeated fields append), so the two concatenate.
 func _viewer_snapshot_body(inst: HostInstance, bags: Array, owner_id: int, entrances: Variant = null) -> PackedByteArray:
 	var reenter: Array[int] = []
 	var gate_ready: int = _viewer_gate_ready_tick(inst, owner_id)
+	var body: SimPlayerState = _viewer_own_body(inst, owner_id)
 	if owner_id >= 0:
 		for e in (entrances if entrances != null else _entrance_records(inst)):
 			if _may_reenter(e[1], owner_id):
 				reenter.append(e[0])
-	if bags.is_empty() and reenter.is_empty() and gate_ready == 0:
+	if bags.is_empty() and reenter.is_empty() and gate_ready == 0 and body == null:
 		return PackedByteArray()  # the common case: nothing of their own
 	var s = PB.Snapshot.new()
 	var any := false
+	if body != null:
+		var pos = s.new_own_position()
+		pos.set_x(body.x)
+		pos.set_y(body.y)
+		any = true
 	if gate_ready > 0:
 		s.set_gate_ready_tick(gate_ready)
 		any = true
@@ -3609,6 +3617,17 @@ func _viewer_gate_ready_tick(inst: HostInstance, owner_id: int) -> int:
 	if tick >= viewer.gate_ready_tick:
 		return 0
 	return viewer.gate_ready_tick
+
+
+## This viewer's sim body in `inst`, or null when they have none there
+## (no viewer, a different instance, or unplaced).
+func _viewer_own_body(inst: HostInstance, owner_id: int) -> SimPlayerState:
+	if owner_id < 0 or inst == null or inst.sim == null:
+		return null
+	var viewer := _find_player(owner_id)
+	if viewer == null or viewer.instance != inst or viewer.is_unplaced():
+		return null
+	return inst.sim.get_player(viewer.sim_id)
 
 
 ## [portal id, record] for each entrance in `inst` the host has a record for.

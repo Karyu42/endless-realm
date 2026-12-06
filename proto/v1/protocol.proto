@@ -90,6 +90,17 @@ message Snapshot {
   // The receiving player's own Hearth-gate deadline tick; 0 when that
   // character may cross again. Per viewer only; never another player's.
   uint32 gate_ready_tick = 8;
+  // Field 9 is held for floor telegraphs (additive, a later change).
+  // The receiving player's own position in tiles (float32). Unset when
+  // that viewer has no sim body in this instance. Per viewer only.
+  OwnPosition own_position = 10;
+}
+
+// Tile position of the receiving player. Present on Snapshot only when
+// that viewer has a sim body in the instance.
+message OwnPosition {
+  float x = 1;
+  float y = 2;
 }
 
 // PortalSnapshot kind; names are packed-data ids, never display names.
@@ -258,6 +269,11 @@ message BoardPortalEntry {
 message BoardPortalList {
   repeated BoardPortalChoice dungeons = 1;
   repeated BoardPortalEntry portals = 2;
+  // Lobby-allowed portal multiplier range, in the same uint32 m100
+  // units and encoding the open-board-portal command uses. The host
+  // refuses a value outside this range.
+  uint32 m100_min = 3;
+  uint32 m100_max = 4;
 }
 
 message OpenBoardPortalOk {

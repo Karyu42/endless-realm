@@ -939,6 +939,10 @@ func _spawn_projectile(p: SimPlayerState, sim_tick: int) -> void:
 		dir = SimVec2.from_xy(1.0, 0.0)
 	else:
 		dir = dir.normalized()
+	var weapon: WeaponDef = _player_weapon(p)
+	if weapon != null and weapon.type == WeaponDef.TYPE_RETURNING_DISC:
+		_spawn_disc(p, sim_tick, dir, weapon)
+		return
 	var shot := SimProjectile.new()
 	shot.id = _alloc_id()
 	shot.owner_id = p.id
@@ -953,6 +957,46 @@ func _spawn_projectile(p: SimPlayerState, sim_tick: int) -> void:
 	shot.radius_tiles = _config.projectile_radius_tiles
 	shot.fired_from_outside_arena = _is_outside_boss_arena(p.x, p.y)
 	_projectiles.append(shot)
+
+
+## The data-driven weapon of this player's class, or null for a class that
+## still uses the generic shot (the original three; classes-2.md §8).
+func _player_weapon(p: SimPlayerState) -> WeaponDef:
+	if _catalog == null or p.class_def == null or p.class_def.weapon_id == "":
+		return null
+	var w: WeaponDef = _catalog.weapon(p.class_def.weapon_id)
+	if w == null or not w.problems().is_empty():
+		return null
+	return w
+
+
+## classes-2.md §3.1: one disc per volley on the fire tick, at the thrower's
+## position and aimed. A disc in flight never blocks the next throw.
+func _spawn_disc(p: SimPlayerState, sim_tick: int, dir: SimVec2, weapon: WeaponDef) -> void:
+	var d := SimDisc.new()
+	d.id = _alloc_id()
+	d.owner_id = p.id
+	d.spawn_tick = sim_tick
+	d.origin_x = p.x
+	d.origin_y = p.y
+	d.dir_x = dir.x
+	d.dir_y = dir.y
+	d.speed = weapon.speed
+	d.range_tiles = weapon.out_range
+	d.out_range = weapon.out_range
+	d.lifetime_ticks = weapon.max_life_ticks
+	d.radius_tiles = PatternDef.size_radius(weapon.size)
+	d.catch_radius = weapon.return_catch_radius
+	# Gear tier is not wired into LocalSim damage yet, so this is T = 0:
+	# base x g(0), rounded half-up, minimum 1 (vision §3.2).
+	d.damage = maxi(1, SimScaling.div_half_up(_scaling.weapon_damage_hundredths(weapon.base_damage, 0), 100))
+	d.x = p.x
+	d.y = p.y
+	d.prev_x = p.x
+	d.prev_y = p.y
+	d.pos_tick = sim_tick
+	d.fired_from_outside_arena = _is_outside_boss_arena(p.x, p.y)
+	_projectiles.append(d)
 
 
 ## Immediate position / hp write for tests. Creates a player if needed
@@ -1397,6 +1441,9 @@ func _apply_combat(sim_tick: int) -> void:
 
 func _player_shots_vs_enemies(sim_tick: int) -> void:
 	for shot in _projectiles:
+		if shot is SimDisc:
+			_step_disc(shot as SimDisc, sim_tick)
+			continue
 		if not shot.is_alive_at(sim_tick):
 			continue
 		shot.write_position_at_time(float(sim_tick - 1) if sim_tick > 0 else 0.0, _hit_p0)
@@ -1420,6 +1467,77 @@ func _player_shots_vs_enemies(sim_tick: int) -> void:
 				_hurt_enemy(e, _config.player_projectile_damage, owner, sim_tick)
 				shot.consumed = true
 				break
+
+
+## One tick of a returning disc (classes-2.md §3.1). Order: remove if the
+## thrower is gone or dead or the life cap is reached, move, hit every enemy
+## the move swept that has not been hit on this leg, then the catch check. The
+## turn is on the tick the disc reaches out_range or a wall; the return starts
+## on the next tick, toward the thrower's live position. Hits are sweep tests
+## against the enemy's own move, like any player shot. Walls only turn the
+## outbound leg. Player-owned: a Wilds pack reset does not touch a disc.
+func _step_disc(d: SimDisc, sim_tick: int) -> void:
+	if d.consumed:
+		return
+	var owner: SimPlayerState = _players.get(d.owner_id, null) as SimPlayerState
+	var elapsed: int = sim_tick - d.spawn_tick
+	if owner == null or owner.hp <= 0 or elapsed >= d.lifetime_ticks:
+		d.consumed = true
+		return
+	d.prev_x = d.x
+	d.prev_y = d.y
+	d.pos_tick = sim_tick
+	var step_len: float = d.speed * SimConstants.TICK_DT
+	# The leg this tick's move belongs to: the turn tick is still outbound.
+	var moved_leg: int = d.leg
+	if elapsed > 0 and d.leg == SimDisc.LEG_OUT:
+		var move: float = step_len
+		var turn: bool = false
+		var remaining: float = d.out_range - d.travelled
+		if remaining <= step_len + SimConstants.MOVE_EPS:
+			move = maxf(remaining, 0.0)
+			turn = true
+		var ex: float = d.x + d.dir_x * move
+		var ey: float = d.y + d.dir_y * move
+		var t_end: float = _clip_blocked_tiles_t(d.x, d.y, ex, ey, 1.0)
+		t_end = _clip_arena_seal_t(d.x, d.y, ex, ey, t_end)
+		t_end = _clip_sanctum_door_t(d.x, d.y, ex, ey, t_end)
+		if t_end < 1.0:
+			turn = true
+		d.x += (ex - d.x) * t_end
+		d.y += (ey - d.y) * t_end
+		d.travelled += move * t_end
+		if turn:
+			d.leg = SimDisc.LEG_BACK
+	elif elapsed > 0:
+		var tx: float = owner.x - d.x
+		var ty: float = owner.y - d.y
+		var dist: float = sqrt(tx * tx + ty * ty)
+		if dist > SimConstants.MOVE_EPS:
+			var m: float = minf(step_len, dist)
+			d.x += tx / dist * m
+			d.y += ty / dist * m
+	var hit_set: Dictionary = d.hit_out if moved_leg == SimDisc.LEG_OUT else d.hit_back
+	var count: int = _enemies.size()
+	for i in range(count):
+		var e: EnemyState = _enemies[i]
+		if not e.alive or e.invulnerable or hit_set.has(e.id):
+			continue
+		if e.is_boss() and e.seal_tick < 0 and d.fired_from_outside_arena:
+			# Same pre-seal rule as a shot: thrown from outside the arena, the disc
+			# neither damages the boss nor starts the fight, and flies on.
+			continue
+		if SweepHit.moving_circles(
+			d.prev_x, d.prev_y, d.x, d.y, d.radius_tiles,
+			e.prev_x, e.prev_y, e.x, e.y, e.radius()
+		):
+			hit_set[e.id] = true
+			_hurt_enemy(e, d.damage, d.owner_id, sim_tick)
+	if moved_leg == SimDisc.LEG_BACK:
+		var cx: float = owner.x - d.x
+		var cy: float = owner.y - d.y
+		if cx * cx + cy * cy <= d.catch_radius * d.catch_radius + SimConstants.MOVE_EPS:
+			d.consumed = true
 
 
 func _pattern_shots_vs_players(sim_tick: int) -> void:
@@ -2038,9 +2156,16 @@ func live_pattern_ids() -> PackedStringArray:
 
 
 func hurt_enemy(enemy_id: int, amount: int, attacker_id: int = 0) -> void:
+	# Test helper. Before the arena seal, a hit from a shooter who is outside
+	# the arena follows the same rule as a projectile: no damage and no seal.
 	var e: EnemyState = _enemy_by_id(enemy_id)
-	if e != null:
-		_hurt_enemy(e, amount, attacker_id, _tick)
+	if e == null:
+		return
+	if e.is_boss() and e.seal_tick < 0 and attacker_id != 0:
+		var shooter: SimPlayerState = _players.get(attacker_id, null) as SimPlayerState
+		if shooter != null and _is_outside_boss_arena(shooter.x, shooter.y):
+			return
+	_hurt_enemy(e, amount, attacker_id, _tick)
 
 
 func take_pending_transfers() -> Array[PortalTransfer]:
@@ -3266,6 +3391,7 @@ func _reset_abandoned_room(room: Dictionary) -> void:
 		if e.alive and e.room_id == rid and not e.is_boss() and not e.summoned:
 			_apply_n_peak(e, 1)
 			e.hp = e.scaled_max_hp
+			e.damaged_by.clear()
 	_room_n_peak.erase(rid)
 	_room_activated.erase(rid)
 
@@ -3608,8 +3734,9 @@ func _begin_boss_fight(_e: EnemyState, sim_tick: int) -> void:
 func _maybe_lift_empty_arena(sim_tick: int) -> void:
 	# When no living player is left in the arena, the encounter ends
 	# (vision §6.1 rule 6a / #61). After first damage the seal lifts and the
-	# boss is fully restored, untouched for 5 s. Before first damage only
-	# n_peak is cleared; the fight has not started.
+	# boss is fully restored, untouched for 5 s. Before first damage, n_peak
+	# is cleared and the boss's in-flight projectiles are cancelled; the
+	# fight has not started.
 	if _boss_defeated or _dungeon == null:
 		return
 	if _arena_room().is_empty():
