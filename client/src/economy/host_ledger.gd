@@ -73,13 +73,31 @@ func store_for(use_session: bool) -> LedgerStore:
 	return session if use_session else persistent
 
 
+## Swaps in a backing store for the persistent ledger (SqliteLedgerStore). The
+## in-memory store stays the default and is what the tests use.
+func use_persistent(store: LedgerStore) -> void:
+	persistent = store
+	persistent.t_max = prices.t_max()
+
+
+## False when a store failed or could not be opened. The host refuses every
+## ledger command then; nothing is retried or reset behind its back.
+func available() -> bool:
+	return persistent.available and session.available
+
+
+func close() -> void:
+	if persistent.has_method("close"):
+		persistent.call("close")
+
+
 ## True when the profile id and mode are acceptable (STANDARD or HARDCORE only).
 static func valid_scope(profile: String, mode: String) -> bool:
 	return LedgerStore.valid_profile(profile) and LedgerStore.valid_mode(mode)
 
 
 func open_wallet(profile: String, mode: String, use_session: bool = false) -> bool:
-	if not valid_scope(profile, mode):
+	if not store_for(use_session).available or not valid_scope(profile, mode):
 		return false
 	store_for(use_session).ensure_wallet(profile, mode)
 	return true
@@ -105,6 +123,8 @@ func character_level(profile: String) -> int:
 
 ## Faucet -> wallet. Stand-in for banking until pending accounts exist.
 func grant(profile: String, mode: String, currency: String, amount: int, request_id: String, use_session: bool = false) -> Dictionary:
+	if not store_for(use_session).available:
+		return _fail(LedgerStore.FAULT)
 	if amount <= 0 or not _valid_request(request_id) or not valid_scope(profile, mode):
 		return _fail(INVALID_REQUEST)
 	var entries: Array = [_entry("F", "", mode, currency, -amount), _entry("W", profile, mode, currency, amount)]
@@ -113,6 +133,8 @@ func grant(profile: String, mode: String, currency: String, amount: int, request
 
 ## Adds an item row owned by a wallet's profile (no currency moves).
 func register_item(uid: String, profile: String, mode: String, slot: String, base_id: String, tier: int, use_session: bool = false, equipped: bool = false) -> int:
+	if not store_for(use_session).available:
+		return LedgerStore.FAULT
 	if not valid_scope(profile, mode):
 		return LedgerStore.INVALID
 	var st: LedgerStore = store_for(use_session)
@@ -131,6 +153,8 @@ func tier_up(profile: String, mode: String, item_uid: String, request_id: String
 
 ## k steps in one transaction. k is checked before any cost or tier+k math.
 func tier_up_batch(profile: String, mode: String, item_uid: String, k: int, request_id: String, use_session: bool = false, in_hearth: bool = true) -> Dictionary:
+	if not store_for(use_session).available:
+		return _fail(LedgerStore.FAULT)
 	if not _valid_request(request_id) or not valid_scope(profile, mode):
 		return _fail(INVALID_REQUEST)
 	var st: LedgerStore = store_for(use_session)
@@ -181,6 +205,8 @@ const VENDOR_SLOTS: Array[String] = ["weapon", "armor", "charm"]
 ## level that bounds the offer is the one the host recorded for this profile
 ## with set_character_level; there is no level argument.
 func vendor_buy(profile: String, mode: String, new_uid: String, slot: String, base_id: String, tier: int, request_id: String, use_session: bool = false, in_hearth: bool = true) -> Dictionary:
+	if not store_for(use_session).available:
+		return _fail(LedgerStore.FAULT)
 	if not _valid_request(request_id) or new_uid == "" or not valid_scope(profile, mode):
 		return _fail(INVALID_REQUEST)
 	if not VENDOR_SLOTS.has(slot) or base_id == "":
@@ -208,6 +234,8 @@ func vendor_buy(profile: String, mode: String, new_uid: String, slot: String, ba
 
 
 func _liquidate(kind: String, currency: String, profile: String, mode: String, item_uid: String, request_id: String, use_session: bool, in_hearth: bool = true) -> Dictionary:
+	if not store_for(use_session).available:
+		return _fail(LedgerStore.FAULT)
 	if not _valid_request(request_id) or not valid_scope(profile, mode):
 		return _fail(INVALID_REQUEST)
 	var st: LedgerStore = store_for(use_session)
