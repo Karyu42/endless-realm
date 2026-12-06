@@ -330,3 +330,59 @@ func test_instance_list_display_name_is_the_hearth_only() -> void:
 			seen_dungeon = true
 			assert_eq(info.get_display_name(), "")
 	assert_true(seen_hearth and seen_wilds and seen_dungeon)
+
+
+func test_snapshot_own_position_matches_the_viewer_body() -> void:
+	_host = _new_host()
+	var a := _host.add_local_player()
+	var b := _host.add_local_player()
+	_host.run_tick()
+	var pa := _host._find_player(a)
+	var pb := _host._find_player(b)
+	assert_true(pa.instance.is_hearth())
+	var body_a := _host.hearth.sim.get_player(pa.sim_id)
+	var body_b := _host.hearth.sim.get_player(pb.sim_id)
+	body_a.x = 6.25
+	body_a.y = 11.5
+	body_b.x = 3.0
+	body_b.y = 9.75
+	var snap_a = _snapshot(_host.hearth, a)
+	assert_true(snap_a.has_own_position())
+	assert_almost_eq(snap_a.get_own_position().get_x(), body_a.x, 1e-5)
+	assert_almost_eq(snap_a.get_own_position().get_y(), body_a.y, 1e-5)
+	var snap_b = _snapshot(_host.hearth, b)
+	assert_true(snap_b.has_own_position())
+	assert_almost_eq(snap_b.get_own_position().get_x(), body_b.x, 1e-5)
+	assert_almost_eq(snap_b.get_own_position().get_y(), body_b.y, 1e-5)
+	assert_false(is_equal_approx(snap_a.get_own_position().get_x(), snap_b.get_own_position().get_x()),
+			"each viewer sees their own position")
+	body_a.x = 2.0
+	body_a.y = 14.0
+	var moved = _snapshot(_host.hearth, a)
+	assert_almost_eq(moved.get_own_position().get_x(), 2.0, 1e-5)
+	assert_almost_eq(moved.get_own_position().get_y(), 14.0, 1e-5)
+	var no_viewer = _snapshot(_host.hearth, -1)
+	assert_false(no_viewer.has_own_position(), "no viewer")
+	var other_inst = _snapshot(_host.instances[0], a)
+	assert_false(other_inst.has_own_position(), "the viewer has no body in the Wilds")
+
+
+func test_snapshot_own_position_unset_when_unplaced() -> void:
+	_host = _new_host(true)
+	var portal := _open_portal()
+	var a := _host.add_local_player()
+	_host.run_tick()
+	_host.sim.place_player(a, portal.x + 0.5, portal.y)
+	_host.submit_local_input(a, InputIntent.from_raw(1, 0.0, 0.0, 0.0, false, true, 0, portal.id))
+	_host.run_tick()
+	var p := _host._find_player(a)
+	var inst := p.instance
+	assert_true(inst.is_dungeon())
+	assert_true(_snapshot(inst, a).has_own_position())
+	inst.sim.get_player(p.sim_id).hp = 0
+	_host.run_tick()
+	assert_true(_host.expire_instance_for_test(inst.index))
+	_host.run_tick()
+	assert_true(_host._find_player(a).is_unplaced(), "the dead character has no body")
+	assert_false(_snapshot(_host.hearth, a).has_own_position())
+	assert_false(_snapshot(_host.instances[0], a).has_own_position())

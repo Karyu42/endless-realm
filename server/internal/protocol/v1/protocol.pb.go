@@ -619,7 +619,10 @@ type Snapshot struct {
 	// Boss and enemy floor telegraphs near the receiving player: each viewer
 	// gets only the ones within the host's interest range, at most
 	// MAX_TELEGRAPHS_PER_SNAPSHOT, nearest first. Per viewer; see Telegraph.
-	Telegraphs    []*Telegraph `protobuf:"bytes,9,rep,name=telegraphs,proto3" json:"telegraphs,omitempty"`
+	Telegraphs []*Telegraph `protobuf:"bytes,9,rep,name=telegraphs,proto3" json:"telegraphs,omitempty"`
+	// The receiving player's own position in tiles (float32). Unset when
+	// that viewer has no sim body in this instance. Per viewer only.
+	OwnPosition   *OwnPosition `protobuf:"bytes,10,opt,name=own_position,json=ownPosition,proto3" json:"own_position,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -717,6 +720,67 @@ func (x *Snapshot) GetTelegraphs() []*Telegraph {
 	return nil
 }
 
+func (x *Snapshot) GetOwnPosition() *OwnPosition {
+	if x != nil {
+		return x.OwnPosition
+	}
+	return nil
+}
+
+// Tile position of the receiving player. Present on Snapshot only when
+// that viewer has a sim body in the instance.
+type OwnPosition struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	X             float32                `protobuf:"fixed32,1,opt,name=x,proto3" json:"x,omitempty"`
+	Y             float32                `protobuf:"fixed32,2,opt,name=y,proto3" json:"y,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OwnPosition) Reset() {
+	*x = OwnPosition{}
+	mi := &file_v1_protocol_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OwnPosition) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OwnPosition) ProtoMessage() {}
+
+func (x *OwnPosition) ProtoReflect() protoreflect.Message {
+	mi := &file_v1_protocol_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OwnPosition.ProtoReflect.Descriptor instead.
+func (*OwnPosition) Descriptor() ([]byte, []int) {
+	return file_v1_protocol_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *OwnPosition) GetX() float32 {
+	if x != nil {
+		return x.X
+	}
+	return 0
+}
+
+func (x *OwnPosition) GetY() float32 {
+	if x != nil {
+		return x.Y
+	}
+	return 0
+}
+
 // A floor telegraph that is relevant right now: the warning phase
 // or the active phase of a beam or cell hazard, a wall before it fires, an
 // echo before it fires, or an active tether. Self-contained: the client
@@ -753,7 +817,7 @@ type Telegraph struct {
 
 func (x *Telegraph) Reset() {
 	*x = Telegraph{}
-	mi := &file_v1_protocol_proto_msgTypes[5]
+	mi := &file_v1_protocol_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -765,7 +829,7 @@ func (x *Telegraph) String() string {
 func (*Telegraph) ProtoMessage() {}
 
 func (x *Telegraph) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_protocol_proto_msgTypes[5]
+	mi := &file_v1_protocol_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -778,7 +842,7 @@ func (x *Telegraph) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Telegraph.ProtoReflect.Descriptor instead.
 func (*Telegraph) Descriptor() ([]byte, []int) {
-	return file_v1_protocol_proto_rawDescGZIP(), []int{5}
+	return file_v1_protocol_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *Telegraph) GetBody() isTelegraph_Body {
@@ -886,7 +950,7 @@ type BeamTelegraph struct {
 
 func (x *BeamTelegraph) Reset() {
 	*x = BeamTelegraph{}
-	mi := &file_v1_protocol_proto_msgTypes[6]
+	mi := &file_v1_protocol_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -898,7 +962,7 @@ func (x *BeamTelegraph) String() string {
 func (*BeamTelegraph) ProtoMessage() {}
 
 func (x *BeamTelegraph) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_protocol_proto_msgTypes[6]
+	mi := &file_v1_protocol_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -911,7 +975,7 @@ func (x *BeamTelegraph) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BeamTelegraph.ProtoReflect.Descriptor instead.
 func (*BeamTelegraph) Descriptor() ([]byte, []int) {
-	return file_v1_protocol_proto_rawDescGZIP(), []int{6}
+	return file_v1_protocol_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *BeamTelegraph) GetId() uint64 {
@@ -980,7 +1044,7 @@ type EchoTelegraph struct {
 
 func (x *EchoTelegraph) Reset() {
 	*x = EchoTelegraph{}
-	mi := &file_v1_protocol_proto_msgTypes[7]
+	mi := &file_v1_protocol_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -992,7 +1056,7 @@ func (x *EchoTelegraph) String() string {
 func (*EchoTelegraph) ProtoMessage() {}
 
 func (x *EchoTelegraph) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_protocol_proto_msgTypes[7]
+	mi := &file_v1_protocol_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1005,7 +1069,7 @@ func (x *EchoTelegraph) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EchoTelegraph.ProtoReflect.Descriptor instead.
 func (*EchoTelegraph) Descriptor() ([]byte, []int) {
-	return file_v1_protocol_proto_rawDescGZIP(), []int{7}
+	return file_v1_protocol_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *EchoTelegraph) GetSourceId() uint64 {
@@ -1063,7 +1127,7 @@ type WallTelegraph struct {
 
 func (x *WallTelegraph) Reset() {
 	*x = WallTelegraph{}
-	mi := &file_v1_protocol_proto_msgTypes[8]
+	mi := &file_v1_protocol_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1075,7 +1139,7 @@ func (x *WallTelegraph) String() string {
 func (*WallTelegraph) ProtoMessage() {}
 
 func (x *WallTelegraph) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_protocol_proto_msgTypes[8]
+	mi := &file_v1_protocol_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1088,7 +1152,7 @@ func (x *WallTelegraph) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WallTelegraph.ProtoReflect.Descriptor instead.
 func (*WallTelegraph) Descriptor() ([]byte, []int) {
-	return file_v1_protocol_proto_rawDescGZIP(), []int{8}
+	return file_v1_protocol_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *WallTelegraph) GetEmissionId() uint64 {
@@ -1175,7 +1239,7 @@ type CellTelegraph struct {
 
 func (x *CellTelegraph) Reset() {
 	*x = CellTelegraph{}
-	mi := &file_v1_protocol_proto_msgTypes[9]
+	mi := &file_v1_protocol_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1187,7 +1251,7 @@ func (x *CellTelegraph) String() string {
 func (*CellTelegraph) ProtoMessage() {}
 
 func (x *CellTelegraph) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_protocol_proto_msgTypes[9]
+	mi := &file_v1_protocol_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1200,7 +1264,7 @@ func (x *CellTelegraph) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CellTelegraph.ProtoReflect.Descriptor instead.
 func (*CellTelegraph) Descriptor() ([]byte, []int) {
-	return file_v1_protocol_proto_rawDescGZIP(), []int{9}
+	return file_v1_protocol_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *CellTelegraph) GetId() uint64 {
@@ -1294,7 +1358,7 @@ type TetherTelegraph struct {
 
 func (x *TetherTelegraph) Reset() {
 	*x = TetherTelegraph{}
-	mi := &file_v1_protocol_proto_msgTypes[10]
+	mi := &file_v1_protocol_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1306,7 +1370,7 @@ func (x *TetherTelegraph) String() string {
 func (*TetherTelegraph) ProtoMessage() {}
 
 func (x *TetherTelegraph) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_protocol_proto_msgTypes[10]
+	mi := &file_v1_protocol_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1319,7 +1383,7 @@ func (x *TetherTelegraph) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TetherTelegraph.ProtoReflect.Descriptor instead.
 func (*TetherTelegraph) Descriptor() ([]byte, []int) {
-	return file_v1_protocol_proto_rawDescGZIP(), []int{10}
+	return file_v1_protocol_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *TetherTelegraph) GetId() uint64 {
@@ -1419,7 +1483,7 @@ type PortalState struct {
 
 func (x *PortalState) Reset() {
 	*x = PortalState{}
-	mi := &file_v1_protocol_proto_msgTypes[11]
+	mi := &file_v1_protocol_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1431,7 +1495,7 @@ func (x *PortalState) String() string {
 func (*PortalState) ProtoMessage() {}
 
 func (x *PortalState) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_protocol_proto_msgTypes[11]
+	mi := &file_v1_protocol_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1444,7 +1508,7 @@ func (x *PortalState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PortalState.ProtoReflect.Descriptor instead.
 func (*PortalState) Descriptor() ([]byte, []int) {
-	return file_v1_protocol_proto_rawDescGZIP(), []int{11}
+	return file_v1_protocol_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *PortalState) GetId() uint64 {
@@ -1577,7 +1641,7 @@ type LootBag struct {
 
 func (x *LootBag) Reset() {
 	*x = LootBag{}
-	mi := &file_v1_protocol_proto_msgTypes[12]
+	mi := &file_v1_protocol_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1589,7 +1653,7 @@ func (x *LootBag) String() string {
 func (*LootBag) ProtoMessage() {}
 
 func (x *LootBag) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_protocol_proto_msgTypes[12]
+	mi := &file_v1_protocol_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1602,7 +1666,7 @@ func (x *LootBag) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LootBag.ProtoReflect.Descriptor instead.
 func (*LootBag) Descriptor() ([]byte, []int) {
-	return file_v1_protocol_proto_rawDescGZIP(), []int{12}
+	return file_v1_protocol_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *LootBag) GetId() uint64 {
@@ -1657,7 +1721,7 @@ type PlayerStub struct {
 
 func (x *PlayerStub) Reset() {
 	*x = PlayerStub{}
-	mi := &file_v1_protocol_proto_msgTypes[13]
+	mi := &file_v1_protocol_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1669,7 +1733,7 @@ func (x *PlayerStub) String() string {
 func (*PlayerStub) ProtoMessage() {}
 
 func (x *PlayerStub) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_protocol_proto_msgTypes[13]
+	mi := &file_v1_protocol_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1682,7 +1746,7 @@ func (x *PlayerStub) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlayerStub.ProtoReflect.Descriptor instead.
 func (*PlayerStub) Descriptor() ([]byte, []int) {
-	return file_v1_protocol_proto_rawDescGZIP(), []int{13}
+	return file_v1_protocol_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *PlayerStub) GetId() uint64 {
@@ -1713,7 +1777,7 @@ type OpenPortal struct {
 
 func (x *OpenPortal) Reset() {
 	*x = OpenPortal{}
-	mi := &file_v1_protocol_proto_msgTypes[14]
+	mi := &file_v1_protocol_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1725,7 +1789,7 @@ func (x *OpenPortal) String() string {
 func (*OpenPortal) ProtoMessage() {}
 
 func (x *OpenPortal) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_protocol_proto_msgTypes[14]
+	mi := &file_v1_protocol_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1738,7 +1802,7 @@ func (x *OpenPortal) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenPortal.ProtoReflect.Descriptor instead.
 func (*OpenPortal) Descriptor() ([]byte, []int) {
-	return file_v1_protocol_proto_rawDescGZIP(), []int{14}
+	return file_v1_protocol_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *OpenPortal) GetM100() uint32 {
@@ -1760,7 +1824,7 @@ type JoinInstance struct {
 
 func (x *JoinInstance) Reset() {
 	*x = JoinInstance{}
-	mi := &file_v1_protocol_proto_msgTypes[15]
+	mi := &file_v1_protocol_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1772,7 +1836,7 @@ func (x *JoinInstance) String() string {
 func (*JoinInstance) ProtoMessage() {}
 
 func (x *JoinInstance) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_protocol_proto_msgTypes[15]
+	mi := &file_v1_protocol_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1785,7 +1849,7 @@ func (x *JoinInstance) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use JoinInstance.ProtoReflect.Descriptor instead.
 func (*JoinInstance) Descriptor() ([]byte, []int) {
-	return file_v1_protocol_proto_rawDescGZIP(), []int{15}
+	return file_v1_protocol_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *JoinInstance) GetInstance() uint64 {
@@ -1806,7 +1870,7 @@ type LeaveInstance struct {
 
 func (x *LeaveInstance) Reset() {
 	*x = LeaveInstance{}
-	mi := &file_v1_protocol_proto_msgTypes[16]
+	mi := &file_v1_protocol_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1818,7 +1882,7 @@ func (x *LeaveInstance) String() string {
 func (*LeaveInstance) ProtoMessage() {}
 
 func (x *LeaveInstance) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_protocol_proto_msgTypes[16]
+	mi := &file_v1_protocol_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1831,7 +1895,7 @@ func (x *LeaveInstance) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LeaveInstance.ProtoReflect.Descriptor instead.
 func (*LeaveInstance) Descriptor() ([]byte, []int) {
-	return file_v1_protocol_proto_rawDescGZIP(), []int{16}
+	return file_v1_protocol_proto_rawDescGZIP(), []int{17}
 }
 
 // Request a class change for the sending player. The host applies it only
@@ -1846,7 +1910,7 @@ type ChangeClass struct {
 
 func (x *ChangeClass) Reset() {
 	*x = ChangeClass{}
-	mi := &file_v1_protocol_proto_msgTypes[17]
+	mi := &file_v1_protocol_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1858,7 +1922,7 @@ func (x *ChangeClass) String() string {
 func (*ChangeClass) ProtoMessage() {}
 
 func (x *ChangeClass) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_protocol_proto_msgTypes[17]
+	mi := &file_v1_protocol_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1871,7 +1935,7 @@ func (x *ChangeClass) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChangeClass.ProtoReflect.Descriptor instead.
 func (*ChangeClass) Descriptor() ([]byte, []int) {
-	return file_v1_protocol_proto_rawDescGZIP(), []int{17}
+	return file_v1_protocol_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *ChangeClass) GetClassId() string {
@@ -1895,7 +1959,7 @@ type TierUp struct {
 
 func (x *TierUp) Reset() {
 	*x = TierUp{}
-	mi := &file_v1_protocol_proto_msgTypes[18]
+	mi := &file_v1_protocol_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1907,7 +1971,7 @@ func (x *TierUp) String() string {
 func (*TierUp) ProtoMessage() {}
 
 func (x *TierUp) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_protocol_proto_msgTypes[18]
+	mi := &file_v1_protocol_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1920,7 +1984,7 @@ func (x *TierUp) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TierUp.ProtoReflect.Descriptor instead.
 func (*TierUp) Descriptor() ([]byte, []int) {
-	return file_v1_protocol_proto_rawDescGZIP(), []int{18}
+	return file_v1_protocol_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *TierUp) GetItemUid() string {
@@ -1954,7 +2018,7 @@ type Salvage struct {
 
 func (x *Salvage) Reset() {
 	*x = Salvage{}
-	mi := &file_v1_protocol_proto_msgTypes[19]
+	mi := &file_v1_protocol_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1966,7 +2030,7 @@ func (x *Salvage) String() string {
 func (*Salvage) ProtoMessage() {}
 
 func (x *Salvage) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_protocol_proto_msgTypes[19]
+	mi := &file_v1_protocol_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1979,7 +2043,7 @@ func (x *Salvage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Salvage.ProtoReflect.Descriptor instead.
 func (*Salvage) Descriptor() ([]byte, []int) {
-	return file_v1_protocol_proto_rawDescGZIP(), []int{19}
+	return file_v1_protocol_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *Salvage) GetItemUid() string {
@@ -2006,7 +2070,7 @@ type Sell struct {
 
 func (x *Sell) Reset() {
 	*x = Sell{}
-	mi := &file_v1_protocol_proto_msgTypes[20]
+	mi := &file_v1_protocol_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2018,7 +2082,7 @@ func (x *Sell) String() string {
 func (*Sell) ProtoMessage() {}
 
 func (x *Sell) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_protocol_proto_msgTypes[20]
+	mi := &file_v1_protocol_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2031,7 +2095,7 @@ func (x *Sell) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Sell.ProtoReflect.Descriptor instead.
 func (*Sell) Descriptor() ([]byte, []int) {
-	return file_v1_protocol_proto_rawDescGZIP(), []int{20}
+	return file_v1_protocol_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *Sell) GetItemUid() string {
@@ -2058,7 +2122,7 @@ type VendorBuy struct {
 
 func (x *VendorBuy) Reset() {
 	*x = VendorBuy{}
-	mi := &file_v1_protocol_proto_msgTypes[21]
+	mi := &file_v1_protocol_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2070,7 +2134,7 @@ func (x *VendorBuy) String() string {
 func (*VendorBuy) ProtoMessage() {}
 
 func (x *VendorBuy) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_protocol_proto_msgTypes[21]
+	mi := &file_v1_protocol_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2083,7 +2147,7 @@ func (x *VendorBuy) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VendorBuy.ProtoReflect.Descriptor instead.
 func (*VendorBuy) Descriptor() ([]byte, []int) {
-	return file_v1_protocol_proto_rawDescGZIP(), []int{21}
+	return file_v1_protocol_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *VendorBuy) GetOfferId() string {
@@ -2110,7 +2174,7 @@ type LedgerResult struct {
 
 func (x *LedgerResult) Reset() {
 	*x = LedgerResult{}
-	mi := &file_v1_protocol_proto_msgTypes[22]
+	mi := &file_v1_protocol_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2122,7 +2186,7 @@ func (x *LedgerResult) String() string {
 func (*LedgerResult) ProtoMessage() {}
 
 func (x *LedgerResult) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_protocol_proto_msgTypes[22]
+	mi := &file_v1_protocol_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2135,7 +2199,7 @@ func (x *LedgerResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LedgerResult.ProtoReflect.Descriptor instead.
 func (*LedgerResult) Descriptor() ([]byte, []int) {
-	return file_v1_protocol_proto_rawDescGZIP(), []int{22}
+	return file_v1_protocol_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *LedgerResult) GetRequestId() uint64 {
@@ -2162,7 +2226,7 @@ type ListInstances struct {
 
 func (x *ListInstances) Reset() {
 	*x = ListInstances{}
-	mi := &file_v1_protocol_proto_msgTypes[23]
+	mi := &file_v1_protocol_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2174,7 +2238,7 @@ func (x *ListInstances) String() string {
 func (*ListInstances) ProtoMessage() {}
 
 func (x *ListInstances) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_protocol_proto_msgTypes[23]
+	mi := &file_v1_protocol_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2187,7 +2251,7 @@ func (x *ListInstances) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListInstances.ProtoReflect.Descriptor instead.
 func (*ListInstances) Descriptor() ([]byte, []int) {
-	return file_v1_protocol_proto_rawDescGZIP(), []int{23}
+	return file_v1_protocol_proto_rawDescGZIP(), []int{24}
 }
 
 // Hearth board listing: dungeons that can be opened, plus live open entrances.
@@ -2201,7 +2265,7 @@ type ListBoardPortals struct {
 
 func (x *ListBoardPortals) Reset() {
 	*x = ListBoardPortals{}
-	mi := &file_v1_protocol_proto_msgTypes[24]
+	mi := &file_v1_protocol_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2213,7 +2277,7 @@ func (x *ListBoardPortals) String() string {
 func (*ListBoardPortals) ProtoMessage() {}
 
 func (x *ListBoardPortals) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_protocol_proto_msgTypes[24]
+	mi := &file_v1_protocol_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2226,7 +2290,7 @@ func (x *ListBoardPortals) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListBoardPortals.ProtoReflect.Descriptor instead.
 func (*ListBoardPortals) Descriptor() ([]byte, []int) {
-	return file_v1_protocol_proto_rawDescGZIP(), []int{24}
+	return file_v1_protocol_proto_rawDescGZIP(), []int{25}
 }
 
 // Open a portal at the Hearth board. The reserved OpenPortal command stays
@@ -2241,7 +2305,7 @@ type OpenBoardPortal struct {
 
 func (x *OpenBoardPortal) Reset() {
 	*x = OpenBoardPortal{}
-	mi := &file_v1_protocol_proto_msgTypes[25]
+	mi := &file_v1_protocol_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2253,7 +2317,7 @@ func (x *OpenBoardPortal) String() string {
 func (*OpenBoardPortal) ProtoMessage() {}
 
 func (x *OpenBoardPortal) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_protocol_proto_msgTypes[25]
+	mi := &file_v1_protocol_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2266,7 +2330,7 @@ func (x *OpenBoardPortal) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenBoardPortal.ProtoReflect.Descriptor instead.
 func (*OpenBoardPortal) Descriptor() ([]byte, []int) {
-	return file_v1_protocol_proto_rawDescGZIP(), []int{25}
+	return file_v1_protocol_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *OpenBoardPortal) GetDungeonId() string {
@@ -2292,7 +2356,7 @@ type BoardPortalChoice struct {
 
 func (x *BoardPortalChoice) Reset() {
 	*x = BoardPortalChoice{}
-	mi := &file_v1_protocol_proto_msgTypes[26]
+	mi := &file_v1_protocol_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2304,7 +2368,7 @@ func (x *BoardPortalChoice) String() string {
 func (*BoardPortalChoice) ProtoMessage() {}
 
 func (x *BoardPortalChoice) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_protocol_proto_msgTypes[26]
+	mi := &file_v1_protocol_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2317,7 +2381,7 @@ func (x *BoardPortalChoice) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BoardPortalChoice.ProtoReflect.Descriptor instead.
 func (*BoardPortalChoice) Descriptor() ([]byte, []int) {
-	return file_v1_protocol_proto_rawDescGZIP(), []int{26}
+	return file_v1_protocol_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *BoardPortalChoice) GetDungeonId() string {
@@ -2346,7 +2410,7 @@ type BoardPortalEntry struct {
 
 func (x *BoardPortalEntry) Reset() {
 	*x = BoardPortalEntry{}
-	mi := &file_v1_protocol_proto_msgTypes[27]
+	mi := &file_v1_protocol_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2358,7 +2422,7 @@ func (x *BoardPortalEntry) String() string {
 func (*BoardPortalEntry) ProtoMessage() {}
 
 func (x *BoardPortalEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_protocol_proto_msgTypes[27]
+	mi := &file_v1_protocol_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2371,7 +2435,7 @@ func (x *BoardPortalEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BoardPortalEntry.ProtoReflect.Descriptor instead.
 func (*BoardPortalEntry) Descriptor() ([]byte, []int) {
-	return file_v1_protocol_proto_rawDescGZIP(), []int{27}
+	return file_v1_protocol_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *BoardPortalEntry) GetPortalId() uint64 {
@@ -2452,16 +2516,21 @@ func (x *BoardPortalEntry) GetInstance() uint64 {
 }
 
 type BoardPortalList struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Dungeons      []*BoardPortalChoice   `protobuf:"bytes,1,rep,name=dungeons,proto3" json:"dungeons,omitempty"`
-	Portals       []*BoardPortalEntry    `protobuf:"bytes,2,rep,name=portals,proto3" json:"portals,omitempty"`
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Dungeons []*BoardPortalChoice   `protobuf:"bytes,1,rep,name=dungeons,proto3" json:"dungeons,omitempty"`
+	Portals  []*BoardPortalEntry    `protobuf:"bytes,2,rep,name=portals,proto3" json:"portals,omitempty"`
+	// Lobby-allowed portal multiplier range, in the same uint32 m100
+	// units and encoding the open-board-portal command uses. The host
+	// refuses a value outside this range.
+	M100Min       uint32 `protobuf:"varint,3,opt,name=m100_min,json=m100Min,proto3" json:"m100_min,omitempty"`
+	M100Max       uint32 `protobuf:"varint,4,opt,name=m100_max,json=m100Max,proto3" json:"m100_max,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *BoardPortalList) Reset() {
 	*x = BoardPortalList{}
-	mi := &file_v1_protocol_proto_msgTypes[28]
+	mi := &file_v1_protocol_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2473,7 +2542,7 @@ func (x *BoardPortalList) String() string {
 func (*BoardPortalList) ProtoMessage() {}
 
 func (x *BoardPortalList) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_protocol_proto_msgTypes[28]
+	mi := &file_v1_protocol_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2486,7 +2555,7 @@ func (x *BoardPortalList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BoardPortalList.ProtoReflect.Descriptor instead.
 func (*BoardPortalList) Descriptor() ([]byte, []int) {
-	return file_v1_protocol_proto_rawDescGZIP(), []int{28}
+	return file_v1_protocol_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *BoardPortalList) GetDungeons() []*BoardPortalChoice {
@@ -2503,6 +2572,20 @@ func (x *BoardPortalList) GetPortals() []*BoardPortalEntry {
 	return nil
 }
 
+func (x *BoardPortalList) GetM100Min() uint32 {
+	if x != nil {
+		return x.M100Min
+	}
+	return 0
+}
+
+func (x *BoardPortalList) GetM100Max() uint32 {
+	if x != nil {
+		return x.M100Max
+	}
+	return 0
+}
+
 type OpenBoardPortalOk struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	PortalId      uint64                 `protobuf:"varint,1,opt,name=portal_id,json=portalId,proto3" json:"portal_id,omitempty"`
@@ -2514,7 +2597,7 @@ type OpenBoardPortalOk struct {
 
 func (x *OpenBoardPortalOk) Reset() {
 	*x = OpenBoardPortalOk{}
-	mi := &file_v1_protocol_proto_msgTypes[29]
+	mi := &file_v1_protocol_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2526,7 +2609,7 @@ func (x *OpenBoardPortalOk) String() string {
 func (*OpenBoardPortalOk) ProtoMessage() {}
 
 func (x *OpenBoardPortalOk) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_protocol_proto_msgTypes[29]
+	mi := &file_v1_protocol_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2539,7 +2622,7 @@ func (x *OpenBoardPortalOk) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenBoardPortalOk.ProtoReflect.Descriptor instead.
 func (*OpenBoardPortalOk) Descriptor() ([]byte, []int) {
-	return file_v1_protocol_proto_rawDescGZIP(), []int{29}
+	return file_v1_protocol_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *OpenBoardPortalOk) GetPortalId() uint64 {
@@ -2590,7 +2673,7 @@ type InstanceInfo struct {
 
 func (x *InstanceInfo) Reset() {
 	*x = InstanceInfo{}
-	mi := &file_v1_protocol_proto_msgTypes[30]
+	mi := &file_v1_protocol_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2602,7 +2685,7 @@ func (x *InstanceInfo) String() string {
 func (*InstanceInfo) ProtoMessage() {}
 
 func (x *InstanceInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_protocol_proto_msgTypes[30]
+	mi := &file_v1_protocol_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2615,7 +2698,7 @@ func (x *InstanceInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InstanceInfo.ProtoReflect.Descriptor instead.
 func (*InstanceInfo) Descriptor() ([]byte, []int) {
-	return file_v1_protocol_proto_rawDescGZIP(), []int{30}
+	return file_v1_protocol_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *InstanceInfo) GetInstance() uint64 {
@@ -2706,7 +2789,7 @@ type OpenPortalOk struct {
 
 func (x *OpenPortalOk) Reset() {
 	*x = OpenPortalOk{}
-	mi := &file_v1_protocol_proto_msgTypes[31]
+	mi := &file_v1_protocol_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2718,7 +2801,7 @@ func (x *OpenPortalOk) String() string {
 func (*OpenPortalOk) ProtoMessage() {}
 
 func (x *OpenPortalOk) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_protocol_proto_msgTypes[31]
+	mi := &file_v1_protocol_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2731,7 +2814,7 @@ func (x *OpenPortalOk) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenPortalOk.ProtoReflect.Descriptor instead.
 func (*OpenPortalOk) Descriptor() ([]byte, []int) {
-	return file_v1_protocol_proto_rawDescGZIP(), []int{31}
+	return file_v1_protocol_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *OpenPortalOk) GetInstance() uint64 {
@@ -2766,7 +2849,7 @@ type JoinInstanceOk struct {
 
 func (x *JoinInstanceOk) Reset() {
 	*x = JoinInstanceOk{}
-	mi := &file_v1_protocol_proto_msgTypes[32]
+	mi := &file_v1_protocol_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2778,7 +2861,7 @@ func (x *JoinInstanceOk) String() string {
 func (*JoinInstanceOk) ProtoMessage() {}
 
 func (x *JoinInstanceOk) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_protocol_proto_msgTypes[32]
+	mi := &file_v1_protocol_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2791,7 +2874,7 @@ func (x *JoinInstanceOk) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use JoinInstanceOk.ProtoReflect.Descriptor instead.
 func (*JoinInstanceOk) Descriptor() ([]byte, []int) {
-	return file_v1_protocol_proto_rawDescGZIP(), []int{32}
+	return file_v1_protocol_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *JoinInstanceOk) GetInstance() uint64 {
@@ -2824,7 +2907,7 @@ type InstanceList struct {
 
 func (x *InstanceList) Reset() {
 	*x = InstanceList{}
-	mi := &file_v1_protocol_proto_msgTypes[33]
+	mi := &file_v1_protocol_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2836,7 +2919,7 @@ func (x *InstanceList) String() string {
 func (*InstanceList) ProtoMessage() {}
 
 func (x *InstanceList) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_protocol_proto_msgTypes[33]
+	mi := &file_v1_protocol_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2849,7 +2932,7 @@ func (x *InstanceList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InstanceList.ProtoReflect.Descriptor instead.
 func (*InstanceList) Descriptor() ([]byte, []int) {
-	return file_v1_protocol_proto_rawDescGZIP(), []int{33}
+	return file_v1_protocol_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *InstanceList) GetInstances() []*InstanceInfo {
@@ -2869,7 +2952,7 @@ type ErrorReply struct {
 
 func (x *ErrorReply) Reset() {
 	*x = ErrorReply{}
-	mi := &file_v1_protocol_proto_msgTypes[34]
+	mi := &file_v1_protocol_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2881,7 +2964,7 @@ func (x *ErrorReply) String() string {
 func (*ErrorReply) ProtoMessage() {}
 
 func (x *ErrorReply) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_protocol_proto_msgTypes[34]
+	mi := &file_v1_protocol_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2894,7 +2977,7 @@ func (x *ErrorReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ErrorReply.ProtoReflect.Descriptor instead.
 func (*ErrorReply) Descriptor() ([]byte, []int) {
-	return file_v1_protocol_proto_rawDescGZIP(), []int{34}
+	return file_v1_protocol_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *ErrorReply) GetCode() ErrorCode {
@@ -2938,7 +3021,7 @@ type ClientMessage struct {
 
 func (x *ClientMessage) Reset() {
 	*x = ClientMessage{}
-	mi := &file_v1_protocol_proto_msgTypes[35]
+	mi := &file_v1_protocol_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2950,7 +3033,7 @@ func (x *ClientMessage) String() string {
 func (*ClientMessage) ProtoMessage() {}
 
 func (x *ClientMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_protocol_proto_msgTypes[35]
+	mi := &file_v1_protocol_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2963,7 +3046,7 @@ func (x *ClientMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClientMessage.ProtoReflect.Descriptor instead.
 func (*ClientMessage) Descriptor() ([]byte, []int) {
-	return file_v1_protocol_proto_rawDescGZIP(), []int{35}
+	return file_v1_protocol_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *ClientMessage) GetPayload() isClientMessage_Payload {
@@ -3195,7 +3278,7 @@ type ServerMessage struct {
 
 func (x *ServerMessage) Reset() {
 	*x = ServerMessage{}
-	mi := &file_v1_protocol_proto_msgTypes[36]
+	mi := &file_v1_protocol_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3207,7 +3290,7 @@ func (x *ServerMessage) String() string {
 func (*ServerMessage) ProtoMessage() {}
 
 func (x *ServerMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_v1_protocol_proto_msgTypes[36]
+	mi := &file_v1_protocol_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3220,7 +3303,7 @@ func (x *ServerMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServerMessage.ProtoReflect.Descriptor instead.
 func (*ServerMessage) Descriptor() ([]byte, []int) {
-	return file_v1_protocol_proto_rawDescGZIP(), []int{36}
+	return file_v1_protocol_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *ServerMessage) GetPayload() isServerMessage_Payload {
@@ -3414,7 +3497,7 @@ const file_v1_protocol_proto_rawDesc = "" +
 	"\x03aim\x18\x04 \x01(\x02R\x03aim\x12\x1b\n" +
 	"\tfire_held\x18\x05 \x01(\bR\bfireHeld\x12,\n" +
 	"\x12interact_target_id\x18\x06 \x01(\x04R\x10interactTargetId\x12'\n" +
-	"\x0fability_pressed\x18\a \x01(\bR\x0eabilityPressed\"\xed\x02\n" +
+	"\x0fability_pressed\x18\a \x01(\bR\x0eabilityPressed\"\xa9\x03\n" +
 	"\bSnapshot\x12\x12\n" +
 	"\x04tick\x18\x01 \x01(\rR\x04tick\x120\n" +
 	"\aplayers\x18\x02 \x03(\v2\x16.endless.v1.PlayerStubR\aplayers\x12'\n" +
@@ -3426,7 +3509,12 @@ const file_v1_protocol_proto_rawDesc = "" +
 	"\x0fgate_ready_tick\x18\b \x01(\rR\rgateReadyTick\x125\n" +
 	"\n" +
 	"telegraphs\x18\t \x03(\v2\x15.endless.v1.TelegraphR\n" +
-	"telegraphs\"\x8e\x02\n" +
+	"telegraphs\x12:\n" +
+	"\fown_position\x18\n" +
+	" \x01(\v2\x17.endless.v1.OwnPositionR\vownPosition\")\n" +
+	"\vOwnPosition\x12\f\n" +
+	"\x01x\x18\x01 \x01(\x02R\x01x\x12\f\n" +
+	"\x01y\x18\x02 \x01(\x02R\x01y\"\x8e\x02\n" +
 	"\tTelegraph\x12/\n" +
 	"\x04beam\x18\x01 \x01(\v2\x19.endless.v1.BeamTelegraphH\x00R\x04beam\x12/\n" +
 	"\x04echo\x18\x02 \x01(\v2\x19.endless.v1.EchoTelegraphH\x00R\x04echo\x12/\n" +
@@ -3580,10 +3668,12 @@ const file_v1_protocol_proto_rawDesc = "" +
 	"\vexpire_tick\x18\n" +
 	" \x01(\rR\n" +
 	"expireTick\x12\x1a\n" +
-	"\binstance\x18\v \x01(\x04R\binstance\"\x84\x01\n" +
+	"\binstance\x18\v \x01(\x04R\binstance\"\xba\x01\n" +
 	"\x0fBoardPortalList\x129\n" +
 	"\bdungeons\x18\x01 \x03(\v2\x1d.endless.v1.BoardPortalChoiceR\bdungeons\x126\n" +
-	"\aportals\x18\x02 \x03(\v2\x1c.endless.v1.BoardPortalEntryR\aportals\"c\n" +
+	"\aportals\x18\x02 \x03(\v2\x1c.endless.v1.BoardPortalEntryR\aportals\x12\x19\n" +
+	"\bm100_min\x18\x03 \x01(\rR\am100Min\x12\x19\n" +
+	"\bm100_max\x18\x04 \x01(\rR\am100Max\"c\n" +
 	"\x11OpenBoardPortalOk\x12\x1b\n" +
 	"\tportal_id\x18\x01 \x01(\x04R\bportalId\x12\x1d\n" +
 	"\n" +
@@ -3703,7 +3793,7 @@ func file_v1_protocol_proto_rawDescGZIP() []byte {
 }
 
 var file_v1_protocol_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_v1_protocol_proto_msgTypes = make([]protoimpl.MessageInfo, 37)
+var file_v1_protocol_proto_msgTypes = make([]protoimpl.MessageInfo, 38)
 var file_v1_protocol_proto_goTypes = []any{
 	(TelegraphSide)(0),        // 0: endless.v1.TelegraphSide
 	(PortalKind)(0),           // 1: endless.v1.PortalKind
@@ -3714,84 +3804,86 @@ var file_v1_protocol_proto_goTypes = []any{
 	(*Reject)(nil),            // 6: endless.v1.Reject
 	(*InputFrame)(nil),        // 7: endless.v1.InputFrame
 	(*Snapshot)(nil),          // 8: endless.v1.Snapshot
-	(*Telegraph)(nil),         // 9: endless.v1.Telegraph
-	(*BeamTelegraph)(nil),     // 10: endless.v1.BeamTelegraph
-	(*EchoTelegraph)(nil),     // 11: endless.v1.EchoTelegraph
-	(*WallTelegraph)(nil),     // 12: endless.v1.WallTelegraph
-	(*CellTelegraph)(nil),     // 13: endless.v1.CellTelegraph
-	(*TetherTelegraph)(nil),   // 14: endless.v1.TetherTelegraph
-	(*PortalState)(nil),       // 15: endless.v1.PortalState
-	(*LootBag)(nil),           // 16: endless.v1.LootBag
-	(*PlayerStub)(nil),        // 17: endless.v1.PlayerStub
-	(*OpenPortal)(nil),        // 18: endless.v1.OpenPortal
-	(*JoinInstance)(nil),      // 19: endless.v1.JoinInstance
-	(*LeaveInstance)(nil),     // 20: endless.v1.LeaveInstance
-	(*ChangeClass)(nil),       // 21: endless.v1.ChangeClass
-	(*TierUp)(nil),            // 22: endless.v1.TierUp
-	(*Salvage)(nil),           // 23: endless.v1.Salvage
-	(*Sell)(nil),              // 24: endless.v1.Sell
-	(*VendorBuy)(nil),         // 25: endless.v1.VendorBuy
-	(*LedgerResult)(nil),      // 26: endless.v1.LedgerResult
-	(*ListInstances)(nil),     // 27: endless.v1.ListInstances
-	(*ListBoardPortals)(nil),  // 28: endless.v1.ListBoardPortals
-	(*OpenBoardPortal)(nil),   // 29: endless.v1.OpenBoardPortal
-	(*BoardPortalChoice)(nil), // 30: endless.v1.BoardPortalChoice
-	(*BoardPortalEntry)(nil),  // 31: endless.v1.BoardPortalEntry
-	(*BoardPortalList)(nil),   // 32: endless.v1.BoardPortalList
-	(*OpenBoardPortalOk)(nil), // 33: endless.v1.OpenBoardPortalOk
-	(*InstanceInfo)(nil),      // 34: endless.v1.InstanceInfo
-	(*OpenPortalOk)(nil),      // 35: endless.v1.OpenPortalOk
-	(*JoinInstanceOk)(nil),    // 36: endless.v1.JoinInstanceOk
-	(*InstanceList)(nil),      // 37: endless.v1.InstanceList
-	(*ErrorReply)(nil),        // 38: endless.v1.ErrorReply
-	(*ClientMessage)(nil),     // 39: endless.v1.ClientMessage
-	(*ServerMessage)(nil),     // 40: endless.v1.ServerMessage
+	(*OwnPosition)(nil),       // 9: endless.v1.OwnPosition
+	(*Telegraph)(nil),         // 10: endless.v1.Telegraph
+	(*BeamTelegraph)(nil),     // 11: endless.v1.BeamTelegraph
+	(*EchoTelegraph)(nil),     // 12: endless.v1.EchoTelegraph
+	(*WallTelegraph)(nil),     // 13: endless.v1.WallTelegraph
+	(*CellTelegraph)(nil),     // 14: endless.v1.CellTelegraph
+	(*TetherTelegraph)(nil),   // 15: endless.v1.TetherTelegraph
+	(*PortalState)(nil),       // 16: endless.v1.PortalState
+	(*LootBag)(nil),           // 17: endless.v1.LootBag
+	(*PlayerStub)(nil),        // 18: endless.v1.PlayerStub
+	(*OpenPortal)(nil),        // 19: endless.v1.OpenPortal
+	(*JoinInstance)(nil),      // 20: endless.v1.JoinInstance
+	(*LeaveInstance)(nil),     // 21: endless.v1.LeaveInstance
+	(*ChangeClass)(nil),       // 22: endless.v1.ChangeClass
+	(*TierUp)(nil),            // 23: endless.v1.TierUp
+	(*Salvage)(nil),           // 24: endless.v1.Salvage
+	(*Sell)(nil),              // 25: endless.v1.Sell
+	(*VendorBuy)(nil),         // 26: endless.v1.VendorBuy
+	(*LedgerResult)(nil),      // 27: endless.v1.LedgerResult
+	(*ListInstances)(nil),     // 28: endless.v1.ListInstances
+	(*ListBoardPortals)(nil),  // 29: endless.v1.ListBoardPortals
+	(*OpenBoardPortal)(nil),   // 30: endless.v1.OpenBoardPortal
+	(*BoardPortalChoice)(nil), // 31: endless.v1.BoardPortalChoice
+	(*BoardPortalEntry)(nil),  // 32: endless.v1.BoardPortalEntry
+	(*BoardPortalList)(nil),   // 33: endless.v1.BoardPortalList
+	(*OpenBoardPortalOk)(nil), // 34: endless.v1.OpenBoardPortalOk
+	(*InstanceInfo)(nil),      // 35: endless.v1.InstanceInfo
+	(*OpenPortalOk)(nil),      // 36: endless.v1.OpenPortalOk
+	(*JoinInstanceOk)(nil),    // 37: endless.v1.JoinInstanceOk
+	(*InstanceList)(nil),      // 38: endless.v1.InstanceList
+	(*ErrorReply)(nil),        // 39: endless.v1.ErrorReply
+	(*ClientMessage)(nil),     // 40: endless.v1.ClientMessage
+	(*ServerMessage)(nil),     // 41: endless.v1.ServerMessage
 }
 var file_v1_protocol_proto_depIdxs = []int32{
-	17, // 0: endless.v1.Snapshot.players:type_name -> endless.v1.PlayerStub
-	16, // 1: endless.v1.Snapshot.bags:type_name -> endless.v1.LootBag
-	15, // 2: endless.v1.Snapshot.portals:type_name -> endless.v1.PortalState
-	9,  // 3: endless.v1.Snapshot.telegraphs:type_name -> endless.v1.Telegraph
-	10, // 4: endless.v1.Telegraph.beam:type_name -> endless.v1.BeamTelegraph
-	11, // 5: endless.v1.Telegraph.echo:type_name -> endless.v1.EchoTelegraph
-	12, // 6: endless.v1.Telegraph.wall:type_name -> endless.v1.WallTelegraph
-	13, // 7: endless.v1.Telegraph.cell:type_name -> endless.v1.CellTelegraph
-	14, // 8: endless.v1.Telegraph.tether:type_name -> endless.v1.TetherTelegraph
-	0,  // 9: endless.v1.WallTelegraph.side:type_name -> endless.v1.TelegraphSide
-	1,  // 10: endless.v1.PortalState.kind:type_name -> endless.v1.PortalKind
-	2,  // 11: endless.v1.LedgerResult.code:type_name -> endless.v1.LedgerCode
-	30, // 12: endless.v1.BoardPortalList.dungeons:type_name -> endless.v1.BoardPortalChoice
-	31, // 13: endless.v1.BoardPortalList.portals:type_name -> endless.v1.BoardPortalEntry
-	34, // 14: endless.v1.InstanceList.instances:type_name -> endless.v1.InstanceInfo
-	3,  // 15: endless.v1.ErrorReply.code:type_name -> endless.v1.ErrorCode
-	4,  // 16: endless.v1.ClientMessage.hello:type_name -> endless.v1.Hello
-	7,  // 17: endless.v1.ClientMessage.input:type_name -> endless.v1.InputFrame
-	18, // 18: endless.v1.ClientMessage.open_portal:type_name -> endless.v1.OpenPortal
-	19, // 19: endless.v1.ClientMessage.join_instance:type_name -> endless.v1.JoinInstance
-	27, // 20: endless.v1.ClientMessage.list_instances:type_name -> endless.v1.ListInstances
-	20, // 21: endless.v1.ClientMessage.leave_instance:type_name -> endless.v1.LeaveInstance
-	21, // 22: endless.v1.ClientMessage.change_class:type_name -> endless.v1.ChangeClass
-	22, // 23: endless.v1.ClientMessage.tier_up:type_name -> endless.v1.TierUp
-	23, // 24: endless.v1.ClientMessage.salvage:type_name -> endless.v1.Salvage
-	24, // 25: endless.v1.ClientMessage.sell:type_name -> endless.v1.Sell
-	25, // 26: endless.v1.ClientMessage.vendor_buy:type_name -> endless.v1.VendorBuy
-	28, // 27: endless.v1.ClientMessage.list_board_portals:type_name -> endless.v1.ListBoardPortals
-	29, // 28: endless.v1.ClientMessage.open_board_portal:type_name -> endless.v1.OpenBoardPortal
-	5,  // 29: endless.v1.ServerMessage.welcome:type_name -> endless.v1.Welcome
-	6,  // 30: endless.v1.ServerMessage.reject:type_name -> endless.v1.Reject
-	8,  // 31: endless.v1.ServerMessage.snapshot:type_name -> endless.v1.Snapshot
-	35, // 32: endless.v1.ServerMessage.open_portal_ok:type_name -> endless.v1.OpenPortalOk
-	36, // 33: endless.v1.ServerMessage.join_instance_ok:type_name -> endless.v1.JoinInstanceOk
-	37, // 34: endless.v1.ServerMessage.instance_list:type_name -> endless.v1.InstanceList
-	38, // 35: endless.v1.ServerMessage.error:type_name -> endless.v1.ErrorReply
-	26, // 36: endless.v1.ServerMessage.ledger_result:type_name -> endless.v1.LedgerResult
-	32, // 37: endless.v1.ServerMessage.board_portal_list:type_name -> endless.v1.BoardPortalList
-	33, // 38: endless.v1.ServerMessage.open_board_portal_ok:type_name -> endless.v1.OpenBoardPortalOk
-	39, // [39:39] is the sub-list for method output_type
-	39, // [39:39] is the sub-list for method input_type
-	39, // [39:39] is the sub-list for extension type_name
-	39, // [39:39] is the sub-list for extension extendee
-	0,  // [0:39] is the sub-list for field type_name
+	18, // 0: endless.v1.Snapshot.players:type_name -> endless.v1.PlayerStub
+	17, // 1: endless.v1.Snapshot.bags:type_name -> endless.v1.LootBag
+	16, // 2: endless.v1.Snapshot.portals:type_name -> endless.v1.PortalState
+	10, // 3: endless.v1.Snapshot.telegraphs:type_name -> endless.v1.Telegraph
+	9,  // 4: endless.v1.Snapshot.own_position:type_name -> endless.v1.OwnPosition
+	11, // 5: endless.v1.Telegraph.beam:type_name -> endless.v1.BeamTelegraph
+	12, // 6: endless.v1.Telegraph.echo:type_name -> endless.v1.EchoTelegraph
+	13, // 7: endless.v1.Telegraph.wall:type_name -> endless.v1.WallTelegraph
+	14, // 8: endless.v1.Telegraph.cell:type_name -> endless.v1.CellTelegraph
+	15, // 9: endless.v1.Telegraph.tether:type_name -> endless.v1.TetherTelegraph
+	0,  // 10: endless.v1.WallTelegraph.side:type_name -> endless.v1.TelegraphSide
+	1,  // 11: endless.v1.PortalState.kind:type_name -> endless.v1.PortalKind
+	2,  // 12: endless.v1.LedgerResult.code:type_name -> endless.v1.LedgerCode
+	31, // 13: endless.v1.BoardPortalList.dungeons:type_name -> endless.v1.BoardPortalChoice
+	32, // 14: endless.v1.BoardPortalList.portals:type_name -> endless.v1.BoardPortalEntry
+	35, // 15: endless.v1.InstanceList.instances:type_name -> endless.v1.InstanceInfo
+	3,  // 16: endless.v1.ErrorReply.code:type_name -> endless.v1.ErrorCode
+	4,  // 17: endless.v1.ClientMessage.hello:type_name -> endless.v1.Hello
+	7,  // 18: endless.v1.ClientMessage.input:type_name -> endless.v1.InputFrame
+	19, // 19: endless.v1.ClientMessage.open_portal:type_name -> endless.v1.OpenPortal
+	20, // 20: endless.v1.ClientMessage.join_instance:type_name -> endless.v1.JoinInstance
+	28, // 21: endless.v1.ClientMessage.list_instances:type_name -> endless.v1.ListInstances
+	21, // 22: endless.v1.ClientMessage.leave_instance:type_name -> endless.v1.LeaveInstance
+	22, // 23: endless.v1.ClientMessage.change_class:type_name -> endless.v1.ChangeClass
+	23, // 24: endless.v1.ClientMessage.tier_up:type_name -> endless.v1.TierUp
+	24, // 25: endless.v1.ClientMessage.salvage:type_name -> endless.v1.Salvage
+	25, // 26: endless.v1.ClientMessage.sell:type_name -> endless.v1.Sell
+	26, // 27: endless.v1.ClientMessage.vendor_buy:type_name -> endless.v1.VendorBuy
+	29, // 28: endless.v1.ClientMessage.list_board_portals:type_name -> endless.v1.ListBoardPortals
+	30, // 29: endless.v1.ClientMessage.open_board_portal:type_name -> endless.v1.OpenBoardPortal
+	5,  // 30: endless.v1.ServerMessage.welcome:type_name -> endless.v1.Welcome
+	6,  // 31: endless.v1.ServerMessage.reject:type_name -> endless.v1.Reject
+	8,  // 32: endless.v1.ServerMessage.snapshot:type_name -> endless.v1.Snapshot
+	36, // 33: endless.v1.ServerMessage.open_portal_ok:type_name -> endless.v1.OpenPortalOk
+	37, // 34: endless.v1.ServerMessage.join_instance_ok:type_name -> endless.v1.JoinInstanceOk
+	38, // 35: endless.v1.ServerMessage.instance_list:type_name -> endless.v1.InstanceList
+	39, // 36: endless.v1.ServerMessage.error:type_name -> endless.v1.ErrorReply
+	27, // 37: endless.v1.ServerMessage.ledger_result:type_name -> endless.v1.LedgerResult
+	33, // 38: endless.v1.ServerMessage.board_portal_list:type_name -> endless.v1.BoardPortalList
+	34, // 39: endless.v1.ServerMessage.open_board_portal_ok:type_name -> endless.v1.OpenBoardPortalOk
+	40, // [40:40] is the sub-list for method output_type
+	40, // [40:40] is the sub-list for method input_type
+	40, // [40:40] is the sub-list for extension type_name
+	40, // [40:40] is the sub-list for extension extendee
+	0,  // [0:40] is the sub-list for field type_name
 }
 
 func init() { file_v1_protocol_proto_init() }
@@ -3799,14 +3891,14 @@ func file_v1_protocol_proto_init() {
 	if File_v1_protocol_proto != nil {
 		return
 	}
-	file_v1_protocol_proto_msgTypes[5].OneofWrappers = []any{
+	file_v1_protocol_proto_msgTypes[6].OneofWrappers = []any{
 		(*Telegraph_Beam)(nil),
 		(*Telegraph_Echo)(nil),
 		(*Telegraph_Wall)(nil),
 		(*Telegraph_Cell)(nil),
 		(*Telegraph_Tether)(nil),
 	}
-	file_v1_protocol_proto_msgTypes[35].OneofWrappers = []any{
+	file_v1_protocol_proto_msgTypes[36].OneofWrappers = []any{
 		(*ClientMessage_Hello)(nil),
 		(*ClientMessage_Input)(nil),
 		(*ClientMessage_OpenPortal)(nil),
@@ -3821,7 +3913,7 @@ func file_v1_protocol_proto_init() {
 		(*ClientMessage_ListBoardPortals)(nil),
 		(*ClientMessage_OpenBoardPortal)(nil),
 	}
-	file_v1_protocol_proto_msgTypes[36].OneofWrappers = []any{
+	file_v1_protocol_proto_msgTypes[37].OneofWrappers = []any{
 		(*ServerMessage_Welcome)(nil),
 		(*ServerMessage_Reject)(nil),
 		(*ServerMessage_Snapshot)(nil),
@@ -3839,7 +3931,7 @@ func file_v1_protocol_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_v1_protocol_proto_rawDesc), len(file_v1_protocol_proto_rawDesc)),
 			NumEnums:      4,
-			NumMessages:   37,
+			NumMessages:   38,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
