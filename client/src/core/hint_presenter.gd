@@ -141,6 +141,16 @@ func offer_gate_approach_near(player_pos: Vector2, layout: HearthLayout, already
 	return offer_gate_approach(already_crossed)
 
 
+## Gate lines tied to what the character does at the Gate, not to beat order:
+## "refused_touch" (a touch during the cooldown) and "first_crossing". Neither
+## waits for beats 1-5, and neither is a gate on the Gate itself. OB-GE-2 calls
+## this.
+func offer_gate_event(line_id: String) -> bool:
+	if line_id != "refused_touch" and line_id != "first_crossing":
+		return false
+	return _offer(GATE_BEAT, line_id, false, {}, true)
+
+
 func _offer(beat_id: String, line_id: String, already_done: bool, vars: Dictionary, ignore_order: bool) -> bool:
 	if not is_ready():
 		return false

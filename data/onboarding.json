@@ -29,7 +29,8 @@
         {
           "id": "hearth_change",
           "desktop": "A class change here keeps your level. Health is capped to the new class maximum.",
-          "holds_beat": false
+          "holds_beat": false,
+          "complete_after_ticks": 120
         }
       ]
     },
@@ -85,7 +86,8 @@
         },
         {
           "id": "first_crossing",
-          "desktop": "The Gate stays closed to you for 5 seconds. There is no lock in combat \u2014 you can leave a fight through it."
+          "desktop": "The Gate stays closed to you for 5 seconds. There is no lock in combat \u2014 you can leave a fight through it.",
+          "complete_after_ticks": 100
         }
       ]
     },
@@ -100,7 +102,8 @@
         },
         {
           "id": "first_kill",
-          "desktop": "First kill. You earned Glint and XP. Glint stays pending until you return to the Hearth."
+          "desktop": "First kill. You earned Glint and XP. Glint stays pending until you return to the Hearth.",
+          "complete_after_ticks": 120
         },
         {
           "id": "level_up",
@@ -121,7 +124,8 @@
         },
         {
           "id": "equip",
-          "desktop": "Equipped. It stays pending until you walk back into the Hearth."
+          "desktop": "Equipped. It stays pending until you walk back into the Hearth.",
+          "complete_after_ticks": 120
         }
       ]
     },
@@ -151,11 +155,13 @@
       "lines": [
         {
           "id": "banked",
-          "desktop": "Back in the Hearth. Your pending Glint and gear are now banked."
+          "desktop": "Back in the Hearth. Your pending Glint and gear are now banked.",
+          "complete_after_ticks": 60
         },
         {
           "id": "after_fee",
-          "desktop": "You're back. Banked gear is still yours. Pending drops from that trip are gone."
+          "desktop": "You're back. Banked gear is still yours. Pending drops from that trip are gone.",
+          "complete_after_ticks": 60
         }
       ]
     },
@@ -201,7 +207,8 @@
       "lines": [
         {
           "id": "prompt",
-          "desktop": "The vendor sells gear up to two tiers below your on-level tier. At level 1, that is T0."
+          "desktop": "The vendor sells gear up to two tiers below your on-level tier. At level 1, that is T0.",
+          "complete_after_ticks": 120
         }
       ]
     },
@@ -212,7 +219,8 @@
       "lines": [
         {
           "id": "prompt",
-          "desktop": "The stash is shared by this account in this lobby. Pages 1 and 2 are free."
+          "desktop": "The stash is shared by this account in this lobby. Pages 1 and 2 are free.",
+          "complete_after_ticks": 120
         }
       ]
     },
@@ -223,7 +231,8 @@
       "lines": [
         {
           "id": "prompt",
-          "desktop": "Focus is back. Your ability uses it, and it refills on its own."
+          "desktop": "Focus is back. Your ability uses it, and it refills on its own.",
+          "complete_after_ticks": 120
         }
       ]
     }
