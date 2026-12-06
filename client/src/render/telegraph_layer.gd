@@ -151,8 +151,10 @@ func _collect_beams(snap: WorldSnapshot, out: Dictionary) -> void:
 		var active: bool = b.is_active(snap.tick)
 		if not telegraph and not active:
 			continue
-		# The origin is the source's position on this tick.
-		var origin: Variant = _enemy_pos(snap, b.source_id)
+		# The origin is the source's position on this tick. A beam from a host
+		# snapshot carries it, since the source may be out of range.
+		var origin: Variant = Vector2(b.origin_x, b.origin_y) if b.has_origin \
+				else _enemy_pos(snap, b.source_id)
 		if origin == null:
 			continue
 		var o: Vector2 = origin
@@ -239,19 +241,25 @@ func _collect_cells(snap: WorldSnapshot, out: Dictionary) -> void:
 
 ## One line between the two tethered players while the link is active. The
 ## line turns warm once the pair is further apart than max_length (the same
-## strict `>` rule the sim uses). Positions come from the snapshot's players.
+## strict `>` rule the sim uses). Positions come from the snapshot's players, or
+## from the tether itself when it came from a host snapshot.
 func _collect_tethers(snap: WorldSnapshot, out: Dictionary) -> void:
 	for t in snap.tethers:
 		if t == null or not t.is_active(snap.tick):
 			continue
-		var a: PlayerSnapshot = _player(snap, t.a_id)
-		var b: PlayerSnapshot = _player(snap, t.b_id)
-		if a == null or b == null or a.hp <= 0 or b.hp <= 0:
-			continue
-		var stretched: bool = TetherState.stretched(a.x, a.y, b.x, b.y, t.max_length)
+		var ends := Vector2(t.a_x, t.a_y)
+		var ende := Vector2(t.b_x, t.b_y)
+		if not t.has_ends:
+			var a: PlayerSnapshot = _player(snap, t.a_id)
+			var b: PlayerSnapshot = _player(snap, t.b_id)
+			if a == null or b == null or a.hp <= 0 or b.hp <= 0:
+				continue
+			ends = Vector2(a.x, a.y)
+			ende = Vector2(b.x, b.y)
+		var stretched: bool = TetherState.stretched(ends.x, ends.y, ende.x, ende.y, t.max_length)
 		var color: Color = TETHER_STRETCHED if stretched else TETHER_SLACK
-		var pa: Vector2 = px(Vector2(a.x, a.y))
-		var pb: Vector2 = px(Vector2(b.x, b.y))
+		var pa: Vector2 = px(ends)
+		var pb: Vector2 = px(ende)
 		var shapes: Array[Dictionary] = []
 		shapes.append({"t": "line", "a": pa, "b": pb, "color": color, "w": 3.0 if stretched else 2.0})
 		var r: float = TETHER_END_RADIUS_TILES * SimConstants.TILE_PX
