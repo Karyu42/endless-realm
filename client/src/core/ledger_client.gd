@@ -101,7 +101,11 @@ func handle_result(raw: Variant) -> Dictionary:
 
 ## Apply a raw ServerMessage. Returns ok false (and touches nothing) when the
 ## message is not a ledger_result so the caller can route it elsewhere.
+## The same incoming-frame size check as LobbyClient runs first, so an
+## oversized payload is never parsed.
 func handle_server_bytes(buf: PackedByteArray) -> Dictionary:
+	if not SnapshotDecode.accept_message_bytes(buf):
+		return _apply_decoded({})
 	return _apply_decoded(LedgerWire.decode_server_bytes(buf))
 
 
