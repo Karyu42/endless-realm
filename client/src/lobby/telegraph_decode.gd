@@ -7,22 +7,37 @@ extends RefCounted
 ## angles are Godot 2D radians, and pattern ids name packed-data entries.
 ##
 ## What is accepted is bounded, since a host is not trusted to be well formed:
-##   - at most MAX_TELEGRAPHS entries are read, in the order sent;
+##   - at most MAX_TELEGRAPH_CANDIDATES entries are considered, in the order
+##     sent, then at most MAX_TELEGRAPHS valid ones are kept;
+##   - kept entries share a MAX_TELEGRAPH_SHAPES budget (echo ticks, cells,
+##     and the small per-mark counts for beams, walls, and tethers);
+##   - when the snapshot has own_position, nearer valid entries are kept
+##     first (then the order sent); otherwise valid entries stay in send order;
 ##   - an echo keeps at most MAX_ECHO_ORIGINS origins and MAX_ECHO_ANGLES
 ##     angles, and a trailing unpaired origin float is dropped;
 ##   - a cell hazard keeps at most MAX_CELLS cells, and a cell outside its grid
 ##     is dropped;
 ##   - an entry with a non-finite or absurd number, an unknown pattern id, a
-##     pattern of the wrong type, or an unusable grid or side is skipped;
+##     pattern of the wrong type, a pattern id over MAX_PATTERN_ID_LEN, or an
+##     unusable grid or side is skipped;
+##   - an echo pattern id is looked up in the packed catalog (type echo);
 ##   - a body this client does not know (a future kind) has no body set and is
 ##     ignored;
-##   - the first entry for an id wins when ids repeat.
+##   - the first kept entry for an id wins when ids repeat.
 ## A snapshot with no field 9 gives no telegraphs, so the layer draws nothing.
 
 const MAX_TELEGRAPHS: int = 24
+const MAX_TELEGRAPH_CANDIDATES: int = 64
+## Upper bound on shapes the layer would build from the kept entries. One
+## echo at the origin and angle caps is 16 * (1 + 64) = 1040; 2048 leaves
+## room for that plus a full set of smaller marks, and is well below what
+## 24 packed echoes would cost.
+const MAX_TELEGRAPH_SHAPES: int = 2048
 const MAX_ECHO_ORIGINS: int = 16
 const MAX_ECHO_ANGLES: int = 64
 const MAX_CELLS: int = 256
+## Packed pattern ids are short; longer strings are dropped before lookup.
+const MAX_PATTERN_ID_LEN: int = 64
 ## A grid side and a coordinate beyond these are not real arenas.
 const MAX_GRID_SIDE: int = 64
 const MAX_CELL_SIZE: float = 64.0
@@ -31,7 +46,15 @@ const MAX_COORD: float = 100000.0
 const SIDE_NORTH_NAME := "north"
 const SIDE_WEST_NAME := "west"
 
+const PATTERN_ID_LEN_LOG := "TelegraphDecode: pattern id dropped (length limit %d)"
+
 const PB := preload("res://src/net/proto/protocol_v1_pb.gd")
+
+static var _pattern_id_len_logged: bool = false
+
+
+static func reset_logs() -> void:
+	_pattern_id_len_logged = false
 
 
 ## Replaces the telegraph arrays of `snap` with the ones in `proto_snap`.
@@ -46,33 +69,128 @@ static func fill(snap: WorldSnapshot, proto_snap, catalog: DataCatalog) -> void:
 	if proto_snap == null or not proto_snap.has_method("get_telegraphs"):
 		return
 	var list = proto_snap.get_telegraphs()
-	var seen: Dictionary = {}
-	var n: int = mini(list.size(), MAX_TELEGRAPHS)
+	var viewer: Variant = _viewer_pos(proto_snap)
+	var found: Array = []
+	var n: int = mini(list.size(), MAX_TELEGRAPH_CANDIDATES)
 	for i in range(n):
-		var t = list[i]
-		if t == null:
+		var item: Variant = _decode_one(list[i], catalog, i, viewer)
+		if item != null:
+			found.append(item)
+	if viewer != null and found.size() > 1:
+		found.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			return a["dist"] < b["dist"] if a["dist"] != b["dist"] else a["idx"] < b["idx"])
+	var seen: Dictionary = {}
+	var used: int = 0
+	var kept: int = 0
+	for item in found:
+		var rec: Dictionary = item
+		if kept >= MAX_TELEGRAPHS:
+			break
+		if not _first(seen, String(rec["key"])):
 			continue
-		if t.has_beam():
-			var b: BeamState = beam_from(t.get_beam(), catalog)
-			if b != null and _first(seen, TelegraphLayer.beam_key(b.id)):
-				snap.beams.append(b)
-		elif t.has_echo():
-			var e: PendingEcho = echo_from(t.get_echo())
-			if e != null and _first(seen, TelegraphLayer.echo_key(e)):
-				snap.echoes.append(e)
-		elif t.has_wall():
-			var w: WallState = wall_from(t.get_wall(), catalog)
-			if w != null and _first(seen, TelegraphLayer.wall_key(w.emission_id)):
-				snap.walls.append(w)
-		elif t.has_cell():
-			var h: HazardState = cell_from(t.get_cell())
-			if h != null and _first(seen, TelegraphLayer.cell_key(h.id)):
-				snap.hazards.append(h)
-		elif t.has_tether():
-			var th: TetherState = tether_from(t.get_tether())
-			if th != null and _first(seen, TelegraphLayer.tether_key(th.id)):
-				snap.tethers.append(th)
-		# Anything else is a body added after this client was built: ignored.
+		var cost: int = int(rec["cost"])
+		if used + cost > MAX_TELEGRAPH_SHAPES:
+			continue
+		_append(snap, String(rec["kind"]), rec["obj"])
+		used += cost
+		kept += 1
+
+
+static func _viewer_pos(proto_snap) -> Variant:
+	if proto_snap == null or not proto_snap.has_method("has_own_position"):
+		return null
+	if not proto_snap.has_own_position():
+		return null
+	var p = proto_snap.get_own_position()
+	var x: float = p.get_x()
+	var y: float = p.get_y()
+	if not (is_finite(x) and is_finite(y)):
+		return null
+	return Vector2(x, y)
+
+
+static func _decode_one(t, catalog: DataCatalog, idx: int, viewer: Variant) -> Variant:
+	if t == null:
+		return null
+	if t.has_beam():
+		var b: BeamState = beam_from(t.get_beam(), catalog)
+		if b == null:
+			return null
+		return _item("beam", b, TelegraphLayer.beam_key(b.id), _cost_beam(b), _dist(viewer, b.origin_x, b.origin_y), idx)
+	if t.has_echo():
+		var e: PendingEcho = echo_from(t.get_echo(), catalog)
+		if e == null:
+			return null
+		return _item("echo", e, TelegraphLayer.echo_key(e), _cost_echo(e), _echo_dist(viewer, e), idx)
+	if t.has_wall():
+		var w: WallState = wall_from(t.get_wall(), catalog)
+		if w == null:
+			return null
+		return _item("wall", w, TelegraphLayer.wall_key(w.emission_id), 2, _dist(viewer, w.origin_x, w.origin_y), idx)
+	if t.has_cell():
+		var h: HazardState = cell_from(t.get_cell())
+		if h == null:
+			return null
+		return _item("cell", h, TelegraphLayer.cell_key(h.id), maxi(h.cells.size(), 1), _dist(viewer, h.origin_x, h.origin_y), idx)
+	if t.has_tether():
+		var th: TetherState = tether_from(t.get_tether())
+		if th == null:
+			return null
+		var d: float = _tether_dist(viewer, th)
+		return _item("tether", th, TelegraphLayer.tether_key(th.id), 3, d, idx)
+	# Anything else is a body added after this client was built: ignored.
+	return null
+
+
+static func _item(kind: String, obj, key: String, cost: int, dist: float, idx: int) -> Dictionary:
+	return {"kind": kind, "obj": obj, "key": key, "cost": cost, "dist": dist, "idx": idx}
+
+
+static func _append(snap: WorldSnapshot, kind: String, obj) -> void:
+	match kind:
+		"beam":
+			snap.beams.append(obj)
+		"echo":
+			snap.echoes.append(obj)
+		"wall":
+			snap.walls.append(obj)
+		"cell":
+			snap.hazards.append(obj)
+		"tether":
+			snap.tethers.append(obj)
+
+
+static func _cost_beam(b: BeamState) -> int:
+	var n: int = TelegraphGeometry.beam_count(b)
+	return maxi(n, 1) * 2
+
+
+static func _cost_echo(e: PendingEcho) -> int:
+	return e.wire_origins.size() * (1 + e.wire_angles.size())
+
+
+static func _dist(viewer: Variant, x: float, y: float) -> float:
+	if viewer == null:
+		return 0.0
+	var v: Vector2 = viewer
+	return v.distance_squared_to(Vector2(x, y))
+
+
+static func _echo_dist(viewer: Variant, e: PendingEcho) -> float:
+	if viewer == null or e.wire_origins.is_empty():
+		return 0.0
+	var best: float = _dist(viewer, e.wire_origins[0].x, e.wire_origins[0].y)
+	for i in range(1, e.wire_origins.size()):
+		var d: float = _dist(viewer, e.wire_origins[i].x, e.wire_origins[i].y)
+		if d < best:
+			best = d
+	return best
+
+
+static func _tether_dist(viewer: Variant, t: TetherState) -> float:
+	var a: float = _dist(viewer, t.a_x, t.a_y)
+	var b: float = _dist(viewer, t.b_x, t.b_y)
+	return a if a < b else b
 
 
 static func _first(seen: Dictionary, key: String) -> bool:
@@ -89,6 +207,9 @@ static func _ok(v: float) -> bool:
 static func _pattern(catalog: DataCatalog, id: String, type: String) -> PatternDef:
 	if catalog == null or id == "":
 		return null
+	if id.length() > MAX_PATTERN_ID_LEN:
+		_log_pattern_id_len()
+		return null
 	var def: PatternDef = catalog.pattern(id)
 	if def == null:
 		SnapshotDecode.report_unknown_id(id)
@@ -96,6 +217,13 @@ static func _pattern(catalog: DataCatalog, id: String, type: String) -> PatternD
 	if def.type != type:
 		return null
 	return def
+
+
+static func _log_pattern_id_len() -> void:
+	if _pattern_id_len_logged:
+		return
+	_pattern_id_len_logged = true
+	push_error(PATTERN_ID_LEN_LOG % MAX_PATTERN_ID_LEN)
 
 
 static func beam_from(m, catalog: DataCatalog) -> BeamState:
@@ -122,8 +250,11 @@ static func beam_from(m, catalog: DataCatalog) -> BeamState:
 
 
 ## `origins` is packed x, y pairs and `angles` the headings, both already final.
-static func echo_from(m) -> PendingEcho:
+static func echo_from(m, catalog: DataCatalog) -> PendingEcho:
 	if m == null:
+		return null
+	var def: PatternDef = _pattern(catalog, String(m.get_pattern_id()), "echo")
+	if def == null:
 		return null
 	var floats = m.get_origins()
 	var pairs: int = mini(floats.size() / 2, MAX_ECHO_ORIGINS)
@@ -145,7 +276,7 @@ static func echo_from(m) -> PendingEcho:
 		angles.append(a)
 	var e := PendingEcho.new()
 	e.source_id = int(m.get_source_id())
-	e.pattern_id = String(m.get_pattern_id())
+	e.pattern_id = def.id
 	e.fire_tick = int(m.get_fire_tick())
 	e.mode = PendingEcho.MODE_WIRE
 	e.wire_origins = origins
