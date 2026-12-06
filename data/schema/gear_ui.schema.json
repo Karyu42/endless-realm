@@ -1,13 +1,14 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://endless-realm.local/schema/gear_ui.schema.json",
-  "title": "Endless Realm gear UI strings, bag colours, number format and ledger result copy",
+  "title": "Endless Realm gear UI strings, bag colours, number format ledger action keys and ledger result copy",
   "type": "object",
   "additionalProperties": false,
   "required": [
     "format",
     "bag_colors",
     "ledger_commands",
+    "ledger_keys",
     "strings",
     "ledger_results"
   ],
@@ -109,7 +110,14 @@
         "stat_delta",
         "bag_brown",
         "bag_teal",
-        "bag_gold"
+        "bag_gold",
+        "ledger_pending",
+        "ledger_offline",
+        "key_tier_up",
+        "key_tier_up_batch",
+        "key_salvage",
+        "key_sell",
+        "key_vendor_buy"
       ],
       "properties": {
         "no_extra_power": {
@@ -207,6 +215,34 @@
         "bag_gold": {
           "type": "string",
           "minLength": 1
+        },
+        "ledger_pending": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ledger_offline": {
+          "type": "string",
+          "minLength": 1
+        },
+        "key_tier_up": {
+          "type": "string",
+          "minLength": 1
+        },
+        "key_tier_up_batch": {
+          "type": "string",
+          "minLength": 1
+        },
+        "key_salvage": {
+          "type": "string",
+          "minLength": 1
+        },
+        "key_sell": {
+          "type": "string",
+          "minLength": 1
+        },
+        "key_vendor_buy": {
+          "type": "string",
+          "minLength": 1
         }
       }
     },
@@ -293,6 +329,39 @@
           "minLength": 1
         },
         "DUPLICATE_ITEM": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "ledger_keys": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tier_up",
+        "tier_up_batch",
+        "salvage",
+        "sell",
+        "vendor_buy"
+      ],
+      "properties": {
+        "tier_up": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tier_up_batch": {
+          "type": "string",
+          "minLength": 1
+        },
+        "salvage": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sell": {
+          "type": "string",
+          "minLength": 1
+        },
+        "vendor_buy": {
           "type": "string",
           "minLength": 1
         }

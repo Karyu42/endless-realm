@@ -1,6 +1,7 @@
 class_name GearUiSettings
 extends RefCounted
-## Packed gear UI copy, bag colours and number format from data/gear_ui.json.
+## Packed gear UI copy, bag colours, number format, ledger result copy
+## and ledger action keys from data/gear_ui.json.
 ## Missing fields are not replaced with code defaults.
 
 const PACKED_PATH := "res://data/gear_ui.json"
@@ -29,6 +30,13 @@ const REQUIRED_STRINGS: PackedStringArray = [
 	"bag_brown",
 	"bag_teal",
 	"bag_gold",
+	"ledger_pending",
+	"ledger_offline",
+	"key_tier_up",
+	"key_tier_up_batch",
+	"key_salvage",
+	"key_sell",
+	"key_vendor_buy",
 ]
 
 var tier_prefix: String = ""
@@ -36,6 +44,7 @@ var thousands_separator: String = ""
 var default_batch_steps: int = 0
 var bag_colors: Dictionary = {}
 var ledger_commands: Dictionary = {}
+var ledger_keys: Dictionary = {}
 var strings: Dictionary = {}
 var ledger_results: Dictionary = {}
 var _valid: bool = false
@@ -56,8 +65,9 @@ static func from_json(d: Dictionary) -> GearUiSettings:
 	var fmt: Variant = d.get("format", null)
 	var colors: Variant = d.get("bag_colors", null)
 	var cmds: Variant = d.get("ledger_commands", null)
+	var keys: Variant = d.get("ledger_keys", null)
 	var strs: Variant = d.get("strings", null)
-	if not (fmt is Dictionary and colors is Dictionary and cmds is Dictionary and strs is Dictionary):
+	if not (fmt is Dictionary and colors is Dictionary and cmds is Dictionary and keys is Dictionary and strs is Dictionary):
 		push_error("GearUiSettings: missing required group")
 		return u
 	var fd: Dictionary = fmt
@@ -88,6 +98,12 @@ static func from_json(d: Dictionary) -> GearUiSettings:
 			push_error("GearUiSettings: missing ledger command flag %s" % key)
 			return u
 		u.ledger_commands[key] = bool(md[key])
+	var kd: Dictionary = keys
+	for key in ["tier_up", "tier_up_batch", "salvage", "sell", "vendor_buy"]:
+		if not kd.has(key) or typeof(kd[key]) != TYPE_STRING or String(kd[key]) == "":
+			push_error("GearUiSettings: missing ledger key %s" % key)
+			return u
+		u.ledger_keys[key] = String(kd[key])
 	var sd: Dictionary = strs
 	for key in REQUIRED_STRINGS:
 		if not sd.has(key) or typeof(sd[key]) != TYPE_STRING or String(sd[key]) == "":
@@ -127,6 +143,11 @@ func ledger_message(code: int) -> String:
 
 func command_ready(name: String) -> bool:
 	return bool(ledger_commands.get(name, false))
+
+
+## Packed InputMap action for a ledger hook. Empty when the pack has no row.
+func input_action(name: String) -> String:
+	return String(ledger_keys.get(name, ""))
 
 
 func bag_color(kind: String) -> Color:

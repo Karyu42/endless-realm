@@ -59,10 +59,12 @@ var _level: Label
 var _xp: Label
 var _xp_bar: ProgressBar
 var _inv: Label
-var _gear: Label
+var _gear: RichTextLabel
 var _gear_ui: GearUiSettings
 var _hearth_layout: HearthLayout
 var _gear_hud: GearHudFormat
+var _ledger_actions: GearLedgerActions
+var _ledger_bound: LobbyClient = null
 var _gear_inspect_slot: int = 0
 var _bags: Node2D
 var _bag_views: Dictionary = {}
@@ -184,12 +186,16 @@ func _ready() -> void:
 	_inv.name = "Inventory"
 	_inv.add_theme_font_size_override("font_size", 14)
 	_inv.add_theme_color_override("font_color", Color(0.82, 0.9, 0.88))
-	_gear = Label.new()
+	_gear = RichTextLabel.new()
 	_gear.name = "GearInspect"
-	_gear.add_theme_font_size_override("font_size", 13)
-	_gear.add_theme_color_override("font_color", Color(0.82, 0.9, 0.88))
+	_gear.bbcode_enabled = true
+	_gear.fit_content = true
+	_gear.scroll_active = false
+	_gear.add_theme_font_size_override("normal_font_size", 13)
+	_gear.add_theme_color_override("default_color", Color(0.82, 0.9, 0.88))
 	_gear.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_gear.visible = false
+	_gear.meta_clicked.connect(_on_gear_meta_clicked)
 	_ability = Label.new()
 	_ability.name = "Ability"
 	_ability.add_theme_font_size_override("font_size", 14)
@@ -202,6 +208,8 @@ func _ready() -> void:
 	_gear_ui = GearUiSettings.load_default()
 	if GameSession.catalog != null and _gear_ui != null and _gear_ui.is_valid():
 		_gear_hud = GearHudFormat.new(GameSession.catalog, _gear_ui)
+	if _gear_ui != null and _gear_ui.is_valid():
+		_ledger_actions = GearLedgerActions.new(_gear_ui, null, false)
 	_apply_prompt_wrap()
 	_loot_btn = Button.new()
 	_loot_btn.name = "LootButton"
@@ -390,6 +398,7 @@ func _sample_input(delta: float) -> void:
 		if Input.is_action_just_pressed("inventory_%d" % i):
 			GameSession.inventory_slot = i
 			_gear_inspect_slot = i
+	_poll_ledger_keys()
 	var feel: FeelSettings = GameSession.feel()
 	var dead: float = feel.gamepad_aim_deadzone if feel != null else 0.0
 	var look := Input.get_vector("aim_left", "aim_right", "aim_up", "aim_down", dead)
@@ -852,8 +861,11 @@ func _refresh_instance_list() -> void:
 func _update_gear_inspect(snap: WorldSnapshot) -> void:
 	if _gear == null:
 		return
+	_bind_ledger_client()
 	if _gear_hud == null and GameSession.catalog != null and _gear_ui != null and _gear_ui.is_valid():
 		_gear_hud = GearHudFormat.new(GameSession.catalog, _gear_ui)
+	if _ledger_actions == null and _gear_ui != null and _gear_ui.is_valid():
+		_ledger_actions = GearLedgerActions.new(_gear_ui, null, false)
 	var item: ItemState = null
 	if snap != null and _gear_inspect_slot >= 1 and _gear_inspect_slot <= snap.inventory.size():
 		item = snap.inventory[_gear_inspect_slot - 1]
@@ -862,9 +874,73 @@ func _update_gear_inspect(snap: WorldSnapshot) -> void:
 		_gear.visible = false
 		return
 	var equipped: ItemState = _equipped_for_slot(snap, item.slot)
-	var text: String = _gear_hud.panel_text(item, equipped, _gear_content_level(snap), snap.player_level, _in_hearth(snap))
+	var status: String = _ledger_actions.status if _ledger_actions != null else ""
+	var ready: bool = _ledger_actions.can_send() if _ledger_actions != null else false
+	var text: String = _gear_hud.inspect_panel(
+		item, equipped, _gear_content_level(snap), snap.player_level, _in_hearth(snap),
+		ready, "", status, true,
+	)
 	_gear.text = text
 	_gear.visible = text != ""
+
+
+func _bind_ledger_client() -> void:
+	var lc: LobbyClient = GameSession.lobby_client
+	var ready: bool = lc != null and lc.player_id != 0 and lc.connected
+	if lc != _ledger_bound:
+		if _ledger_bound != null and _ledger_bound.ledger_result_received.is_connected(_on_ledger_result):
+			_ledger_bound.ledger_result_received.disconnect(_on_ledger_result)
+		_ledger_bound = lc
+		if lc != null and not lc.ledger_result_received.is_connected(_on_ledger_result):
+			lc.ledger_result_received.connect(_on_ledger_result)
+	if _ledger_actions == null and _gear_ui != null and _gear_ui.is_valid():
+		_ledger_actions = GearLedgerActions.new(_gear_ui, null, false)
+	if _ledger_actions != null:
+		_ledger_actions.bind(lc.ledger if lc != null else null, ready)
+
+
+func _on_ledger_result(request_id: int, code: int, command: String, message: String) -> void:
+	if _ledger_actions == null:
+		return
+	if _ledger_actions.handle_result(request_id, code, command, message):
+		_update_gear_inspect(GameSession.curr_snapshot)
+
+
+func _poll_ledger_keys() -> void:
+	if _gear_inspect_slot < 1 or _gear_ui == null or not _gear_ui.is_valid():
+		return
+	var names: PackedStringArray = PackedStringArray(["tier_up", "tier_up_batch", "salvage", "sell", "vendor_buy"])
+	for name in names:
+		var action: String = _gear_ui.input_action(name)
+		if action == "" or not Input.is_action_just_pressed(action):
+			continue
+		# Vendor buy is only offered when an offer id exists; the inspect
+		# snapshot has none, so the key is ignored here.
+		if name == LedgerWire.CMD_VENDOR_BUY:
+			return
+		var action_id: String = name
+		if name == LedgerWire.CMD_TIER_UP:
+			action_id = "tier_up:1"
+		_activate_gear_action(action_id)
+		return
+
+
+func _on_gear_meta_clicked(meta: Variant) -> void:
+	_activate_gear_action(str(meta))
+
+
+func _activate_gear_action(action_id: String) -> void:
+	if action_id == "" or _ledger_actions == null:
+		return
+	var snap: WorldSnapshot = GameSession.curr_snapshot
+	var item: ItemState = null
+	if snap != null and _gear_inspect_slot >= 1 and _gear_inspect_slot <= snap.inventory.size():
+		item = snap.inventory[_gear_inspect_slot - 1]
+	if item == null:
+		return
+	_ledger_actions.activate(action_id, item, snap)
+	_update_gear_inspect(snap)
+
 
 
 func _equipped_for_slot(snap: WorldSnapshot, slot: String) -> ItemState:

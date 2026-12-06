@@ -40,6 +40,8 @@ func test_pack_loads_without_code_defaults() -> void:
 	assert_true(ui.command_ready("salvage"))
 	assert_true(ui.command_ready("sell"))
 	assert_true(ui.command_ready("vendor_buy"))
+	assert_eq(ui.input_action("tier_up"), "gear_tier_up")
+	assert_eq(ui.text("ledger_pending"), "Waiting...")
 	var brown: Color = ui.bag_color("brown")
 	assert_gt(brown.a, 0.0)
 

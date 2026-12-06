@@ -39,7 +39,14 @@
     "stat_delta": "%s %s",
     "bag_brown": "On-level or below",
     "bag_teal": "One tier above T*",
-    "bag_gold": "Two or more tiers above T*"
+    "bag_gold": "Two or more tiers above T*",
+    "ledger_pending": "Waiting...",
+    "ledger_offline": "Ledger actions need a hosted session.",
+    "key_tier_up": "T",
+    "key_tier_up_batch": "B",
+    "key_salvage": "R",
+    "key_sell": "F",
+    "key_vendor_buy": "V"
   },
   "ledger_results": {
     "UNSPECIFIED": "The request could not be completed.",
@@ -58,5 +65,12 @@
     "WALLET_FULL": "Your wallet cannot hold that much.",
     "FAULT": "The request could not be completed.",
     "DUPLICATE_ITEM": "That item is already in your inventory."
+  },
+  "ledger_keys": {
+    "tier_up": "gear_tier_up",
+    "tier_up_batch": "gear_tier_up_batch",
+    "salvage": "gear_salvage",
+    "sell": "gear_sell",
+    "vendor_buy": "gear_vendor_buy"
   }
 }
