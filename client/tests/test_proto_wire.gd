@@ -230,6 +230,8 @@ func test_board_portal_list_round_trip_matches_go() -> void:
 	assert_false(e.get_found())
 	assert_eq(e.get_expire_tick(), 2400)
 	assert_eq(e.get_instance(), 3)
+	assert_eq(got.get_m100_min(), 0, "old listing leaves the range unset")
+	assert_eq(got.get_m100_max(), 0)
 
 
 func test_open_board_portal_ok_round_trip_matches_go() -> void:
@@ -245,3 +247,51 @@ func test_open_board_portal_ok_round_trip_matches_go() -> void:
 	assert_eq(d.get_open_board_portal_ok().get_portal_id(), 7)
 	assert_eq(d.get_open_board_portal_ok().get_dungeon_id(), "hollowmere_vault")
 	assert_eq(d.get_open_board_portal_ok().get_m100(), 100)
+
+const GOLDEN_SNAP_OWN_POSITION := "1a140805120408021004520a0d000000411500008040"
+const GOLDEN_BOARD_PORTAL_LIST_RANGE := "4a3d0a120a10686f6c6c6f776d6572655f7661756c74122308071210686f6c6c6f776d6572655f7661756c741864200a280a3004380150e012580318502078"
+
+
+func test_snapshot_own_position_round_trip_matches_go() -> void:
+	var m = PB.ServerMessage.new()
+	var s = m.new_snapshot()
+	s.set_tick(5)
+	var p = s.add_players()
+	p.set_id(2)
+	p.set_applied_seq(4)
+	var pos = s.new_own_position()
+	pos.set_x(8.0)
+	pos.set_y(4.0)
+	assert_eq(m.to_bytes().hex_encode(), GOLDEN_SNAP_OWN_POSITION, "encodes like Go")
+	var d = PB.ServerMessage.new()
+	assert_eq(d.from_bytes(GOLDEN_SNAP_OWN_POSITION.hex_decode()), PB.PB_ERR.NO_ERRORS)
+	assert_true(d.get_snapshot().has_own_position())
+	assert_almost_eq(d.get_snapshot().get_own_position().get_x(), 8.0, 1e-6)
+	assert_almost_eq(d.get_snapshot().get_own_position().get_y(), 4.0, 1e-6)
+	var o = PB.ServerMessage.new()
+	assert_eq(o.from_bytes(GOLDEN_SNAP.hex_decode()), PB.PB_ERR.NO_ERRORS)
+	assert_false(o.get_snapshot().has_own_position(), "old snapshot leaves own_position unset")
+
+
+func test_board_portal_list_m100_range_round_trip_matches_go() -> void:
+	var m = PB.ServerMessage.new()
+	var listing = m.new_board_portal_list()
+	listing.add_dungeons().set_dungeon_id("hollowmere_vault")
+	var entry = listing.add_portals()
+	entry.set_portal_id(7)
+	entry.set_dungeon_id("hollowmere_vault")
+	entry.set_m100(100)
+	entry.set_base_level(10)
+	entry.set_content_level(10)
+	entry.set_capacity(4)
+	entry.set_admitted_count(1)
+	entry.set_expire_tick(2400)
+	entry.set_instance(3)
+	listing.set_m100_min(80)
+	listing.set_m100_max(120)
+	assert_eq(m.to_bytes().hex_encode(), GOLDEN_BOARD_PORTAL_LIST_RANGE, "encodes like Go")
+	var d = PB.ServerMessage.new()
+	assert_eq(d.from_bytes(GOLDEN_BOARD_PORTAL_LIST_RANGE.hex_decode()), PB.PB_ERR.NO_ERRORS)
+	var got = d.get_board_portal_list()
+	assert_eq(got.get_m100_min(), 80)
+	assert_eq(got.get_m100_max(), 120)
