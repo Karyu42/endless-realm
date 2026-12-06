@@ -31,6 +31,39 @@
       "interval_ticks": 40
     },
     {
+      "id": "boar_burst",
+      "type": "fan",
+      "count": 3,
+      "spread_deg": 30,
+      "aim": "aimed",
+      "start_angle_deg": 0,
+      "speed": 7.0,
+      "range": 7.0,
+      "size": "M",
+      "damage_key": "burst",
+      "trigger": "ai_step"
+    },
+    {
+      "id": "reed_volley",
+      "type": "burst",
+      "repeats": 3,
+      "interval_ticks": 3,
+      "reaim": true,
+      "trigger": "ai_step",
+      "child": {
+        "type": "fan",
+        "count": 1,
+        "spread_deg": 0,
+        "aim": "aimed",
+        "start_angle_deg": 0,
+        "speed": 9.0,
+        "range": 9.0,
+        "size": "S",
+        "damage_key": "volley",
+        "trigger": "ai_step"
+      }
+    },
+    {
       "id": "warden_wickring",
       "type": "ring",
       "count": 16,
@@ -224,6 +257,57 @@
       "size": "M",
       "damage_key": "fan",
       "trigger": "timer"
+    },
+    {
+      "id": "harrier_quills",
+      "type": "line_drop",
+      "emit_interval_ticks": 2,
+      "emits": 6,
+      "angles_rel_heading_deg": [
+        90,
+        -90
+      ],
+      "aim": "heading",
+      "speed": 4.0,
+      "range": 4.0,
+      "size": "S",
+      "damage_key": "quill",
+      "trigger": "ai_step"
+    },
+    {
+      "id": "matron_tolling",
+      "type": "spiral",
+      "arms": 3,
+      "emit_interval_ticks": 3,
+      "rotate_per_emit_deg": 12,
+      "duration_ticks": 60,
+      "aim": "aimed",
+      "start_angle_deg": 0,
+      "speed": 4.5,
+      "range": 9.0,
+      "size": "M",
+      "damage_key": "spiral",
+      "trigger": "ai_step"
+    },
+    {
+      "id": "matron_peal",
+      "type": "burst",
+      "repeats": 2,
+      "interval_ticks": 10,
+      "reaim": true,
+      "trigger": "ai_step",
+      "child": {
+        "type": "fan",
+        "count": 7,
+        "spread_deg": 70,
+        "aim": "aimed",
+        "start_angle_deg": 0,
+        "speed": 7.0,
+        "range": 10.5,
+        "size": "M",
+        "damage_key": "fan",
+        "trigger": "ai_step"
+      }
     },
     {
       "id": "wick_burst",

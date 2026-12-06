@@ -2444,8 +2444,7 @@ func test_linger_death_ends_it() -> void:
 	var back := _host.add_local_player(null, token)
 	assert_eq(back, a)
 	_host.run_tick()
-	assert_true(_instance_of(a).is_hearth(), "no resume into a dead body: waits in the Hearth")
-	assert_eq(_sp(a).hp, 0, "a mid-window reconnect does not skip the wait")
+	_assert_unplaced_dead(a, "no resume into a dead body: unplaced until the deadline")
 	_ticks(LobbyHost.RESPAWN_DELAY_TICKS)
 	_assert_full_ready(a)
 
@@ -2872,6 +2871,22 @@ func _assert_full_ready(id: int) -> void:
 	assert_eq(p.instance.sim.ability_cooldown_ticks(p.sim_id), 0, "ability ready")
 
 
+## The Standard respawn stays full-ready after the arrival tick (not overwritten
+## by a leftover rejoin restore).
+func _assert_stays_full_ready(id: int, extra_ticks: int = 6) -> void:
+	_assert_full_ready(id)
+	for i in extra_ticks:
+		_host.run_tick()
+		_assert_full_ready(id)
+
+
+func _flood_rejoin_store() -> void:
+	for i in range(LobbyHost.MAX_ABILITY_STASH + 4):
+		_host._stash_ability("flood-%d" % i, {"id": 100000 + i, "cooldown": 0, "focus": 0.0,
+				"left_tick": 0, "progression": {}, "class_id": "", "hp": -1})
+	assert_eq(_host.ability_stash_size(), LobbyHost.MAX_ABILITY_STASH)
+
+
 func _assert_unplaced_dead(id: int, context: String = "") -> void:
 	var p := _host._find_player(id)
 	assert_not_null(p, context)
@@ -2910,12 +2925,12 @@ func test_offline_dead_is_ready_in_the_hearth_after_the_deadline() -> void:
 	_host.run_tick()
 	assert_eq(_host.death_events, 1)
 	var token := _host.remove_local_player(a)
-	# Mid-window rejoin lands in the Hearth still dead, then an instant
-	# Hearth logout must keep the deadline.
+	# Mid-window rejoin stays unplaced, then an instant logout must keep
+	# the deadline.
 	var mid := _host.add_local_player(null, token)
 	_host.run_tick()
-	assert_true(_instance_of(mid).is_hearth())
-	assert_eq(_sp(mid).hp, 0, "a mid-window reconnect does not skip the wait")
+	_assert_unplaced_dead(mid, "a mid-window reconnect does not skip the wait")
+	assert_true(_host._pending_respawns.is_empty(), "the pending record is dropped on the seat")
 	token = _host.remove_local_player(mid)
 	_host.run_tick()
 	assert_null(_host._find_player(mid))
@@ -2924,27 +2939,38 @@ func test_offline_dead_is_ready_in_the_hearth_after_the_deadline() -> void:
 	_host.run_tick()
 	_assert_full_ready(again)
 	assert_eq(_host.death_events, 1, "no second fee")
+	assert_eq(_host.respawns, 1)
+	assert_true(_host._pending_respawns.is_empty())
 
 
 func test_mid_window_reconnect_does_not_skip_the_wait() -> void:
 	_host = _new_host()
-	_host.add_local_player()
+	var other := _host.add_local_player()
 	var a := _host.add_local_player()
 	_host.run_tick()
 	_host.sim.get_player(a).hp = 0
 	_host.run_tick()
 	var died := _host.tick
+	var deadline := died + LobbyHost.RESPAWN_DELAY_TICKS
 	var token := _host.remove_local_player(a)
 	assert_eq(_host.add_local_player(null, token), a)
 	_host.run_tick()
-	assert_true(_instance_of(a).is_hearth())
-	assert_eq(_sp(a).hp, 0)
-	while _host.tick < died + LobbyHost.RESPAWN_DELAY_TICKS:
-		assert_eq(_sp(a).hp, 0, "still in the wait")
-		assert_true(_instance_of(a).is_hearth())
+	_assert_unplaced_dead(a, "a mid-window reconnect is not seated until the deadline")
+	assert_false(_visible_to(other, a), "absent from every world_view")
+	assert_true(_host._pending_respawns.is_empty(), "the pending record is dropped on the seat")
+	var view := _host.world_view(a)
+	assert_eq(view.player_hp, 0, "death-screen view")
+	var seq0: int = _host._find_player(a).seq
+	_host.submit_local_input(a, InputIntent.from_raw(seq0 + 1, 1.0, 0.0, 0.0, true, false, 0, 0, true))
+	_host.run_tick()
+	_assert_unplaced_dead(a, "inputs are ignored while unplaced")
+	while _host.tick < deadline:
+		_assert_unplaced_dead(a, "still in the wait")
 		_host.run_tick()
 	_assert_full_ready(a)
 	assert_eq(_host.death_events, 1)
+	assert_eq(_host.respawns, 1)
+	assert_true(_host._pending_respawns.is_empty())
 
 
 func test_reconnect_after_the_deadline_respawns_at_once() -> void:
@@ -3020,12 +3046,14 @@ func test_collapse_then_mid_window_rejoin_does_not_skip_the_wait() -> void:
 	var back := _host.add_local_player(null, token)
 	_host.run_tick()
 	assert_gt(back, 0)
-	assert_true(_instance_of(back).is_hearth())
-	assert_eq(_sp(back).hp, 0, "a mid-window rejoin still waits")
+	_assert_unplaced_dead(back, "a mid-window rejoin still waits, unplaced")
 	assert_eq(_host._find_player(back).respawn_tick, deadline)
+	assert_true(_host._pending_respawns.is_empty(), "the pending record is dropped on the seat")
 	_ticks(deadline - _host.tick)
 	_assert_full_ready(back)
 	assert_eq(_host.death_events, 1)
+	assert_eq(_host.respawns, 1)
+	assert_true(_host._pending_respawns.is_empty())
 
 
 func test_pending_respawn_survives_rejoin_store_eviction() -> void:
@@ -3048,12 +3076,181 @@ func test_pending_respawn_survives_rejoin_store_eviction() -> void:
 	var back := _host.add_local_player(null, token)
 	_host.run_tick()
 	assert_gt(back, 0, "the token still rejoins")
-	assert_true(_instance_of(back).is_hearth())
-	assert_eq(_sp(back).hp, 0, "the original wait is not skipped")
+	_assert_unplaced_dead(back, "the original wait is not skipped")
 	assert_eq(_host._find_player(back).respawn_tick, deadline)
+	assert_true(_host._pending_respawns.is_empty(), "the pending record is dropped on the seat")
 	_ticks(deadline - _host.tick)
 	_assert_full_ready(back)
 	assert_eq(_host.death_events, 1)
+	assert_eq(_host.respawns, 1)
+	assert_true(_host._pending_respawns.is_empty())
+
+
+func test_stash_rejoin_clears_pending_respawn_and_later_evicted_rejoin_still_waits() -> void:
+	_host = _new_host()
+	_host.add_local_player()
+	var a := _host.add_local_player()
+	_host.run_tick()
+	_host.sim.get_player(a).hp = 0
+	_host.run_tick()
+	assert_eq(_host.death_events, 1)
+	var deadline := _host._find_player(a).death_event_tick + LobbyHost.RESPAWN_DELAY_TICKS
+	var token := _host.remove_local_player(a)
+	_host.run_tick()
+	assert_false(_host._pending_respawns.is_empty())
+	var back := _host.add_local_player(null, token)
+	_host.run_tick()
+	assert_eq(back, a)
+	_assert_unplaced_dead(a, "stash rejoin still waits")
+	assert_true(_host._pending_respawns.is_empty(), "no pending record after the stash seat")
+	_ticks(deadline - _host.tick)
+	_assert_full_ready(a)
+	assert_eq(_host.respawns, 1, "one respawn is counted once")
+	assert_true(_host._pending_respawns.is_empty())
+	# A later Wilds death, logout and evicted-token rejoin still waits out the new deadline.
+	# One tick while living clears the prior death-event mark.
+	_host.run_tick()
+	_place_in_wilds(a, 8.0, 8.0)
+	_sp(a).hp = 0
+	_host.run_tick()
+	assert_eq(_host.death_events, 2)
+	deadline = _host._find_player(a).death_event_tick + LobbyHost.RESPAWN_DELAY_TICKS
+	token = _host.remove_local_player(a)
+	_host.run_tick()
+	for i in range(LobbyHost.MAX_ABILITY_STASH + 4):
+		_host._stash_ability("flood-%d" % i, {"id": 100000 + i, "cooldown": 0, "focus": 0.0,
+				"left_tick": 0, "progression": {}, "class_id": "", "hp": -1})
+	assert_eq(_host.ability_stash_size(), LobbyHost.MAX_ABILITY_STASH)
+	assert_lt(_host.tick, deadline, "still inside the wait")
+	back = _host.add_local_player(null, token)
+	_host.run_tick()
+	assert_gt(back, 0, "the token still rejoins")
+	_assert_unplaced_dead(back, "an evicted-token rejoin still waits")
+	assert_eq(_host._find_player(back).respawn_tick, deadline)
+	assert_true(_host._pending_respawns.is_empty())
+	_ticks(deadline - _host.tick)
+	_assert_full_ready(back)
+	assert_eq(_host.death_events, 2)
+	assert_eq(_host.respawns, 2)
+	assert_true(_host._pending_respawns.is_empty())
+
+
+func test_stash_rejoin_stays_full_ready_and_keeps_progression() -> void:
+	_host = _new_host()
+	_host.add_local_player()
+	var a := _host.add_local_player()
+	_host.run_tick()
+	_host.sim.get_player(a).level = 7
+	_host.sim.get_player(a).xp_tenths = 1234
+	_host.sim.get_player(a).hp = 0
+	_host.run_tick()
+	var deadline := _host._find_player(a).death_event_tick + LobbyHost.RESPAWN_DELAY_TICKS
+	var token := _host.remove_local_player(a)
+	_host.run_tick()
+	var back := _host.add_local_player(null, token)
+	_host.run_tick()
+	assert_eq(back, a)
+	_assert_unplaced_dead(a)
+	var view := _host.world_view(a)
+	var expected_max := _host._class_max_hp(_host._find_player(a).class_id, 7)
+	assert_eq(view.player_max_hp, expected_max, "death screen uses the class max HP")
+	_ticks(deadline - _host.tick)
+	_assert_stays_full_ready(a, 6)
+	assert_eq(_sp(a).level, 7, "level survives the respawn")
+	assert_eq(_sp(a).xp_tenths, 1234, "XP survives the respawn")
+	assert_eq(_host.respawns, 1)
+
+
+func test_evicted_token_rejoin_stays_full_ready() -> void:
+	_host = _new_host()
+	var portal := _open_portal()
+	var a := _join_near_portal(portal)
+	_enter(a, portal)
+	_ticks(2)
+	_sp(a).hp = 0
+	_host.run_tick()
+	var deadline := _host._find_player(a).death_event_tick + LobbyHost.RESPAWN_DELAY_TICKS
+	var token := _host.remove_local_player(a)
+	_host.run_tick()
+	_flood_rejoin_store()
+	assert_lt(_host.tick, deadline)
+	var back := _host.add_local_player(null, token)
+	_host.run_tick()
+	_assert_unplaced_dead(back)
+	_ticks(deadline - _host.tick)
+	_assert_stays_full_ready(back, 6)
+	assert_eq(_host.respawns, 1)
+
+
+func test_class_change_mid_wait_stays_full_ready() -> void:
+	_host = _new_host()
+	_host.add_local_player()
+	var a := _host.add_local_player("thornguard")
+	_host.run_tick()
+	_host.sim.get_player(a).hp = 0
+	_host.run_tick()
+	var deadline := _host._find_player(a).death_event_tick + LobbyHost.RESPAWN_DELAY_TICKS
+	var token := _host.remove_local_player(a)
+	_host.run_tick()
+	assert_eq(_host.add_local_player("gleamwright", token), a)
+	_host.run_tick()
+	_assert_unplaced_dead(a)
+	_ticks(deadline - _host.tick)
+	_assert_stays_full_ready(a, 6)
+	assert_eq(_sp(a).class_id, "gleamwright")
+	assert_eq(_host.respawns, 1)
+
+
+func test_rejoin_at_the_deadline_tick_respawns_at_once() -> void:
+	_host = _new_host()
+	_host.add_local_player()
+	var a := _host.add_local_player()
+	_host.run_tick()
+	_host.sim.get_player(a).hp = 0
+	_host.run_tick()
+	var deadline := _host._find_player(a).death_event_tick + LobbyHost.RESPAWN_DELAY_TICKS
+	var token := _host.remove_local_player(a)
+	_host.run_tick()
+	_ticks(deadline - 1 - _host.tick)
+	assert_eq(_host.tick, deadline - 1)
+	# On the deadline tick, before that tick's respawn pass, a rejoin arrives
+	# in the Hearth at once (not unplaced).
+	_host.tick = deadline
+	var back := _host.add_local_player(null, token)
+	assert_gt(back, 0)
+	assert_false(_host._find_player(back).is_unplaced(), "a rejoin on the deadline tick is not unplaced")
+	assert_true(_instance_of(back).is_hearth())
+	_host.run_tick()
+	_assert_full_ready(back)
+	assert_eq(_host.death_events, 1)
+
+
+func test_failed_pending_seat_keeps_the_record() -> void:
+	_host = _new_host()
+	var portal := _open_portal()
+	var a := _join_near_portal(portal)
+	_enter(a, portal)
+	_ticks(2)
+	_sp(a).hp = 0
+	_host.run_tick()
+	var deadline := _host._find_player(a).death_event_tick + LobbyHost.RESPAWN_DELAY_TICKS
+	var token := _host.remove_local_player(a)
+	_host.run_tick()
+	_flood_rejoin_store()
+	_ticks(deadline - _host.tick)
+	var identity := "local:" + token
+	assert_true(_host._pending_respawns.has(identity), "the deadline left a ready record")
+	_host.refuse_next_hearth_seat = true
+	var refused := _host.add_local_player(null, token)
+	assert_eq(refused, -1, "a refused Hearth seat does not become a fresh join")
+	assert_true(_host._pending_respawns.has(identity), "the pending record is kept when the seat fails")
+	assert_false(_host.refuse_next_hearth_seat)
+	var back := _host.add_local_player(null, token)
+	assert_gt(back, 0)
+	_host.run_tick()
+	_assert_full_ready(back)
+	assert_true(_host._pending_respawns.is_empty())
+	assert_eq(_host.respawns, 1)
 
 
 func test_practice_linger_end_keeps_the_entry_hp() -> void:

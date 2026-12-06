@@ -26,11 +26,13 @@ static func load_from(data_dir: String) -> DataCatalog:
 	cat.classes = {}
 	cat.abilities = {}
 	cat.dungeons = {}
+	cat.weapons = {}
 	cat.wilds_elites = []
 	cat._load_patterns(data_dir.path_join("patterns.json"))
 	cat._load_enemies(data_dir.path_join("enemies.json"))
 	cat._load_classes(data_dir.path_join("classes.json"))
 	cat._load_abilities(data_dir.path_join("abilities.json"))
+	cat._load_weapons(data_dir.path_join("weapons.json"))
 	cat._load_dungeons(data_dir.path_join("dungeons"))
 	cat._load_wilds(data_dir.path_join("wilds.json"))
 	cat.scaling = SimScaling.from_json(DataCatalog._read_json(data_dir.path_join("scaling.json")))
@@ -55,6 +57,7 @@ var enemies: Dictionary = {} # String -> EnemyDef
 var classes: Dictionary = {} # String -> ClassDef
 var abilities: Dictionary = {} # String -> AbilityDef
 var dungeons: Dictionary = {} # String -> DungeonDef
+var weapons: Dictionary = {} # String -> WeaponDef (data/weapons.json)
 ## Packed Wilds elite rows from data/wilds.json (lairs, respawn, found portals).
 var wilds_elites: Array = []
 var scaling: SimScaling = SimScaling.new()
@@ -115,6 +118,10 @@ func ability(id: String) -> AbilityDef:
 	return abilities.get(id, null) as AbilityDef
 
 
+func weapon(id: String) -> WeaponDef:
+	return weapons.get(id, null) as WeaponDef
+
+
 func dungeon(id: String) -> DungeonDef:
 	return dungeons.get(id, null) as DungeonDef
 
@@ -156,6 +163,21 @@ func _load_classes(path: String) -> void:
 				var c := ClassDef.from_json(item)
 				if c.id != "":
 					classes[c.id] = c
+
+
+func _load_weapons(path: String) -> void:
+	var d := _read_json(path)
+	if d.is_empty():
+		return
+	var list: Variant = d.get("weapons", [])
+	if list is Array:
+		for item in list:
+			if item is Dictionary:
+				var w := WeaponDef.from_json(item)
+				if w.id != "":
+					for problem in w.problems():
+						push_error("weapons.json: %s" % problem)
+					weapons[w.id] = w
 
 
 func _load_abilities(path: String) -> void:
@@ -229,15 +251,15 @@ func unknown_reference_ids() -> PackedStringArray:
 				if not seen.has(row):
 					ids.append(row)
 					seen[row] = true
-	var weapons: Dictionary = loot.weapons if loot != null else {}
+	var loot_weapons: Dictionary = loot.weapons if loot != null else {}
 	var weapon_ids: Dictionary = {}
-	for cid in weapons.keys():
+	for cid in loot_weapons.keys():
 		var class_key: String = String(cid)
 		if not classes.has(class_key):
 			if not seen.has(class_key):
 				ids.append(class_key)
 				seen[class_key] = true
-		var w: Variant = weapons[cid]
+		var w: Variant = loot_weapons[cid]
 		if w is Dictionary:
 			var wid: String = String(w.get("id", ""))
 			if wid != "":
