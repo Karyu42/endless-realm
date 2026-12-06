@@ -45,6 +45,7 @@ static func fill_world(snap: WorldSnapshot, proto_snap, catalog: DataCatalog) ->
 		portals.append(portal_from_state(state, admitted, catalog))
 	snap.portals = portals
 	_fill_zone_fields(snap, proto_snap)
+	TelegraphDecode.fill(snap, proto_snap, catalog)
 
 
 ## When a snapshot has more portals than the cap, keep exits and this
@@ -208,3 +209,28 @@ static func instances_from_list(listing) -> Array:
 	for info in listing.get_instances():
 		out.append(instance_from_info(info))
 	return out
+
+
+## BoardPortalList (Hearth board): the dungeons that can be opened and the
+## live board entrances, as plain dictionaries.
+static func board_list_from_proto(listing) -> Dictionary:
+	var dungeons: Array[String] = []
+	var portals: Array[Dictionary] = []
+	if listing != null:
+		for choice in listing.get_dungeons():
+			dungeons.append(String(choice.get_dungeon_id()))
+		for e in listing.get_portals():
+			portals.append({
+				"portal_id": int(e.get_portal_id()),
+				"dungeon_id": String(e.get_dungeon_id()),
+				"m100": int(e.get_m100()),
+				"base_level": int(e.get_base_level()),
+				"content_level": int(e.get_content_level()),
+				"capacity": int(e.get_capacity()),
+				"admitted_count": int(e.get_admitted_count()),
+				"closed": bool(e.get_closed()),
+				"found": bool(e.get_found()),
+				"expire_tick": int(e.get_expire_tick()),
+				"instance": int(e.get_instance()),
+			})
+	return {"dungeons": dungeons, "portals": portals}

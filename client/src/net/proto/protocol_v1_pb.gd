@@ -1165,6 +1165,19 @@ class Snapshot:
 		service.field = __gate_ready_tick
 		data[__gate_ready_tick.tag] = service
 		
+		var __telegraphs_default: Array[Telegraph] = []
+		__telegraphs = PBField.new("telegraphs", PB_DATA_TYPE.MESSAGE, PB_RULE.REPEATED, 9, true, __telegraphs_default)
+		service = PBServiceField.new()
+		service.field = __telegraphs
+		service.func_ref = Callable(self, "add_telegraphs")
+		data[__telegraphs.tag] = service
+		
+		__own_position = PBField.new("own_position", PB_DATA_TYPE.MESSAGE, PB_RULE.OPTIONAL, 10, true, DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE])
+		service = PBServiceField.new()
+		service.field = __own_position
+		service.func_ref = Callable(self, "new_own_position")
+		data[__own_position.tag] = service
+		
 	var data = {}
 	
 	var __tick: PBField
@@ -1260,6 +1273,1143 @@ class Snapshot:
 		__gate_ready_tick.value = DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32]
 	func set_gate_ready_tick(value : int) -> void:
 		__gate_ready_tick.value = value
+	
+	var __telegraphs: PBField
+	func get_telegraphs() -> Array[Telegraph]:
+		return __telegraphs.value
+	func clear_telegraphs() -> void:
+		data[9].state = PB_SERVICE_STATE.UNFILLED
+		__telegraphs.value.clear()
+	func add_telegraphs() -> Telegraph:
+		var element = Telegraph.new()
+		__telegraphs.value.append(element)
+		return element
+	
+	var __own_position: PBField
+	func has_own_position() -> bool:
+		if __own_position.value != null:
+			return true
+		return false
+	func get_own_position() -> OwnPosition:
+		return __own_position.value
+	func clear_own_position() -> void:
+		data[10].state = PB_SERVICE_STATE.UNFILLED
+		__own_position.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+	func new_own_position() -> OwnPosition:
+		__own_position.value = OwnPosition.new()
+		return __own_position.value
+	
+	func _to_string() -> String:
+		return PBPacker.message_to_string(data)
+		
+	func to_bytes() -> PackedByteArray:
+		return PBPacker.pack_message(data)
+		
+	func from_bytes(bytes : PackedByteArray, offset : int = 0, limit : int = -1) -> int:
+		var cur_limit = bytes.size()
+		if limit != -1:
+			cur_limit = limit
+		var result = PBPacker.unpack_message(data, bytes, offset, cur_limit)
+		if result == cur_limit:
+			if PBPacker.check_required(data):
+				if limit == -1:
+					return PB_ERR.NO_ERRORS
+			else:
+				return PB_ERR.REQUIRED_FIELDS
+		elif limit == -1 && result > 0:
+			return PB_ERR.PARSE_INCOMPLETE
+		return result
+	
+class OwnPosition:
+	func _init():
+		var service
+		
+		__x = PBField.new("x", PB_DATA_TYPE.FLOAT, PB_RULE.OPTIONAL, 1, true, DEFAULT_VALUES_3[PB_DATA_TYPE.FLOAT])
+		service = PBServiceField.new()
+		service.field = __x
+		data[__x.tag] = service
+		
+		__y = PBField.new("y", PB_DATA_TYPE.FLOAT, PB_RULE.OPTIONAL, 2, true, DEFAULT_VALUES_3[PB_DATA_TYPE.FLOAT])
+		service = PBServiceField.new()
+		service.field = __y
+		data[__y.tag] = service
+		
+	var data = {}
+	
+	var __x: PBField
+	func has_x() -> bool:
+		if __x.value != null:
+			return true
+		return false
+	func get_x() -> float:
+		return __x.value
+	func clear_x() -> void:
+		data[1].state = PB_SERVICE_STATE.UNFILLED
+		__x.value = DEFAULT_VALUES_3[PB_DATA_TYPE.FLOAT]
+	func set_x(value : float) -> void:
+		__x.value = value
+	
+	var __y: PBField
+	func has_y() -> bool:
+		if __y.value != null:
+			return true
+		return false
+	func get_y() -> float:
+		return __y.value
+	func clear_y() -> void:
+		data[2].state = PB_SERVICE_STATE.UNFILLED
+		__y.value = DEFAULT_VALUES_3[PB_DATA_TYPE.FLOAT]
+	func set_y(value : float) -> void:
+		__y.value = value
+	
+	func _to_string() -> String:
+		return PBPacker.message_to_string(data)
+		
+	func to_bytes() -> PackedByteArray:
+		return PBPacker.pack_message(data)
+		
+	func from_bytes(bytes : PackedByteArray, offset : int = 0, limit : int = -1) -> int:
+		var cur_limit = bytes.size()
+		if limit != -1:
+			cur_limit = limit
+		var result = PBPacker.unpack_message(data, bytes, offset, cur_limit)
+		if result == cur_limit:
+			if PBPacker.check_required(data):
+				if limit == -1:
+					return PB_ERR.NO_ERRORS
+			else:
+				return PB_ERR.REQUIRED_FIELDS
+		elif limit == -1 && result > 0:
+			return PB_ERR.PARSE_INCOMPLETE
+		return result
+	
+class Telegraph:
+	func _init():
+		var service
+		
+		__beam = PBField.new("beam", PB_DATA_TYPE.MESSAGE, PB_RULE.OPTIONAL, 1, true, DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE])
+		service = PBServiceField.new()
+		service.field = __beam
+		service.func_ref = Callable(self, "new_beam")
+		data[__beam.tag] = service
+		
+		__echo = PBField.new("echo", PB_DATA_TYPE.MESSAGE, PB_RULE.OPTIONAL, 2, true, DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE])
+		service = PBServiceField.new()
+		service.field = __echo
+		service.func_ref = Callable(self, "new_echo")
+		data[__echo.tag] = service
+		
+		__wall = PBField.new("wall", PB_DATA_TYPE.MESSAGE, PB_RULE.OPTIONAL, 3, true, DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE])
+		service = PBServiceField.new()
+		service.field = __wall
+		service.func_ref = Callable(self, "new_wall")
+		data[__wall.tag] = service
+		
+		__cell = PBField.new("cell", PB_DATA_TYPE.MESSAGE, PB_RULE.OPTIONAL, 4, true, DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE])
+		service = PBServiceField.new()
+		service.field = __cell
+		service.func_ref = Callable(self, "new_cell")
+		data[__cell.tag] = service
+		
+		__tether = PBField.new("tether", PB_DATA_TYPE.MESSAGE, PB_RULE.OPTIONAL, 5, true, DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE])
+		service = PBServiceField.new()
+		service.field = __tether
+		service.func_ref = Callable(self, "new_tether")
+		data[__tether.tag] = service
+		
+	var data = {}
+	
+	enum BodyCase {
+		BODY_NOT_SET = 0,
+		BEAM = 1,
+		ECHO = 2,
+		WALL = 3,
+		CELL = 4,
+		TETHER = 5,
+	}
+	var _body_case: int = 0
+
+	var __beam: PBField
+	func has_beam() -> bool:
+		return data[1].state == PB_SERVICE_STATE.FILLED
+	func get_beam() -> BeamTelegraph:
+		return __beam.value
+	func clear_beam() -> void:
+		data[1].state = PB_SERVICE_STATE.UNFILLED
+		__beam.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+	func new_beam() -> BeamTelegraph:
+		data[1].state = PB_SERVICE_STATE.FILLED
+		_body_case = 1
+		__echo.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[2].state = PB_SERVICE_STATE.UNFILLED
+		__wall.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[3].state = PB_SERVICE_STATE.UNFILLED
+		__cell.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[4].state = PB_SERVICE_STATE.UNFILLED
+		__tether.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[5].state = PB_SERVICE_STATE.UNFILLED
+		__beam.value = BeamTelegraph.new()
+		return __beam.value
+	
+	var __echo: PBField
+	func has_echo() -> bool:
+		return data[2].state == PB_SERVICE_STATE.FILLED
+	func get_echo() -> EchoTelegraph:
+		return __echo.value
+	func clear_echo() -> void:
+		data[2].state = PB_SERVICE_STATE.UNFILLED
+		__echo.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+	func new_echo() -> EchoTelegraph:
+		__beam.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[1].state = PB_SERVICE_STATE.UNFILLED
+		data[2].state = PB_SERVICE_STATE.FILLED
+		_body_case = 2
+		__wall.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[3].state = PB_SERVICE_STATE.UNFILLED
+		__cell.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[4].state = PB_SERVICE_STATE.UNFILLED
+		__tether.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[5].state = PB_SERVICE_STATE.UNFILLED
+		__echo.value = EchoTelegraph.new()
+		return __echo.value
+	
+	var __wall: PBField
+	func has_wall() -> bool:
+		return data[3].state == PB_SERVICE_STATE.FILLED
+	func get_wall() -> WallTelegraph:
+		return __wall.value
+	func clear_wall() -> void:
+		data[3].state = PB_SERVICE_STATE.UNFILLED
+		__wall.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+	func new_wall() -> WallTelegraph:
+		__beam.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[1].state = PB_SERVICE_STATE.UNFILLED
+		__echo.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[2].state = PB_SERVICE_STATE.UNFILLED
+		data[3].state = PB_SERVICE_STATE.FILLED
+		_body_case = 3
+		__cell.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[4].state = PB_SERVICE_STATE.UNFILLED
+		__tether.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[5].state = PB_SERVICE_STATE.UNFILLED
+		__wall.value = WallTelegraph.new()
+		return __wall.value
+	
+	var __cell: PBField
+	func has_cell() -> bool:
+		return data[4].state == PB_SERVICE_STATE.FILLED
+	func get_cell() -> CellTelegraph:
+		return __cell.value
+	func clear_cell() -> void:
+		data[4].state = PB_SERVICE_STATE.UNFILLED
+		__cell.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+	func new_cell() -> CellTelegraph:
+		__beam.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[1].state = PB_SERVICE_STATE.UNFILLED
+		__echo.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[2].state = PB_SERVICE_STATE.UNFILLED
+		__wall.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[3].state = PB_SERVICE_STATE.UNFILLED
+		data[4].state = PB_SERVICE_STATE.FILLED
+		_body_case = 4
+		__tether.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[5].state = PB_SERVICE_STATE.UNFILLED
+		__cell.value = CellTelegraph.new()
+		return __cell.value
+	
+	var __tether: PBField
+	func has_tether() -> bool:
+		return data[5].state == PB_SERVICE_STATE.FILLED
+	func get_tether() -> TetherTelegraph:
+		return __tether.value
+	func clear_tether() -> void:
+		data[5].state = PB_SERVICE_STATE.UNFILLED
+		__tether.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+	func new_tether() -> TetherTelegraph:
+		__beam.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[1].state = PB_SERVICE_STATE.UNFILLED
+		__echo.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[2].state = PB_SERVICE_STATE.UNFILLED
+		__wall.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[3].state = PB_SERVICE_STATE.UNFILLED
+		__cell.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+		data[4].state = PB_SERVICE_STATE.UNFILLED
+		data[5].state = PB_SERVICE_STATE.FILLED
+		_body_case = 5
+		__tether.value = TetherTelegraph.new()
+		return __tether.value
+	
+	func get_body_case() -> int:
+		return _body_case
+	func _to_string() -> String:
+		return PBPacker.message_to_string(data)
+		
+	func to_bytes() -> PackedByteArray:
+		return PBPacker.pack_message(data)
+		
+	func from_bytes(bytes : PackedByteArray, offset : int = 0, limit : int = -1) -> int:
+		var cur_limit = bytes.size()
+		if limit != -1:
+			cur_limit = limit
+		var result = PBPacker.unpack_message(data, bytes, offset, cur_limit)
+		if result == cur_limit:
+			if PBPacker.check_required(data):
+				if limit == -1:
+					return PB_ERR.NO_ERRORS
+			else:
+				return PB_ERR.REQUIRED_FIELDS
+		elif limit == -1 && result > 0:
+			return PB_ERR.PARSE_INCOMPLETE
+		return result
+	
+class BeamTelegraph:
+	func _init():
+		var service
+		
+		__id = PBField.new("id", PB_DATA_TYPE.UINT64, PB_RULE.OPTIONAL, 1, true, DEFAULT_VALUES_3[PB_DATA_TYPE.UINT64])
+		service = PBServiceField.new()
+		service.field = __id
+		data[__id.tag] = service
+		
+		__source_id = PBField.new("source_id", PB_DATA_TYPE.UINT64, PB_RULE.OPTIONAL, 2, true, DEFAULT_VALUES_3[PB_DATA_TYPE.UINT64])
+		service = PBServiceField.new()
+		service.field = __source_id
+		data[__source_id.tag] = service
+		
+		__pattern_id = PBField.new("pattern_id", PB_DATA_TYPE.STRING, PB_RULE.OPTIONAL, 3, true, DEFAULT_VALUES_3[PB_DATA_TYPE.STRING])
+		service = PBServiceField.new()
+		service.field = __pattern_id
+		data[__pattern_id.tag] = service
+		
+		__x = PBField.new("x", PB_DATA_TYPE.FLOAT, PB_RULE.OPTIONAL, 4, true, DEFAULT_VALUES_3[PB_DATA_TYPE.FLOAT])
+		service = PBServiceField.new()
+		service.field = __x
+		data[__x.tag] = service
+		
+		__y = PBField.new("y", PB_DATA_TYPE.FLOAT, PB_RULE.OPTIONAL, 5, true, DEFAULT_VALUES_3[PB_DATA_TYPE.FLOAT])
+		service = PBServiceField.new()
+		service.field = __y
+		data[__y.tag] = service
+		
+		__theta0 = PBField.new("theta0", PB_DATA_TYPE.FLOAT, PB_RULE.OPTIONAL, 6, true, DEFAULT_VALUES_3[PB_DATA_TYPE.FLOAT])
+		service = PBServiceField.new()
+		service.field = __theta0
+		data[__theta0.tag] = service
+		
+		__spawn_tick = PBField.new("spawn_tick", PB_DATA_TYPE.UINT32, PB_RULE.OPTIONAL, 7, true, DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32])
+		service = PBServiceField.new()
+		service.field = __spawn_tick
+		data[__spawn_tick.tag] = service
+		
+	var data = {}
+	
+	var __id: PBField
+	func has_id() -> bool:
+		if __id.value != null:
+			return true
+		return false
+	func get_id() -> int:
+		return __id.value
+	func clear_id() -> void:
+		data[1].state = PB_SERVICE_STATE.UNFILLED
+		__id.value = DEFAULT_VALUES_3[PB_DATA_TYPE.UINT64]
+	func set_id(value : int) -> void:
+		__id.value = value
+	
+	var __source_id: PBField
+	func has_source_id() -> bool:
+		if __source_id.value != null:
+			return true
+		return false
+	func get_source_id() -> int:
+		return __source_id.value
+	func clear_source_id() -> void:
+		data[2].state = PB_SERVICE_STATE.UNFILLED
+		__source_id.value = DEFAULT_VALUES_3[PB_DATA_TYPE.UINT64]
+	func set_source_id(value : int) -> void:
+		__source_id.value = value
+	
+	var __pattern_id: PBField
+	func has_pattern_id() -> bool:
+		if __pattern_id.value != null:
+			return true
+		return false
+	func get_pattern_id() -> String:
+		return __pattern_id.value
+	func clear_pattern_id() -> void:
+		data[3].state = PB_SERVICE_STATE.UNFILLED
+		__pattern_id.value = DEFAULT_VALUES_3[PB_DATA_TYPE.STRING]
+	func set_pattern_id(value : String) -> void:
+		__pattern_id.value = value
+	
+	var __x: PBField
+	func has_x() -> bool:
+		if __x.value != null:
+			return true
+		return false
+	func get_x() -> float:
+		return __x.value
+	func clear_x() -> void:
+		data[4].state = PB_SERVICE_STATE.UNFILLED
+		__x.value = DEFAULT_VALUES_3[PB_DATA_TYPE.FLOAT]
+	func set_x(value : float) -> void:
+		__x.value = value
+	
+	var __y: PBField
+	func has_y() -> bool:
+		if __y.value != null:
+			return true
+		return false
+	func get_y() -> float:
+		return __y.value
+	func clear_y() -> void:
+		data[5].state = PB_SERVICE_STATE.UNFILLED
+		__y.value = DEFAULT_VALUES_3[PB_DATA_TYPE.FLOAT]
+	func set_y(value : float) -> void:
+		__y.value = value
+	
+	var __theta0: PBField
+	func has_theta0() -> bool:
+		if __theta0.value != null:
+			return true
+		return false
+	func get_theta0() -> float:
+		return __theta0.value
+	func clear_theta0() -> void:
+		data[6].state = PB_SERVICE_STATE.UNFILLED
+		__theta0.value = DEFAULT_VALUES_3[PB_DATA_TYPE.FLOAT]
+	func set_theta0(value : float) -> void:
+		__theta0.value = value
+	
+	var __spawn_tick: PBField
+	func has_spawn_tick() -> bool:
+		if __spawn_tick.value != null:
+			return true
+		return false
+	func get_spawn_tick() -> int:
+		return __spawn_tick.value
+	func clear_spawn_tick() -> void:
+		data[7].state = PB_SERVICE_STATE.UNFILLED
+		__spawn_tick.value = DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32]
+	func set_spawn_tick(value : int) -> void:
+		__spawn_tick.value = value
+	
+	func _to_string() -> String:
+		return PBPacker.message_to_string(data)
+		
+	func to_bytes() -> PackedByteArray:
+		return PBPacker.pack_message(data)
+		
+	func from_bytes(bytes : PackedByteArray, offset : int = 0, limit : int = -1) -> int:
+		var cur_limit = bytes.size()
+		if limit != -1:
+			cur_limit = limit
+		var result = PBPacker.unpack_message(data, bytes, offset, cur_limit)
+		if result == cur_limit:
+			if PBPacker.check_required(data):
+				if limit == -1:
+					return PB_ERR.NO_ERRORS
+			else:
+				return PB_ERR.REQUIRED_FIELDS
+		elif limit == -1 && result > 0:
+			return PB_ERR.PARSE_INCOMPLETE
+		return result
+	
+class EchoTelegraph:
+	func _init():
+		var service
+		
+		__source_id = PBField.new("source_id", PB_DATA_TYPE.UINT64, PB_RULE.OPTIONAL, 1, true, DEFAULT_VALUES_3[PB_DATA_TYPE.UINT64])
+		service = PBServiceField.new()
+		service.field = __source_id
+		data[__source_id.tag] = service
+		
+		__pattern_id = PBField.new("pattern_id", PB_DATA_TYPE.STRING, PB_RULE.OPTIONAL, 2, true, DEFAULT_VALUES_3[PB_DATA_TYPE.STRING])
+		service = PBServiceField.new()
+		service.field = __pattern_id
+		data[__pattern_id.tag] = service
+		
+		__fire_tick = PBField.new("fire_tick", PB_DATA_TYPE.UINT32, PB_RULE.OPTIONAL, 3, true, DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32])
+		service = PBServiceField.new()
+		service.field = __fire_tick
+		data[__fire_tick.tag] = service
+		
+		var __origins_default: Array[float] = []
+		__origins = PBField.new("origins", PB_DATA_TYPE.FLOAT, PB_RULE.REPEATED, 4, true, __origins_default)
+		service = PBServiceField.new()
+		service.field = __origins
+		data[__origins.tag] = service
+		
+		var __angles_default: Array[float] = []
+		__angles = PBField.new("angles", PB_DATA_TYPE.FLOAT, PB_RULE.REPEATED, 5, true, __angles_default)
+		service = PBServiceField.new()
+		service.field = __angles
+		data[__angles.tag] = service
+		
+	var data = {}
+	
+	var __source_id: PBField
+	func has_source_id() -> bool:
+		if __source_id.value != null:
+			return true
+		return false
+	func get_source_id() -> int:
+		return __source_id.value
+	func clear_source_id() -> void:
+		data[1].state = PB_SERVICE_STATE.UNFILLED
+		__source_id.value = DEFAULT_VALUES_3[PB_DATA_TYPE.UINT64]
+	func set_source_id(value : int) -> void:
+		__source_id.value = value
+	
+	var __pattern_id: PBField
+	func has_pattern_id() -> bool:
+		if __pattern_id.value != null:
+			return true
+		return false
+	func get_pattern_id() -> String:
+		return __pattern_id.value
+	func clear_pattern_id() -> void:
+		data[2].state = PB_SERVICE_STATE.UNFILLED
+		__pattern_id.value = DEFAULT_VALUES_3[PB_DATA_TYPE.STRING]
+	func set_pattern_id(value : String) -> void:
+		__pattern_id.value = value
+	
+	var __fire_tick: PBField
+	func has_fire_tick() -> bool:
+		if __fire_tick.value != null:
+			return true
+		return false
+	func get_fire_tick() -> int:
+		return __fire_tick.value
+	func clear_fire_tick() -> void:
+		data[3].state = PB_SERVICE_STATE.UNFILLED
+		__fire_tick.value = DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32]
+	func set_fire_tick(value : int) -> void:
+		__fire_tick.value = value
+	
+	var __origins: PBField
+	func get_origins() -> Array[float]:
+		return __origins.value
+	func clear_origins() -> void:
+		data[4].state = PB_SERVICE_STATE.UNFILLED
+		__origins.value.clear()
+	func add_origins(value : float) -> void:
+		__origins.value.append(value)
+	
+	var __angles: PBField
+	func get_angles() -> Array[float]:
+		return __angles.value
+	func clear_angles() -> void:
+		data[5].state = PB_SERVICE_STATE.UNFILLED
+		__angles.value.clear()
+	func add_angles(value : float) -> void:
+		__angles.value.append(value)
+	
+	func _to_string() -> String:
+		return PBPacker.message_to_string(data)
+		
+	func to_bytes() -> PackedByteArray:
+		return PBPacker.pack_message(data)
+		
+	func from_bytes(bytes : PackedByteArray, offset : int = 0, limit : int = -1) -> int:
+		var cur_limit = bytes.size()
+		if limit != -1:
+			cur_limit = limit
+		var result = PBPacker.unpack_message(data, bytes, offset, cur_limit)
+		if result == cur_limit:
+			if PBPacker.check_required(data):
+				if limit == -1:
+					return PB_ERR.NO_ERRORS
+			else:
+				return PB_ERR.REQUIRED_FIELDS
+		elif limit == -1 && result > 0:
+			return PB_ERR.PARSE_INCOMPLETE
+		return result
+	
+enum TelegraphSide {
+	UNSPECIFIED = 0,
+	NORTH = 1,
+	WEST = 2
+}
+
+class WallTelegraph:
+	func _init():
+		var service
+		
+		__emission_id = PBField.new("emission_id", PB_DATA_TYPE.UINT64, PB_RULE.OPTIONAL, 1, true, DEFAULT_VALUES_3[PB_DATA_TYPE.UINT64])
+		service = PBServiceField.new()
+		service.field = __emission_id
+		data[__emission_id.tag] = service
+		
+		__source_id = PBField.new("source_id", PB_DATA_TYPE.UINT64, PB_RULE.OPTIONAL, 2, true, DEFAULT_VALUES_3[PB_DATA_TYPE.UINT64])
+		service = PBServiceField.new()
+		service.field = __source_id
+		data[__source_id.tag] = service
+		
+		__pattern_id = PBField.new("pattern_id", PB_DATA_TYPE.STRING, PB_RULE.OPTIONAL, 3, true, DEFAULT_VALUES_3[PB_DATA_TYPE.STRING])
+		service = PBServiceField.new()
+		service.field = __pattern_id
+		data[__pattern_id.tag] = service
+		
+		__spawn_tick = PBField.new("spawn_tick", PB_DATA_TYPE.UINT32, PB_RULE.OPTIONAL, 4, true, DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32])
+		service = PBServiceField.new()
+		service.field = __spawn_tick
+		data[__spawn_tick.tag] = service
+		
+		__emit_tick = PBField.new("emit_tick", PB_DATA_TYPE.UINT32, PB_RULE.OPTIONAL, 5, true, DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32])
+		service = PBServiceField.new()
+		service.field = __emit_tick
+		data[__emit_tick.tag] = service
+		
+		__side = PBField.new("side", PB_DATA_TYPE.ENUM, PB_RULE.OPTIONAL, 6, true, DEFAULT_VALUES_3[PB_DATA_TYPE.ENUM])
+		service = PBServiceField.new()
+		service.field = __side
+		data[__side.tag] = service
+		
+		__gap_c = PBField.new("gap_c", PB_DATA_TYPE.FLOAT, PB_RULE.OPTIONAL, 7, true, DEFAULT_VALUES_3[PB_DATA_TYPE.FLOAT])
+		service = PBServiceField.new()
+		service.field = __gap_c
+		data[__gap_c.tag] = service
+		
+		__x = PBField.new("x", PB_DATA_TYPE.FLOAT, PB_RULE.OPTIONAL, 8, true, DEFAULT_VALUES_3[PB_DATA_TYPE.FLOAT])
+		service = PBServiceField.new()
+		service.field = __x
+		data[__x.tag] = service
+		
+		__y = PBField.new("y", PB_DATA_TYPE.FLOAT, PB_RULE.OPTIONAL, 9, true, DEFAULT_VALUES_3[PB_DATA_TYPE.FLOAT])
+		service = PBServiceField.new()
+		service.field = __y
+		data[__y.tag] = service
+		
+	var data = {}
+	
+	var __emission_id: PBField
+	func has_emission_id() -> bool:
+		if __emission_id.value != null:
+			return true
+		return false
+	func get_emission_id() -> int:
+		return __emission_id.value
+	func clear_emission_id() -> void:
+		data[1].state = PB_SERVICE_STATE.UNFILLED
+		__emission_id.value = DEFAULT_VALUES_3[PB_DATA_TYPE.UINT64]
+	func set_emission_id(value : int) -> void:
+		__emission_id.value = value
+	
+	var __source_id: PBField
+	func has_source_id() -> bool:
+		if __source_id.value != null:
+			return true
+		return false
+	func get_source_id() -> int:
+		return __source_id.value
+	func clear_source_id() -> void:
+		data[2].state = PB_SERVICE_STATE.UNFILLED
+		__source_id.value = DEFAULT_VALUES_3[PB_DATA_TYPE.UINT64]
+	func set_source_id(value : int) -> void:
+		__source_id.value = value
+	
+	var __pattern_id: PBField
+	func has_pattern_id() -> bool:
+		if __pattern_id.value != null:
+			return true
+		return false
+	func get_pattern_id() -> String:
+		return __pattern_id.value
+	func clear_pattern_id() -> void:
+		data[3].state = PB_SERVICE_STATE.UNFILLED
+		__pattern_id.value = DEFAULT_VALUES_3[PB_DATA_TYPE.STRING]
+	func set_pattern_id(value : String) -> void:
+		__pattern_id.value = value
+	
+	var __spawn_tick: PBField
+	func has_spawn_tick() -> bool:
+		if __spawn_tick.value != null:
+			return true
+		return false
+	func get_spawn_tick() -> int:
+		return __spawn_tick.value
+	func clear_spawn_tick() -> void:
+		data[4].state = PB_SERVICE_STATE.UNFILLED
+		__spawn_tick.value = DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32]
+	func set_spawn_tick(value : int) -> void:
+		__spawn_tick.value = value
+	
+	var __emit_tick: PBField
+	func has_emit_tick() -> bool:
+		if __emit_tick.value != null:
+			return true
+		return false
+	func get_emit_tick() -> int:
+		return __emit_tick.value
+	func clear_emit_tick() -> void:
+		data[5].state = PB_SERVICE_STATE.UNFILLED
+		__emit_tick.value = DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32]
+	func set_emit_tick(value : int) -> void:
+		__emit_tick.value = value
+	
+	var __side: PBField
+	func has_side() -> bool:
+		if __side.value != null:
+			return true
+		return false
+	func get_side():
+		return __side.value
+	func clear_side() -> void:
+		data[6].state = PB_SERVICE_STATE.UNFILLED
+		__side.value = DEFAULT_VALUES_3[PB_DATA_TYPE.ENUM]
+	func set_side(value) -> void:
+		__side.value = value
+	
+	var __gap_c: PBField
+	func has_gap_c() -> bool:
+		if __gap_c.value != null:
+			return true
+		return false
+	func get_gap_c() -> float:
+		return __gap_c.value
+	func clear_gap_c() -> void:
+		data[7].state = PB_SERVICE_STATE.UNFILLED
+		__gap_c.value = DEFAULT_VALUES_3[PB_DATA_TYPE.FLOAT]
+	func set_gap_c(value : float) -> void:
+		__gap_c.value = value
+	
+	var __x: PBField
+	func has_x() -> bool:
+		if __x.value != null:
+			return true
+		return false
+	func get_x() -> float:
+		return __x.value
+	func clear_x() -> void:
+		data[8].state = PB_SERVICE_STATE.UNFILLED
+		__x.value = DEFAULT_VALUES_3[PB_DATA_TYPE.FLOAT]
+	func set_x(value : float) -> void:
+		__x.value = value
+	
+	var __y: PBField
+	func has_y() -> bool:
+		if __y.value != null:
+			return true
+		return false
+	func get_y() -> float:
+		return __y.value
+	func clear_y() -> void:
+		data[9].state = PB_SERVICE_STATE.UNFILLED
+		__y.value = DEFAULT_VALUES_3[PB_DATA_TYPE.FLOAT]
+	func set_y(value : float) -> void:
+		__y.value = value
+	
+	func _to_string() -> String:
+		return PBPacker.message_to_string(data)
+		
+	func to_bytes() -> PackedByteArray:
+		return PBPacker.pack_message(data)
+		
+	func from_bytes(bytes : PackedByteArray, offset : int = 0, limit : int = -1) -> int:
+		var cur_limit = bytes.size()
+		if limit != -1:
+			cur_limit = limit
+		var result = PBPacker.unpack_message(data, bytes, offset, cur_limit)
+		if result == cur_limit:
+			if PBPacker.check_required(data):
+				if limit == -1:
+					return PB_ERR.NO_ERRORS
+			else:
+				return PB_ERR.REQUIRED_FIELDS
+		elif limit == -1 && result > 0:
+			return PB_ERR.PARSE_INCOMPLETE
+		return result
+	
+class CellTelegraph:
+	func _init():
+		var service
+		
+		__id = PBField.new("id", PB_DATA_TYPE.UINT64, PB_RULE.OPTIONAL, 1, true, DEFAULT_VALUES_3[PB_DATA_TYPE.UINT64])
+		service = PBServiceField.new()
+		service.field = __id
+		data[__id.tag] = service
+		
+		__spawn_tick = PBField.new("spawn_tick", PB_DATA_TYPE.UINT32, PB_RULE.OPTIONAL, 2, true, DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32])
+		service = PBServiceField.new()
+		service.field = __spawn_tick
+		data[__spawn_tick.tag] = service
+		
+		__telegraph_ticks = PBField.new("telegraph_ticks", PB_DATA_TYPE.UINT32, PB_RULE.OPTIONAL, 3, true, DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32])
+		service = PBServiceField.new()
+		service.field = __telegraph_ticks
+		data[__telegraph_ticks.tag] = service
+		
+		__duration_ticks = PBField.new("duration_ticks", PB_DATA_TYPE.UINT32, PB_RULE.OPTIONAL, 4, true, DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32])
+		service = PBServiceField.new()
+		service.field = __duration_ticks
+		data[__duration_ticks.tag] = service
+		
+		__grid_cols = PBField.new("grid_cols", PB_DATA_TYPE.UINT32, PB_RULE.OPTIONAL, 5, true, DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32])
+		service = PBServiceField.new()
+		service.field = __grid_cols
+		data[__grid_cols.tag] = service
+		
+		__grid_rows = PBField.new("grid_rows", PB_DATA_TYPE.UINT32, PB_RULE.OPTIONAL, 6, true, DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32])
+		service = PBServiceField.new()
+		service.field = __grid_rows
+		data[__grid_rows.tag] = service
+		
+		__cell_size = PBField.new("cell_size", PB_DATA_TYPE.FLOAT, PB_RULE.OPTIONAL, 7, true, DEFAULT_VALUES_3[PB_DATA_TYPE.FLOAT])
+		service = PBServiceField.new()
+		service.field = __cell_size
+		data[__cell_size.tag] = service
+		
+		__x = PBField.new("x", PB_DATA_TYPE.FLOAT, PB_RULE.OPTIONAL, 8, true, DEFAULT_VALUES_3[PB_DATA_TYPE.FLOAT])
+		service = PBServiceField.new()
+		service.field = __x
+		data[__x.tag] = service
+		
+		__y = PBField.new("y", PB_DATA_TYPE.FLOAT, PB_RULE.OPTIONAL, 9, true, DEFAULT_VALUES_3[PB_DATA_TYPE.FLOAT])
+		service = PBServiceField.new()
+		service.field = __y
+		data[__y.tag] = service
+		
+		var __cells_default: Array[int] = []
+		__cells = PBField.new("cells", PB_DATA_TYPE.UINT32, PB_RULE.REPEATED, 10, true, __cells_default)
+		service = PBServiceField.new()
+		service.field = __cells
+		data[__cells.tag] = service
+		
+	var data = {}
+	
+	var __id: PBField
+	func has_id() -> bool:
+		if __id.value != null:
+			return true
+		return false
+	func get_id() -> int:
+		return __id.value
+	func clear_id() -> void:
+		data[1].state = PB_SERVICE_STATE.UNFILLED
+		__id.value = DEFAULT_VALUES_3[PB_DATA_TYPE.UINT64]
+	func set_id(value : int) -> void:
+		__id.value = value
+	
+	var __spawn_tick: PBField
+	func has_spawn_tick() -> bool:
+		if __spawn_tick.value != null:
+			return true
+		return false
+	func get_spawn_tick() -> int:
+		return __spawn_tick.value
+	func clear_spawn_tick() -> void:
+		data[2].state = PB_SERVICE_STATE.UNFILLED
+		__spawn_tick.value = DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32]
+	func set_spawn_tick(value : int) -> void:
+		__spawn_tick.value = value
+	
+	var __telegraph_ticks: PBField
+	func has_telegraph_ticks() -> bool:
+		if __telegraph_ticks.value != null:
+			return true
+		return false
+	func get_telegraph_ticks() -> int:
+		return __telegraph_ticks.value
+	func clear_telegraph_ticks() -> void:
+		data[3].state = PB_SERVICE_STATE.UNFILLED
+		__telegraph_ticks.value = DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32]
+	func set_telegraph_ticks(value : int) -> void:
+		__telegraph_ticks.value = value
+	
+	var __duration_ticks: PBField
+	func has_duration_ticks() -> bool:
+		if __duration_ticks.value != null:
+			return true
+		return false
+	func get_duration_ticks() -> int:
+		return __duration_ticks.value
+	func clear_duration_ticks() -> void:
+		data[4].state = PB_SERVICE_STATE.UNFILLED
+		__duration_ticks.value = DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32]
+	func set_duration_ticks(value : int) -> void:
+		__duration_ticks.value = value
+	
+	var __grid_cols: PBField
+	func has_grid_cols() -> bool:
+		if __grid_cols.value != null:
+			return true
+		return false
+	func get_grid_cols() -> int:
+		return __grid_cols.value
+	func clear_grid_cols() -> void:
+		data[5].state = PB_SERVICE_STATE.UNFILLED
+		__grid_cols.value = DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32]
+	func set_grid_cols(value : int) -> void:
+		__grid_cols.value = value
+	
+	var __grid_rows: PBField
+	func has_grid_rows() -> bool:
+		if __grid_rows.value != null:
+			return true
+		return false
+	func get_grid_rows() -> int:
+		return __grid_rows.value
+	func clear_grid_rows() -> void:
+		data[6].state = PB_SERVICE_STATE.UNFILLED
+		__grid_rows.value = DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32]
+	func set_grid_rows(value : int) -> void:
+		__grid_rows.value = value
+	
+	var __cell_size: PBField
+	func has_cell_size() -> bool:
+		if __cell_size.value != null:
+			return true
+		return false
+	func get_cell_size() -> float:
+		return __cell_size.value
+	func clear_cell_size() -> void:
+		data[7].state = PB_SERVICE_STATE.UNFILLED
+		__cell_size.value = DEFAULT_VALUES_3[PB_DATA_TYPE.FLOAT]
+	func set_cell_size(value : float) -> void:
+		__cell_size.value = value
+	
+	var __x: PBField
+	func has_x() -> bool:
+		if __x.value != null:
+			return true
+		return false
+	func get_x() -> float:
+		return __x.value
+	func clear_x() -> void:
+		data[8].state = PB_SERVICE_STATE.UNFILLED
+		__x.value = DEFAULT_VALUES_3[PB_DATA_TYPE.FLOAT]
+	func set_x(value : float) -> void:
+		__x.value = value
+	
+	var __y: PBField
+	func has_y() -> bool:
+		if __y.value != null:
+			return true
+		return false
+	func get_y() -> float:
+		return __y.value
+	func clear_y() -> void:
+		data[9].state = PB_SERVICE_STATE.UNFILLED
+		__y.value = DEFAULT_VALUES_3[PB_DATA_TYPE.FLOAT]
+	func set_y(value : float) -> void:
+		__y.value = value
+	
+	var __cells: PBField
+	func get_cells() -> Array[int]:
+		return __cells.value
+	func clear_cells() -> void:
+		data[10].state = PB_SERVICE_STATE.UNFILLED
+		__cells.value.clear()
+	func add_cells(value : int) -> void:
+		__cells.value.append(value)
+	
+	func _to_string() -> String:
+		return PBPacker.message_to_string(data)
+		
+	func to_bytes() -> PackedByteArray:
+		return PBPacker.pack_message(data)
+		
+	func from_bytes(bytes : PackedByteArray, offset : int = 0, limit : int = -1) -> int:
+		var cur_limit = bytes.size()
+		if limit != -1:
+			cur_limit = limit
+		var result = PBPacker.unpack_message(data, bytes, offset, cur_limit)
+		if result == cur_limit:
+			if PBPacker.check_required(data):
+				if limit == -1:
+					return PB_ERR.NO_ERRORS
+			else:
+				return PB_ERR.REQUIRED_FIELDS
+		elif limit == -1 && result > 0:
+			return PB_ERR.PARSE_INCOMPLETE
+		return result
+	
+class TetherTelegraph:
+	func _init():
+		var service
+		
+		__id = PBField.new("id", PB_DATA_TYPE.UINT64, PB_RULE.OPTIONAL, 1, true, DEFAULT_VALUES_3[PB_DATA_TYPE.UINT64])
+		service = PBServiceField.new()
+		service.field = __id
+		data[__id.tag] = service
+		
+		__a_id = PBField.new("a_id", PB_DATA_TYPE.UINT64, PB_RULE.OPTIONAL, 2, true, DEFAULT_VALUES_3[PB_DATA_TYPE.UINT64])
+		service = PBServiceField.new()
+		service.field = __a_id
+		data[__a_id.tag] = service
+		
+		__b_id = PBField.new("b_id", PB_DATA_TYPE.UINT64, PB_RULE.OPTIONAL, 3, true, DEFAULT_VALUES_3[PB_DATA_TYPE.UINT64])
+		service = PBServiceField.new()
+		service.field = __b_id
+		data[__b_id.tag] = service
+		
+		__spawn_tick = PBField.new("spawn_tick", PB_DATA_TYPE.UINT32, PB_RULE.OPTIONAL, 4, true, DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32])
+		service = PBServiceField.new()
+		service.field = __spawn_tick
+		data[__spawn_tick.tag] = service
+		
+		__duration_ticks = PBField.new("duration_ticks", PB_DATA_TYPE.UINT32, PB_RULE.OPTIONAL, 5, true, DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32])
+		service = PBServiceField.new()
+		service.field = __duration_ticks
+		data[__duration_ticks.tag] = service
+		
+		__max_length = PBField.new("max_length", PB_DATA_TYPE.FLOAT, PB_RULE.OPTIONAL, 6, true, DEFAULT_VALUES_3[PB_DATA_TYPE.FLOAT])
+		service = PBServiceField.new()
+		service.field = __max_length
+		data[__max_length.tag] = service
+		
+		__a_x = PBField.new("a_x", PB_DATA_TYPE.FLOAT, PB_RULE.OPTIONAL, 7, true, DEFAULT_VALUES_3[PB_DATA_TYPE.FLOAT])
+		service = PBServiceField.new()
+		service.field = __a_x
+		data[__a_x.tag] = service
+		
+		__a_y = PBField.new("a_y", PB_DATA_TYPE.FLOAT, PB_RULE.OPTIONAL, 8, true, DEFAULT_VALUES_3[PB_DATA_TYPE.FLOAT])
+		service = PBServiceField.new()
+		service.field = __a_y
+		data[__a_y.tag] = service
+		
+		__b_x = PBField.new("b_x", PB_DATA_TYPE.FLOAT, PB_RULE.OPTIONAL, 9, true, DEFAULT_VALUES_3[PB_DATA_TYPE.FLOAT])
+		service = PBServiceField.new()
+		service.field = __b_x
+		data[__b_x.tag] = service
+		
+		__b_y = PBField.new("b_y", PB_DATA_TYPE.FLOAT, PB_RULE.OPTIONAL, 10, true, DEFAULT_VALUES_3[PB_DATA_TYPE.FLOAT])
+		service = PBServiceField.new()
+		service.field = __b_y
+		data[__b_y.tag] = service
+		
+	var data = {}
+	
+	var __id: PBField
+	func has_id() -> bool:
+		if __id.value != null:
+			return true
+		return false
+	func get_id() -> int:
+		return __id.value
+	func clear_id() -> void:
+		data[1].state = PB_SERVICE_STATE.UNFILLED
+		__id.value = DEFAULT_VALUES_3[PB_DATA_TYPE.UINT64]
+	func set_id(value : int) -> void:
+		__id.value = value
+	
+	var __a_id: PBField
+	func has_a_id() -> bool:
+		if __a_id.value != null:
+			return true
+		return false
+	func get_a_id() -> int:
+		return __a_id.value
+	func clear_a_id() -> void:
+		data[2].state = PB_SERVICE_STATE.UNFILLED
+		__a_id.value = DEFAULT_VALUES_3[PB_DATA_TYPE.UINT64]
+	func set_a_id(value : int) -> void:
+		__a_id.value = value
+	
+	var __b_id: PBField
+	func has_b_id() -> bool:
+		if __b_id.value != null:
+			return true
+		return false
+	func get_b_id() -> int:
+		return __b_id.value
+	func clear_b_id() -> void:
+		data[3].state = PB_SERVICE_STATE.UNFILLED
+		__b_id.value = DEFAULT_VALUES_3[PB_DATA_TYPE.UINT64]
+	func set_b_id(value : int) -> void:
+		__b_id.value = value
+	
+	var __spawn_tick: PBField
+	func has_spawn_tick() -> bool:
+		if __spawn_tick.value != null:
+			return true
+		return false
+	func get_spawn_tick() -> int:
+		return __spawn_tick.value
+	func clear_spawn_tick() -> void:
+		data[4].state = PB_SERVICE_STATE.UNFILLED
+		__spawn_tick.value = DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32]
+	func set_spawn_tick(value : int) -> void:
+		__spawn_tick.value = value
+	
+	var __duration_ticks: PBField
+	func has_duration_ticks() -> bool:
+		if __duration_ticks.value != null:
+			return true
+		return false
+	func get_duration_ticks() -> int:
+		return __duration_ticks.value
+	func clear_duration_ticks() -> void:
+		data[5].state = PB_SERVICE_STATE.UNFILLED
+		__duration_ticks.value = DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32]
+	func set_duration_ticks(value : int) -> void:
+		__duration_ticks.value = value
+	
+	var __max_length: PBField
+	func has_max_length() -> bool:
+		if __max_length.value != null:
+			return true
+		return false
+	func get_max_length() -> float:
+		return __max_length.value
+	func clear_max_length() -> void:
+		data[6].state = PB_SERVICE_STATE.UNFILLED
+		__max_length.value = DEFAULT_VALUES_3[PB_DATA_TYPE.FLOAT]
+	func set_max_length(value : float) -> void:
+		__max_length.value = value
+	
+	var __a_x: PBField
+	func has_a_x() -> bool:
+		if __a_x.value != null:
+			return true
+		return false
+	func get_a_x() -> float:
+		return __a_x.value
+	func clear_a_x() -> void:
+		data[7].state = PB_SERVICE_STATE.UNFILLED
+		__a_x.value = DEFAULT_VALUES_3[PB_DATA_TYPE.FLOAT]
+	func set_a_x(value : float) -> void:
+		__a_x.value = value
+	
+	var __a_y: PBField
+	func has_a_y() -> bool:
+		if __a_y.value != null:
+			return true
+		return false
+	func get_a_y() -> float:
+		return __a_y.value
+	func clear_a_y() -> void:
+		data[8].state = PB_SERVICE_STATE.UNFILLED
+		__a_y.value = DEFAULT_VALUES_3[PB_DATA_TYPE.FLOAT]
+	func set_a_y(value : float) -> void:
+		__a_y.value = value
+	
+	var __b_x: PBField
+	func has_b_x() -> bool:
+		if __b_x.value != null:
+			return true
+		return false
+	func get_b_x() -> float:
+		return __b_x.value
+	func clear_b_x() -> void:
+		data[9].state = PB_SERVICE_STATE.UNFILLED
+		__b_x.value = DEFAULT_VALUES_3[PB_DATA_TYPE.FLOAT]
+	func set_b_x(value : float) -> void:
+		__b_x.value = value
+	
+	var __b_y: PBField
+	func has_b_y() -> bool:
+		if __b_y.value != null:
+			return true
+		return false
+	func get_b_y() -> float:
+		return __b_y.value
+	func clear_b_y() -> void:
+		data[10].state = PB_SERVICE_STATE.UNFILLED
+		__b_y.value = DEFAULT_VALUES_3[PB_DATA_TYPE.FLOAT]
+	func set_b_y(value : float) -> void:
+		__b_y.value = value
 	
 	func _to_string() -> String:
 		return PBPacker.message_to_string(data)
@@ -2739,6 +3889,16 @@ class BoardPortalList:
 		service.func_ref = Callable(self, "add_portals")
 		data[__portals.tag] = service
 		
+		__m100_min = PBField.new("m100_min", PB_DATA_TYPE.UINT32, PB_RULE.OPTIONAL, 3, true, DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32])
+		service = PBServiceField.new()
+		service.field = __m100_min
+		data[__m100_min.tag] = service
+		
+		__m100_max = PBField.new("m100_max", PB_DATA_TYPE.UINT32, PB_RULE.OPTIONAL, 4, true, DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32])
+		service = PBServiceField.new()
+		service.field = __m100_max
+		data[__m100_max.tag] = service
+		
 	var data = {}
 	
 	var __dungeons: PBField
@@ -2762,6 +3922,32 @@ class BoardPortalList:
 		var element = BoardPortalEntry.new()
 		__portals.value.append(element)
 		return element
+	
+	var __m100_min: PBField
+	func has_m100_min() -> bool:
+		if __m100_min.value != null:
+			return true
+		return false
+	func get_m100_min() -> int:
+		return __m100_min.value
+	func clear_m100_min() -> void:
+		data[3].state = PB_SERVICE_STATE.UNFILLED
+		__m100_min.value = DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32]
+	func set_m100_min(value : int) -> void:
+		__m100_min.value = value
+	
+	var __m100_max: PBField
+	func has_m100_max() -> bool:
+		if __m100_max.value != null:
+			return true
+		return false
+	func get_m100_max() -> int:
+		return __m100_max.value
+	func clear_m100_max() -> void:
+		data[4].state = PB_SERVICE_STATE.UNFILLED
+		__m100_max.value = DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32]
+	func set_m100_max(value : int) -> void:
+		__m100_max.value = value
 	
 	func _to_string() -> String:
 		return PBPacker.message_to_string(data)

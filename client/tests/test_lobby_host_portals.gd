@@ -2208,6 +2208,11 @@ func _reference_snapshot(inst: LobbyHost.HostInstance, bags: Array, viewer: int)
 	var gate_ready: int = _host._viewer_gate_ready_tick(inst, viewer)
 	if gate_ready > 0:
 		s.set_gate_ready_tick(gate_ready)
+	var body: SimPlayerState = _host._viewer_own_body(inst, viewer)
+	if body != null:
+		var pos = s.new_own_position()
+		pos.set_x(body.x)
+		pos.set_y(body.y)
 	for e in _host._entrance_records(inst):
 		if _host._may_reenter(e[1], viewer):
 			s.add_admitted_portal_ids(e[0])
@@ -2694,7 +2699,9 @@ func test_viewer_body_empty_without_own_fields() -> void:
 	_open_portal()
 	_host._sync_portal_records()
 	_host.run_tick()
-	assert_eq(_host._viewer_snapshot_body(_host.instances[0], [], a).size(), 0)
+	assert_eq(_host._viewer_snapshot_body(_host.instances[0], [], -1).size(), 0, "no viewer")
+	assert_gt(_host._viewer_snapshot_body(_host.instances[0], [], a).size(), 0, "a placed viewer has their position")
+	assert_eq(_host._viewer_snapshot_body(_host.hearth, [], a).size(), 0, "no body in a different instance")
 
 
 # --- part (d): exits, collapse and respawns land in the Hearth ---------------

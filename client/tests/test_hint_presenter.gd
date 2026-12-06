@@ -132,6 +132,31 @@ func test_movement_opens_after_beat_one_and_creation_alone() -> void:
 	assert_true(p.offer("movement"), "unused hardcore_mode and hearth_change do not block movement")
 
 
+func test_movement_opens_after_beat_one_when_class_pick_was_never_offered() -> void:
+	var p := _presenter()
+	assert_eq(p.state_of("class_pick"), HintPresenter.STATE_UNSEEN)
+	assert_true(p.offer("hearth_spawn"))
+	p.complete()
+	assert_eq(p.state_of("class_pick"), HintPresenter.STATE_UNSEEN, "creation was never offered")
+	assert_true(p.offer("movement"), "class_pick is not a prerequisite of movement")
+	assert_eq(p.state_of("class_pick"), HintPresenter.STATE_UNSEEN)
+	var q := _presenter()
+	assert_true(q.offer("hearth_spawn"))
+	q.dismiss()
+	assert_true(q.offer("movement"), "a skipped beat 1 opens movement with class_pick unseen")
+
+
+func test_gate_events_ignore_beat_order_and_other_lines_are_refused() -> void:
+	var p := _presenter()
+	assert_true(p.offer_gate_event("refused_touch"), "beats 1-5 are still open")
+	p.dismiss()
+	assert_true(p.offer_gate_event("refused_touch"), "shows again after a skip")
+	assert_false(p.offer_gate_event("pre_cross"), "only the touch and crossing lines")
+	assert_false(p.offer_gate_event("nope"))
+	assert_true(p.offer_gate_event("first_crossing"))
+	assert_eq(p.line_state("gate", "pre_cross"), HintPresenter.STATE_UNSEEN)
+
+
 func test_hide_hints_skips_remaining_but_not_creation() -> void:
 	var p := _presenter()
 	assert_true(p.offer("hearth_spawn"))
@@ -523,7 +548,7 @@ func test_only_lines_with_a_clock_complete_on_advance() -> void:
 	var p := _presenter()
 	assert_true(p.offer("hearth_spawn"))
 	p.advance(10000)
-	assert_true(p.has_visible_hint(), "lines without complete_after_ticks wait for GE-2")
+	assert_true(p.has_visible_hint(), "a line without complete_after_ticks ends on its trigger, not a timer")
 	assert_eq(int(_def().line("first_band", "level_up")["complete_after_ticks"]), 120)
 	assert_eq(int(_def().line("portal_multiplier", "prompt")["complete_after_ticks"]), 120)
 

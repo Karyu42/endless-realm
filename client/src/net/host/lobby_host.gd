@@ -336,8 +336,16 @@ const PLAYTEST_LP := 10
 var warden_log: bool = false
 ## Tests replace this to capture log lines. Empty means print() to stdout.
 var warden_log_sink: Callable = Callable()
+## Dev-only onboarding log (CLI: --onboard-log, onboarding.md §4). Off by
+## default and refused in a release export, like warden_log. Host stdout
+## only; never sent to clients; no client message can turn it on. Players are
+## written as slot=s<N> and class only.
+var onboard_log: bool = false
+## Tests replace this to capture onboarding lines. Empty means print().
+var onboard_log_sink: Callable = Callable()
+var _onboard: OnboardLog = OnboardLog.new()
 ## Tests replace this to exercise the release-export gate. Empty means
-## OS.is_debug_build(). Shared by --playtest-vault and --warden-log.
+## OS.is_debug_build(). Shared by --playtest-vault, --warden-log and --onboard-log.
 var is_debug_build: Callable = Callable()
 var _loadtest_admitted: Dictionary = {}  # lobby player id -> true
 const LINGER_TICKS: int = 5 * SimConstants.TICK_HZ
@@ -384,6 +392,9 @@ var _board_slots: Array[Vector2] = []
 var _instance_by_portal: Dictionary = {}  # portal_key -> HostInstance
 var portal_rejections: int = 0
 var catalog: DataCatalog
+## Starter-kit grants applied, and grants refused (nothing was granted).
+var starter_kits_granted: int = 0
+var starter_kit_failures: int = 0
 ## Session ledger until #50 (no persistent writes for unverified remotes).
 var ledger: HostLedger
 ## offer_id -> {slot, base_id, tier} for VendorBuy. Filled by the host, not the client.
@@ -786,6 +797,8 @@ func _on_open_board_portal(c: HostConn, dungeon_id: String, m100: int) -> void:
 func _encode_board_portal_list() -> PackedByteArray:
 	var msg = PB.ServerMessage.new()
 	var listing = msg.new_board_portal_list()
+	listing.set_m100_min(_settings.m100_min)
+	listing.set_m100_max(_settings.m100_max)
 	if catalog != null:
 		var ids: Array = catalog.dungeons.keys()
 		ids.sort()
@@ -900,6 +913,13 @@ func _on_death_event(p: HostPlayer) -> void:
 	if p.instance.grants_persistent:
 		p.respawn_tick = p.death_event_tick + RESPAWN_DELAY_TICKS
 	death_events += 1
+	if p.instance.grants_persistent and _onboard.enabled():
+		# `fee` is what the host actually took. No fee is taken yet (see the
+		# TODO above), so it is 0; the fee work passes the real amount here.
+		var profile: String = _ledger_profile(p)
+		_onboard.death(tick, p.id, 0,
+				ledger.balance(profile, HostLedger.MODE_STANDARD, HostLedger.GLINT, true) if ledger != null else 0,
+				_player_lp(p))
 	death_event.emit(p.id, p.instance.index, p.instance.grants_persistent)
 
 
@@ -982,6 +1002,10 @@ func start() -> Error:
 		if not _debug_build():
 			return ERR_UNAVAILABLE
 		_enable_warden_log()
+	if onboard_log:
+		if not _debug_build():
+			return ERR_UNAVAILABLE
+		_onboard.set_enabled(true, _onboard_log_write)
 	var err := _tcp.listen(port, bind_address)
 	if err != OK:
 		return err
@@ -1006,6 +1030,13 @@ func _bind_warden_log(psim: LocalSim) -> void:
 	if psim == null or not warden_log or not _debug_build() or not psim.has_method("set_warden_log"):
 		return
 	psim.set_warden_log(true, _warden_log_write)
+
+
+func _onboard_log_write(line: String) -> void:
+	if onboard_log_sink.is_valid():
+		onboard_log_sink.call(line)
+	else:
+		print(line)
 
 
 func _warden_log_write(line: String) -> void:
@@ -1172,6 +1203,7 @@ func stop() -> void:
 	_ability_stash_order.clear()
 	_pending_respawns.clear()
 	_pending_respawn_order.clear()
+	_onboard.set_enabled(false)
 	_tcp.stop()
 
 
@@ -1569,6 +1601,30 @@ func _ensure_ledger_wallet(p: HostPlayer) -> void:
 		return
 	ledger.open_wallet(_ledger_profile(p), HostLedger.MODE_STANDARD, true)
 	ledger.set_character_level(_ledger_profile(p), _player_lp(p))
+	_grant_starter_kit(p)
+
+
+## Onboarding SE-1: a new character gets the T0 weapon, armor and charm,
+## equipped, in one ledger transaction. Idempotent per profile, so a rejoin, a
+## resumed linger or a repeat call never grants again. The playtest-vault
+## testers have a session-only kit instead and get no ledger rows.
+## Today a character is a host-session player id and the ledger is the session
+## store; when characters persist (#50) the same call moves to character
+## creation and the profile becomes the character id.
+func _grant_starter_kit(p: HostPlayer) -> void:
+	if ledger == null or p == null or playtest_vault:
+		return
+	var class_id: String = p.class_id if p.class_id != "" else p.pending_class_id
+	var result: Dictionary = ledger.grant_starter_kit(
+			_ledger_profile(p), HostLedger.MODE_STANDARD, class_id, true)
+	if not bool(result.get("ok", false)):
+		starter_kit_failures += 1
+		return
+	if bool(result.get("replayed", false)):
+		_onboard.start(tick, p.id, class_id, "standard", false)
+	else:
+		starter_kits_granted += 1
+		_onboard.start(tick, p.id, class_id, "standard", true)
 
 
 func _player_in_hearth(p: HostPlayer) -> bool:
@@ -3578,6 +3634,7 @@ func _encode_snapshot_for(bags: Array, inst: HostInstance = null, owner_id: int 
 		inst = instances[0]
 	var body := _shared_snapshot_body(inst)
 	body.append_array(_viewer_snapshot_body(inst, bags, owner_id))
+	body.append_array(_viewer_telegraph_body(inst, owner_id, _telegraph_records(inst)))
 	return _wrap_snapshot(body)
 
 
@@ -3602,21 +3659,46 @@ func _shared_snapshot_body(inst: HostInstance) -> PackedByteArray:
 	return s.to_bytes()
 
 
+## Live floor telegraphs of `inst`, pre-encoded once per instance per tick
+## (see HostTelegraphEncoder). Empty for the common case of none.
+func _telegraph_records(inst: HostInstance) -> Array:
+	return HostTelegraphEncoder.records(inst.sim, tick,
+			func(sim_id: int) -> int: return _lobby_id(inst, sim_id))
+
+
+## The telegraphs one viewer receives (Snapshot.telegraphs): those within the
+## interest range of their position, nearest first, capped. Empty for an
+## unknown viewer or a viewer that is not in `inst`.
+func _viewer_telegraph_body(inst: HostInstance, owner_id: int, records: Array) -> PackedByteArray:
+	if records.is_empty() or owner_id < 0:
+		return PackedByteArray()
+	var viewer := _find_player(owner_id)
+	if viewer == null or viewer.instance != inst or viewer.is_unplaced():
+		return PackedByteArray()
+	return HostTelegraphEncoder.select(records, viewer.x, viewer.y)
+
+
 ## One viewer's own Snapshot fields: their bags, the entrances they may
-## still re-enter, and their Hearth-gate deadline. Empty when there are
-## none. Protobuf merges fields that follow the shared body (repeated
-## fields append), so the two concatenate.
+## still re-enter, their Hearth-gate deadline, and their own position.
+## Empty when there are none. Protobuf merges fields that follow the
+## shared body (repeated fields append), so the two concatenate.
 func _viewer_snapshot_body(inst: HostInstance, bags: Array, owner_id: int, entrances: Variant = null) -> PackedByteArray:
 	var reenter: Array[int] = []
 	var gate_ready: int = _viewer_gate_ready_tick(inst, owner_id)
+	var body: SimPlayerState = _viewer_own_body(inst, owner_id)
 	if owner_id >= 0:
 		for e in (entrances if entrances != null else _entrance_records(inst)):
 			if _may_reenter(e[1], owner_id):
 				reenter.append(e[0])
-	if bags.is_empty() and reenter.is_empty() and gate_ready == 0:
+	if bags.is_empty() and reenter.is_empty() and gate_ready == 0 and body == null:
 		return PackedByteArray()  # the common case: nothing of their own
 	var s = PB.Snapshot.new()
 	var any := false
+	if body != null:
+		var pos = s.new_own_position()
+		pos.set_x(body.x)
+		pos.set_y(body.y)
+		any = true
 	if gate_ready > 0:
 		s.set_gate_ready_tick(gate_ready)
 		any = true
@@ -3662,6 +3744,17 @@ func _viewer_gate_ready_tick(inst: HostInstance, owner_id: int) -> int:
 	if tick >= viewer.gate_ready_tick:
 		return 0
 	return viewer.gate_ready_tick
+
+
+## This viewer's sim body in `inst`, or null when they have none there
+## (no viewer, a different instance, or unplaced).
+func _viewer_own_body(inst: HostInstance, owner_id: int) -> SimPlayerState:
+	if owner_id < 0 or inst == null or inst.sim == null:
+		return null
+	var viewer := _find_player(owner_id)
+	if viewer == null or viewer.instance != inst or viewer.is_unplaced():
+		return null
+	return inst.sim.get_player(viewer.sim_id)
 
 
 ## [portal id, record] for each entrance in `inst` the host has a record for.
@@ -3839,7 +3932,8 @@ func _encode_full(new_shots: Array[PackedFloat64Array]) -> PackedByteArray:
 
 
 ## Shared Snapshot of the overworld and of every instance with a viewer:
-## instance -> [body, wrapped message, entrance records]. One encode per instance per tick.
+## instance -> [body, wrapped message, entrance records, telegraph records].
+## One encode per instance per tick.
 func _encode_shared_snapshots() -> Dictionary:
 	var out := {}
 	var wanted: Array[HostInstance] = [instances[0]]
@@ -3848,7 +3942,7 @@ func _encode_shared_snapshots() -> Dictionary:
 			wanted.append(c.player.instance)
 	for inst in wanted:
 		var body := _shared_snapshot_body(inst)
-		out[inst] = [body, _wrap_snapshot(body), _entrance_records(inst)]
+		out[inst] = [body, _wrap_snapshot(body), _entrance_records(inst), _telegraph_records(inst)]
 	return out
 
 
@@ -3874,10 +3968,11 @@ func _send(shared: Dictionary) -> int:
 		var inst: HostInstance = c.player.instance
 		if not shared.has(inst):
 			var b := _shared_snapshot_body(inst)
-			shared[inst] = [b, _wrap_snapshot(b), _entrance_records(inst)]
+			shared[inst] = [b, _wrap_snapshot(b), _entrance_records(inst), _telegraph_records(inst)]
 		var pair: Array = shared[inst]
 		var out: PackedByteArray = pair[1]
 		var own := _viewer_snapshot_body(inst, bags.get(c.player.id, []), c.player.id, pair[2])
+		own.append_array(_viewer_telegraph_body(inst, c.player.id, pair[3]))
 		if not own.is_empty():
 			var body: PackedByteArray = pair[0].duplicate()
 			body.append_array(own)
