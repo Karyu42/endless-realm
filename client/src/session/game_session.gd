@@ -50,6 +50,8 @@ var portal_error_text: String = ""
 var portal_error_code: int = 0
 ## Shared class-picker state: pending window, last requested/accepted class.
 var class_change := ClassChangeClient.new()
+## Hearth portal board state (list, picker, pending request).
+var board := BoardClient.new()
 ## Packed Hello-time join refusal copy; empty when none. Not portal copy.
 var join_error_text: String = ""
 var join_error_code: int = 0
@@ -99,6 +101,7 @@ func start_host(cfg: LobbyConfig, bind_host: String = "*") -> Error:
 	cfg.host_settings = lobby_host.settings()
 	lobby_host.settings_changed.connect(_on_host_settings_changed)
 	lobby_host.portal_rejected.connect(_on_host_portal_rejected)
+	_configure_board()
 	var err: Error = lobby_host.start()
 	if err != OK:
 		lobby_host = null
@@ -123,6 +126,7 @@ func start_host(cfg: LobbyConfig, bind_host: String = "*") -> Error:
 func _on_host_settings_changed(s: LobbySettings) -> void:
 	if lobby_config != null and s != null:
 		lobby_config.host_settings = s.duplicate_settings()
+	_configure_board()
 
 
 ## Apply a copy of LobbySettings through the host API. Returns validate()
@@ -218,6 +222,9 @@ func start_client(url: String, offline: bool = false, join_code: String = "") ->
 	lobby_client.welcomed.connect(_on_client_welcomed)
 	lobby_client.error_received.connect(_on_client_portal_error)
 	lobby_client.join_error_received.connect(_on_client_join_error)
+	lobby_client.board_list_received.connect(_on_board_list_received)
+	lobby_client.board_open_ok.connect(_on_board_open_ok)
+	_configure_board()
 	mode = Mode.CLIENT
 	source = ClientWorldSource.new(lobby_client, catalog)
 	_reset_snapshots()
@@ -231,10 +238,14 @@ func _on_client_welcomed(pid: int) -> void:
 func _on_host_portal_rejected(player_id: int, code: int, _reason: String) -> void:
 	if player_id != local_player_id:
 		return
+	if board.take_refusal(code, Time.get_ticks_msec()):
+		return
 	apply_portal_error(code)
 
 
 func _on_client_portal_error(code: int, _reason: String) -> void:
+	if board.take_refusal(code, Time.get_ticks_msec()):
+		return
 	if class_change.take_refusal(code, _now_tick()):
 		apply_class_change_error()
 		return
@@ -295,6 +306,71 @@ func clear_join_error() -> void:
 
 
 ## Send ChangeClass on a remote client, or apply it locally in solo / listen-host.
+## The Hearth board needs a hosted session: a joined client or the listen
+## host. Solo has no host to answer.
+func board_available() -> bool:
+	return lobby_client != null or lobby_host != null
+
+
+## Ask for the board list. The joined client sends ListBoardPortals; the listen
+## host reads its own Hearth snapshot. False when nothing was requested.
+func request_board_list() -> bool:
+	if lobby_client != null:
+		if not board.begin_refresh(Time.get_ticks_msec()):
+			return false
+		if not lobby_client.request_board_list():
+			board.cancel_pending()
+			return false
+		return true
+	if lobby_host != null:
+		board.accept_list(BoardClient.listing_from_snapshot(curr_snapshot, catalog), catalog)
+		return true
+	return false
+
+
+## Open the selected dungeon at the selected multiplier. The host decides:
+## a refusal comes back as an ErrorReply (joined) or portal_rejected (host).
+func request_open_board_portal() -> bool:
+	var now: int = Time.get_ticks_msec()
+	if not board_available() or not board.begin_open(now):
+		return false
+	var dungeon_id: String = board.selected_dungeon
+	var m100: int = board.m100
+	if lobby_client != null:
+		if not lobby_client.send_open_board_portal(dungeon_id, m100):
+			board.cancel_pending()
+			return false
+		return true
+	var result: Array = lobby_host.open_board_portal(local_player_id, dungeon_id, m100)
+	if int(result[0]) == 0:
+		board.accept_open_ok({"portal_id": int(result[2]), "dungeon_id": dungeon_id, "m100": m100})
+		request_board_list()
+	else:
+		board.take_refusal(int(result[0]), now)
+	return true
+
+
+## Picker bounds: the packed portal range, narrowed by the host's own lobby
+## range when this machine hosts. A joined client does not know the lobby range;
+## the host answers an out-of-range pick with MULTIPLIER_NOT_ALLOWED.
+func _configure_board() -> void:
+	var sc: SimScaling = catalog.scaling if catalog != null else null
+	if lobby_host != null:
+		var hs: LobbySettings = lobby_host.settings()
+		board.configure(sc, hs.m100_min, hs.m100_max)
+	else:
+		board.configure(sc)
+
+
+func _on_board_list_received(listing: Dictionary) -> void:
+	board.accept_list(listing, catalog)
+
+
+func _on_board_open_ok(info: Dictionary) -> void:
+	board.accept_open_ok(info)
+	request_board_list()
+
+
 func request_change_class(class_id: String) -> void:
 	if class_id == "":
 		return
@@ -422,6 +498,7 @@ func _reset_snapshots() -> void:
 
 func _teardown_net() -> void:
 	class_change.reset()
+	board.reset()
 	clear_portal_error()
 	if beacon != null:
 		beacon.stop()

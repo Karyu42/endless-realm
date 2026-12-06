@@ -64,6 +64,8 @@ var _gear_ui: GearUiSettings
 var _hearth_layout: HearthLayout
 var _onboarding: OnboardingTracker
 var _hint_banner: HintBanner
+var _board_panel: BoardPanel
+var _board_btn: Button
 var _gear_hud: GearHudFormat
 var _gear_inspect_slot: int = 0
 var _bags: Node2D
@@ -275,6 +277,7 @@ func _ready() -> void:
 	host_layer.add_child(host_panel)
 	add_child(host_layer)
 	_setup_onboarding()
+	_setup_board()
 	if not GameSession.join_refused.is_connected(_on_hello_join_refused):
 		GameSession.join_refused.connect(_on_hello_join_refused)
 	var vp := get_viewport()
@@ -353,6 +356,7 @@ func _process(delta: float) -> void:
 	_update_portal_views()
 	_update_hud()
 	_update_onboarding()
+	_update_board()
 	queue_redraw()
 	_update_combat_floaters()
 	_sync_float_labels(delta)
@@ -377,6 +381,7 @@ func _sample_input(delta: float) -> void:
 		if _sticks.consume_ability_pressed():
 			GameSession.ability_pressed = true
 		if _sticks.consume_interact_pressed():
+			_board_interact()
 			GameSession.clear_portal_error()
 			GameSession.interact_pressed = true
 			_note_onboarding_interact()
@@ -388,6 +393,7 @@ func _sample_input(delta: float) -> void:
 	if Input.is_action_just_pressed("ability"):
 		GameSession.ability_pressed = true
 	if Input.is_action_just_pressed("interact"):
+		_board_interact()
 		GameSession.clear_portal_error()
 		GameSession.interact_pressed = true
 		_note_onboarding_interact()
@@ -656,9 +662,108 @@ func _update_onboarding() -> void:
 func _note_onboarding_interact() -> void:
 	if _onboarding != null:
 		_onboarding.note_interact_pressed()
+## Hearth portal board. The board is a Hearth landmark, not a snapshot
+## portal, so the arena owns its prompt and panel. The host decides every
+## rule (zone, range, the one-portal limit, the cooldown); the panel only asks.
+func _setup_board() -> void:
+	_board_panel = BoardPanel.new()
+	var layer := CanvasLayer.new()
+	layer.layer = 9
+	var anchor := Control.new()
+	anchor.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	anchor.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(anchor)
+	anchor.add_child(_board_panel)
+	add_child(layer)
+	_board_panel.setup(GameSession.board, _lobby_ui)
+	_board_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
+	_board_panel.visible = false
+	_board_panel.refresh_requested.connect(_on_board_refresh)
+	_board_panel.open_requested.connect(_on_board_open)
+	# A joined client has no position in its snapshot yet, so it cannot be
+	# told it is near the board: a button opens the panel and the host checks
+	# the range. A position-known viewer (solo, listen host) gets the E prompt.
+	_board_btn = Button.new()
+	_board_btn.name = "BoardButton"
+	_board_btn.text = _lobby_ui.text("board_open_prompt") if _lobby_ui.is_valid() else ""
+	_board_btn.visible = false
+	_board_btn.pressed.connect(_on_board_button)
+	_instance_list.get_parent().add_child(_board_btn)
+
+
+func _board_position_known(snap: WorldSnapshot) -> bool:
+	return snap != null and snap.player_max_hp > 0
+
+
+func _board_distance(snap: WorldSnapshot) -> float:
+	if not _in_hearth(snap) or not _board_position_known(snap):
+		return INF
+	if _hearth_layout == null:
+		_hearth_layout = HearthLayout.load_default()
+	if not _hearth_layout.is_valid():
+		return INF
+	var board: Dictionary = _hearth_layout.landmark("portal_board")
+	if board.is_empty():
+		return INF
+	var at: Vector2 = board["pos"]
+	return SimConstants.interact_distance(snap.player_x, snap.player_y, at.x, at.y)
+
+
+func _board_in_prompt_range() -> bool:
+	if GameSession.catalog == null or GameSession.catalog.scaling == null:
+		return false
+	var d: float = _board_distance(GameSession.curr_snapshot)
+	return GameSession.catalog.scaling.in_prompt_range(d)
+
+
+func _board_in_accept_range() -> bool:
+	if GameSession.catalog == null or GameSession.catalog.scaling == null:
+		return false
+	var d: float = _board_distance(GameSession.curr_snapshot)
+	return GameSession.catalog.scaling.in_accept_range(d)
+
+
+## Interact opens the board when it is in prompt range and nothing nearer
+## (a drop or a portal) takes the press.
+func _board_interact() -> void:
+	if _board_panel == null or _board_panel.is_open():
+		return
+	if _board_in_prompt_range() and _nearest_prompt_interactable_id() == 0:
+		_board_panel.open_panel()
+
+
+func _on_board_button() -> void:
+	if _board_panel != null and not _board_panel.is_open():
+		_board_panel.open_panel()
+
+
+func _on_board_refresh() -> void:
+	if GameSession.board_available():
+		GameSession.request_board_list()
+
+
+func _on_board_open() -> void:
+	if GameSession.board_available():
+		GameSession.request_open_board_portal()
+
+
+func _update_board() -> void:
+	if _board_panel == null:
+		return
+	var snap := GameSession.curr_snapshot
+	var in_hearth: bool = _in_hearth(snap)
+	var known: bool = _board_position_known(snap)
+	_board_btn.visible = in_hearth and not known and not _board_panel.is_open()
+	if _board_panel.is_open():
+		# Leave the Hearth, or walk out of the host's range, and it closes.
+		if not in_hearth or (known and not _board_in_accept_range()):
+			_board_panel.close_panel()
+			return
+		_board_panel.sync(GameSession.board_available())
 
 
 func _on_loot_pressed() -> void:
+	_board_interact()
 	GameSession.clear_portal_error()
 	GameSession.interact_pressed = true
 	_note_onboarding_interact()
@@ -815,12 +920,16 @@ func _update_hud() -> void:
 		_prompt.text = err_text
 		_prompt.visible = true
 		_loot_btn.text = "Loot"
+	elif _board_in_prompt_range() and _board_panel != null and not _board_panel.is_open() and _lobby_ui.is_valid():
+		_prompt.text = _lobby_ui.text("board_prompt")
+		_prompt.visible = true
+		_loot_btn.text = "Loot"
 	else:
 		_prompt.text = ""
 		_prompt.visible = false
 		_loot_btn.text = "Loot"
 	_loot_btn.visible = false
-	_sticks.interact_available = _sticks.using_touch and _bag_in_range()
+	_sticks.interact_available = _sticks.using_touch and (_bag_in_range() or _board_in_prompt_range())
 	_refresh_instance_list()
 
 
