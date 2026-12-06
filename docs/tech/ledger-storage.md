@@ -52,6 +52,13 @@ at host start, and an unavailable file refuses client ledger commands.
 `HostLedger.use_persistent` swaps the persistent store for code that writes to
 it.
 
+## Idempotency keys
+
+`ledger_tx.idempotency_key` is opaque `UNIQUE TEXT`: the host builds it
+(`HostLedger.idem_key`) and the database only tests it for equality. A change
+to the key format therefore changes how stored rows match later requests, and
+needs a migration of the existing rows together with a schema version bump.
+
 ## Schema version
 
 `ledger-schema.sql` is the source. `client/src/economy/ledger_schema.gd` is a

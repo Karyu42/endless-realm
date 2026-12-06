@@ -40,6 +40,8 @@ CREATE TABLE ledger_tx (
   utc             INTEGER NOT NULL,
   -- One key space per wallet (profile, mode) across command types;
   -- see docs/tech/ledger.md.
+  -- An opaque key built by the host (HostLedger.idem_key). The database only
+  -- compares it for equality, so changing the key format needs a migration.
   idempotency_key TEXT NOT NULL UNIQUE,
   payload         TEXT NOT NULL,
   reason          TEXT NOT NULL DEFAULT '',
