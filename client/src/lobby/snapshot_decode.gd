@@ -46,6 +46,7 @@ static func fill_world(snap: WorldSnapshot, proto_snap, catalog: DataCatalog) ->
 	snap.portals = portals
 	_fill_zone_fields(snap, proto_snap)
 	_fill_own_position(snap, proto_snap)
+	TelegraphDecode.fill(snap, proto_snap, catalog)
 
 
 ## When a snapshot has more portals than the cap, keep exits and this

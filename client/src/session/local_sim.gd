@@ -946,6 +946,9 @@ func _spawn_projectile(p: SimPlayerState, sim_tick: int) -> void:
 	if weapon != null and weapon.type == WeaponDef.TYPE_RETURNING_DISC:
 		_spawn_disc(p, sim_tick, dir, weapon)
 		return
+	if weapon != null and weapon.type == WeaponDef.TYPE_ARC_SWEEP:
+		_swing_arc(p, sim_tick, dir, weapon)
+		return
 	var shot := SimProjectile.new()
 	shot.id = _alloc_id()
 	shot.owner_id = p.id
@@ -1000,6 +1003,42 @@ func _spawn_disc(p: SimPlayerState, sim_tick: int, dir: SimVec2, weapon: WeaponD
 	d.pos_tick = sim_tick
 	d.fired_from_outside_arena = _is_outside_boss_arena(p.x, p.y)
 	_projectiles.append(d)
+
+
+## classes-2.md §4.1: one instant swing per volley, on the fire tick after the
+## player's movement. A sector on the aim hits every enemy in it, once each, no
+## cap, if the segment from the caster to the enemy's center crosses no wall or
+## closed door. It hits no bullet and no ally. The 3-tick arc animation is
+## client-only (C2-G6). Enemies are read where they stand at the start of the
+## tick, so what the player saw is what the swing hits. The pre-seal boss rule
+## (a shooter outside the arena) applies like it does to a shot.
+func _swing_arc(p: SimPlayerState, sim_tick: int, dir: SimVec2, weapon: WeaponDef) -> void:
+	var aim: float = atan2(dir.y, dir.x)
+	var outside: bool = _is_outside_boss_arena(p.x, p.y)
+	# Gear tier is not wired into LocalSim damage yet (T = 0), as for the disc.
+	var dmg: int = maxi(1, SimScaling.div_half_up(_scaling.weapon_damage_hundredths(weapon.base_damage, 0), 100))
+	var count: int = _enemies.size()
+	for i in range(count):
+		var e: EnemyState = _enemies[i]
+		if not e.alive or e.invulnerable:
+			continue
+		if e.is_boss() and e.seal_tick < 0 and outside:
+			continue
+		if not ArcSweep.hits(p.x, p.y, aim, weapon.radius, weapon.arc_deg, e.x, e.y, e.radius()):
+			continue
+		if weapon.line_of_sight and not _sight_is_clear(p.x, p.y, e.x, e.y):
+			continue
+		_hurt_enemy(e, dmg, p.id, sim_tick)
+
+
+## True when the segment crosses no blocked tile, no sealed arena doorway and no
+## sanctum door. The same clips the walking code uses.
+func _sight_is_clear(x0: float, y0: float, x1: float, y1: float) -> bool:
+	if _clip_blocked_tiles_t(x0, y0, x1, y1, 1.0) < 1.0:
+		return false
+	if _clip_arena_seal_t(x0, y0, x1, y1, 1.0) < 1.0:
+		return false
+	return _clip_sanctum_door_t(x0, y0, x1, y1, 1.0) >= 1.0
 
 
 ## Immediate position / hp write for tests. Creates a player if needed
@@ -1221,6 +1260,26 @@ func _step_one_enemy(e: EnemyState, sim_tick: int) -> void:
 func _pcg_wander_angle(source_id: int, sim_tick: int) -> float:
 	var rng := PCG32.new(_mix_seed(_world_seed, source_id, sim_tick), 1)
 	return (float(rng.uint32()) / 4294967296.0) * TAU
+
+
+## Every per-pattern volley counter goes back to 0 (ring rotation, gap index
+## or seed, angle_offset_cycle): on a pack reset (de-aggro or leash) and on a
+## boss's abandoned-fight reset. The next volley of any pattern is volley 0.
+func _reset_volley_counters(e: EnemyState) -> void:
+	e.pattern_volleys.clear()
+	e.fire_cycle = 0
+	e.volley_index = 0
+
+
+## A phase change restarts the counter of every pattern the entered phase
+## runs, including one the previous phase also ran.
+func _reset_phase_volleys(e: EnemyState, phase: Dictionary) -> void:
+	var loops: Variant = phase.get("loops", [])
+	if not (loops is Array):
+		return
+	for loop in loops:
+		if loop is Dictionary:
+			e.pattern_volleys.erase(String(loop.get("pattern", "")))
 
 
 func _reset_sequence(e: EnemyState) -> void:
@@ -1477,8 +1536,9 @@ func _player_shots_vs_enemies(sim_tick: int) -> void:
 ## the move swept that has not been hit on this leg, then the catch check. The
 ## turn is on the tick the disc reaches out_range or a wall; the return starts
 ## on the next tick, toward the thrower's live position. Hits are sweep tests
-## against the enemy's own move, like any player shot. Walls only turn the
-## outbound leg. Player-owned: a Wilds pack reset does not touch a disc.
+## against the enemy's own move, like any player shot. Walls and a closed
+## sanctum door only turn the outbound leg; the sealed arena bound does not.
+## Player-owned: a Wilds pack reset does not touch a disc.
 func _step_disc(d: SimDisc, sim_tick: int) -> void:
 	if d.consumed:
 		return
@@ -1503,7 +1563,10 @@ func _step_disc(d: SimDisc, sim_tick: int) -> void:
 		var ex: float = d.x + d.dir_x * move
 		var ey: float = d.y + d.dir_y * move
 		var t_end: float = _clip_blocked_tiles_t(d.x, d.y, ex, ey, 1.0)
-		t_end = _clip_arena_seal_t(d.x, d.y, ex, ey, t_end)
+		# The sealed arena bound is a player-movement clip. Generic shots
+		# fly through it; the outbound disc does the same, so a post-seal
+		# doorway throw can reach the boss the way a doorway shot can.
+		# A closed sanctum door still turns the disc.
 		t_end = _clip_sanctum_door_t(d.x, d.y, ex, ey, t_end)
 		if t_end < 1.0:
 			turn = true
@@ -3711,6 +3774,8 @@ func _reset_wilds_encounter(e: EnemyState, sim_tick: int = 0) -> void:
 	_clear_enemy_patterns(e)
 	_despawn_owned_summons(e, sim_tick)
 	_reset_sequence(e)
+	_reset_volley_counters(e)
+	e.sidestep_left = 0
 	if _dungeon != null:
 		return
 	_apply_n_peak(e, 1)
@@ -3738,6 +3803,7 @@ func _clear_enemy_patterns(e: EnemyState) -> void:
 	_cancel_echoes_from(e.id)
 	_cancel_walls_from(e.id)
 	_cancel_hazards_from(e.id)
+	_cancel_tethers_from(e.id)
 	var write: int = 0
 	for b in _pattern_bullets:
 		if b.source_id != e.id:
@@ -3858,6 +3924,7 @@ func _reset_abandoned_boss_fight(sim_tick: int) -> void:
 			e.alive = true
 			_apply_n_peak(e, 1)
 			e.hp = e.scaled_max_hp
+			_reset_volley_counters(e)
 			if e.def != null and e.def.phases.size() > 0:
 				_enter_boss_phase(e, 0)
 			e.invulnerable = true
@@ -4149,6 +4216,7 @@ func _enter_boss_phase(e: EnemyState, index: int) -> void:
 	e.phase_age = 0
 	e.loop_once_fired.clear()
 	var phase: Dictionary = e.current_phase()
+	_reset_phase_volleys(e, phase)
 	e.invulnerable = bool(phase.get("invulnerable", false))
 	_run_phase_enter(e, phase)
 	_warden_log_phase(e)

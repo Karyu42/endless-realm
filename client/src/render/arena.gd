@@ -62,6 +62,8 @@ var _inv: Label
 var _gear: Label
 var _gear_ui: GearUiSettings
 var _hearth_layout: HearthLayout
+var _onboarding: OnboardingTracker
+var _hint_banner: HintBanner
 var _board_panel: BoardPanel
 var _board_btn: Button
 var _gear_hud: GearHudFormat
@@ -274,6 +276,7 @@ func _ready() -> void:
 	host_layer.layer = 6
 	host_layer.add_child(host_panel)
 	add_child(host_layer)
+	_setup_onboarding()
 	_setup_board()
 	if not GameSession.join_refused.is_connected(_on_hello_join_refused):
 		GameSession.join_refused.connect(_on_hello_join_refused)
@@ -352,6 +355,7 @@ func _process(delta: float) -> void:
 	_update_bag_views()
 	_update_portal_views()
 	_update_hud()
+	_update_onboarding()
 	_update_board()
 	queue_redraw()
 	_update_combat_floaters()
@@ -380,6 +384,7 @@ func _sample_input(delta: float) -> void:
 			_board_interact()
 			GameSession.clear_portal_error()
 			GameSession.interact_pressed = true
+			_note_onboarding_interact()
 			GameSession.interact_target_id = _nearest_prompt_interactable_id()
 		return
 	GameSession.move_x = Input.get_axis("move_left", "move_right")
@@ -391,6 +396,7 @@ func _sample_input(delta: float) -> void:
 		_board_interact()
 		GameSession.clear_portal_error()
 		GameSession.interact_pressed = true
+		_note_onboarding_interact()
 		GameSession.interact_target_id = _nearest_prompt_interactable_id()
 	for i in range(1, 9):
 		if Input.is_action_just_pressed("inventory_%d" % i):
@@ -622,6 +628,40 @@ func _update_enemy_views() -> void:
 			view.color = color
 		view.position += _knock_for_target(e.id)
 
+## First-ten-minutes hints. Off unless GameSession.onboarding_enabled is set.
+## The tracker reads the viewer's snapshot; a remote snapshot has no player
+## state yet, so a joined client shows no hints until the host sends it.
+func _setup_onboarding() -> void:
+	if not GameSession.onboarding_enabled:
+		return
+	var pack := OnboardingDef.load_default()
+	if not pack.is_valid():
+		return
+	var presenter := HintPresenter.new(pack)
+	_onboarding = OnboardingTracker.load_default(presenter, GameSession.catalog.scaling if GameSession.catalog != null else null)
+	_hint_banner = HintBanner.new()
+	_hint_banner.name = "HintBanner"
+	var layer := CanvasLayer.new()
+	layer.layer = 8
+	layer.add_child(_hint_banner)
+	add_child(layer)
+	_hint_banner.dock_bottom()
+	_hint_banner.bind(presenter)
+
+
+func _update_onboarding() -> void:
+	if _onboarding == null:
+		return
+	var presenter := _onboarding.presenter
+	if presenter.android != _sticks.using_touch:
+		presenter.android = _sticks.using_touch
+		_hint_banner.refresh()
+	_onboarding.observe(GameSession.curr_snapshot)
+
+
+func _note_onboarding_interact() -> void:
+	if _onboarding != null:
+		_onboarding.note_interact_pressed()
 ## Hearth portal board. The board is a Hearth landmark, not a snapshot
 ## portal, so the arena owns its prompt and panel. The host decides every
 ## rule (zone, range, the one-portal limit, the cooldown); the panel only asks.
@@ -743,6 +783,7 @@ func _on_loot_pressed() -> void:
 	_board_interact()
 	GameSession.clear_portal_error()
 	GameSession.interact_pressed = true
+	_note_onboarding_interact()
 	GameSession.interact_target_id = _nearest_prompt_interactable_id()
 
 

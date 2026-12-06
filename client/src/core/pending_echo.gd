@@ -16,6 +16,11 @@ var size: String = "M"
 var damage_key: String = ""
 var pattern_id: String = ""
 var live: bool = true
+## Mode of an echo that a client got from a host snapshot: the origins and
+## headings are already final (the flip is applied), so nothing is derived.
+const MODE_WIRE: String = "wire"
+var wire_origins: Array[Vector2] = []
+var wire_angles: Array[float] = []
 
 
 func mirror_origin() -> Vector2:
