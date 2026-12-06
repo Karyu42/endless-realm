@@ -924,6 +924,7 @@ func _spawn_projectile(p: SimPlayerState, sim_tick: int) -> void:
 	shot.range_tiles = _config.projectile_range_tiles
 	shot.lifetime_ticks = _config.projectile_lifetime_ticks()
 	shot.radius_tiles = _config.projectile_radius_tiles
+	shot.fired_from_outside_arena = _is_outside_boss_arena(p.x, p.y)
 	_projectiles.append(shot)
 
 
@@ -1169,6 +1170,11 @@ func _player_shots_vs_enemies(sim_tick: int) -> void:
 			):
 				if e.invulnerable:
 					# Transition: bullets already in flight continue and deal no damage.
+					continue
+				if e.is_boss() and e.seal_tick < 0 and shot.fired_from_outside_arena:
+					# Before the arena seal, a shot fired from outside the arena
+					# neither damages the boss nor starts the fight. It continues
+					# in flight like a shot during a transition.
 					continue
 				var owner: int = shot.owner_id if shot.owner_id != 0 else _default_player_id()
 				_hurt_enemy(e, _config.player_projectile_damage, owner, sim_tick)
@@ -3185,6 +3191,17 @@ func _apply_n_peak(e: EnemyState, n: int) -> void:
 	e.scaled_max_hp = new_max
 
 
+## True when (x, y) is outside the dungeon boss arena's bounds. Doorway and
+## corridor tiles are outside. False when this sim has no boss arena.
+func _is_outside_boss_arena(x: float, y: float) -> bool:
+	if _dungeon == null:
+		return false
+	var room: Dictionary = _arena_room()
+	if room.is_empty():
+		return false
+	return not _dungeon.room_contains(room, x, y)
+
+
 func _arena_room() -> Dictionary:
 	if _dungeon == null:
 		return {}
@@ -3312,6 +3329,29 @@ func _maybe_lift_empty_arena(sim_tick: int) -> void:
 		_reset_abandoned_boss_fight(sim_tick)
 	elif _boss_n_peak > 0:
 		_boss_n_peak = 0
+		_clear_boss_projectiles()
+
+
+## Removes what the boss and its adds have in flight (bullets, hazards, beams,
+## echoes, walls and running pattern jobs). Other sources are left alone and the
+## fight state is not touched.
+func _clear_boss_projectiles() -> void:
+	var ids := {}
+	for e in _enemies:
+		if e.is_boss() or e.summoned:
+			ids[e.id] = true
+	var write: int = 0
+	for b in _pattern_bullets:
+		if not ids.has(b.source_id):
+			_pattern_bullets[write] = b
+			write += 1
+	_pattern_bullets.resize(write)
+	for id in ids:
+		_cancel_jobs_from(id)
+		_cancel_beams_from(id)
+		_cancel_echoes_from(id)
+		_cancel_walls_from(id)
+		_cancel_hazards_from(id)
 
 
 func _reset_abandoned_boss_fight(sim_tick: int) -> void:
