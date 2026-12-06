@@ -135,6 +135,45 @@ func set_item_equipped(uid: String, equipped: bool, use_session: bool = false) -
 	store_for(use_session).set_item_equipped(uid, equipped)
 
 
+
+func _valid_request(request_id: String) -> bool:
+	return request_id != "" and request_id.length() <= MAX_REQUEST_ID_LEN
+
+func _idem_key(kind: String, profile: String, mode: String, request_id: String) -> String:
+	return "%s:%s:%s:%s" % [kind, profile, mode, request_id]
+
+## A repeat of an applied request returns the stored result and changes
+## nothing; the same id for a different request is refused.
+func _replay(st: LedgerStore, kind: String, profile: String, mode: String, request_id: String, payload: String) -> Dictionary:
+	var rec: Dictionary = st.replay_of(_idem_key(kind, profile, mode, request_id))
+	if rec.is_empty():
+		return {}
+	if String(rec["payload"]) != payload:
+		return _fail(IDEMPOTENCY_CONFLICT)
+	var res: Dictionary = (rec["result"] as Dictionary).duplicate(true)
+	res["replayed"] = true
+	return res
+
+func _fail(code: int) -> Dictionary:
+	return {"ok": false, "code": code, "error": code_name(code), "replayed": false}
+
+func _run(kind: String, profile: String, mode: String, request_id: String, payload: String, entries: Array, ops: Array, result: Dictionary, use_session: bool) -> Dictionary:
+	var st: LedgerStore = store_for(use_session)
+	# Wallets are created only on an explicit open_wallet.
+	var code: int = st.apply({
+		"kind": kind, "mode": mode, "tick": tick,
+		"idem_key": _idem_key(kind, profile, mode, request_id),
+		"payload": payload, "entries": entries, "item_ops": ops, "result": result,
+	})
+	if code != LedgerStore.OK:
+		return _fail(code)
+	var rec: Dictionary = st.replay_of(_idem_key(kind, profile, mode, request_id))
+	var res: Dictionary = (rec["result"] as Dictionary).duplicate(true)
+	res["ok"] = true
+	res["replayed"] = false
+	return res
+
+
 ## The starter kit for a class as [{slot, base_id}] in slot order, read from
 ## the loot data. Empty when the class or any of the three ids is missing:
 ## the grant then refuses rather than hand out a partial kit.
@@ -318,43 +357,6 @@ func _owned_item(st: LedgerStore, profile: String, mode: String, uid: String) ->
 	return item
 
 
-func _valid_request(request_id: String) -> bool:
-	return request_id != "" and request_id.length() <= MAX_REQUEST_ID_LEN
-
-
-func _idem_key(kind: String, profile: String, mode: String, request_id: String) -> String:
-	return "%s:%s:%s:%s" % [kind, profile, mode, request_id]
-
-
-## A repeat of an applied request returns the stored result and changes
-## nothing; the same id for a different request is refused.
-func _replay(st: LedgerStore, kind: String, profile: String, mode: String, request_id: String, payload: String) -> Dictionary:
-	var rec: Dictionary = st.replay_of(_idem_key(kind, profile, mode, request_id))
-	if rec.is_empty():
-		return {}
-	if String(rec["payload"]) != payload:
-		return _fail(IDEMPOTENCY_CONFLICT)
-	var res: Dictionary = (rec["result"] as Dictionary).duplicate(true)
-	res["replayed"] = true
-	return res
-
-
-func _run(kind: String, profile: String, mode: String, request_id: String, payload: String, entries: Array, ops: Array, result: Dictionary, use_session: bool) -> Dictionary:
-	var st: LedgerStore = store_for(use_session)
-	# Wallets are created only on an explicit open_wallet.
-	var code: int = st.apply({
-		"kind": kind, "mode": mode, "tick": tick,
-		"idem_key": _idem_key(kind, profile, mode, request_id),
-		"payload": payload, "entries": entries, "item_ops": ops, "result": result,
-	})
-	if code != LedgerStore.OK:
-		return _fail(code)
-	var rec: Dictionary = st.replay_of(_idem_key(kind, profile, mode, request_id))
-	var res: Dictionary = (rec["result"] as Dictionary).duplicate(true)
-	res["ok"] = true
-	res["replayed"] = false
-	return res
-
 
 func _entry(kind: String, profile: String, mode: String, currency: String, amount: int) -> Dictionary:
 	return {"kind": kind, "profile": profile, "mode": mode, "currency": currency, "amount": amount}
@@ -373,5 +375,3 @@ func _error_code(name: String) -> int:
 	return INVALID_REQUEST
 
 
-func _fail(code: int) -> Dictionary:
-	return {"ok": false, "code": code, "error": code_name(code), "replayed": false}
