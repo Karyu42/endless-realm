@@ -532,6 +532,10 @@ def check_wilds_doc(doc, enemy_ranks, pending=frozenset(), where="wilds.json"):
         return eid in enemy_ranks or eid in pending
 
     biomes = doc.get("biomes") or []
+    biome_ids = [b.get("id") for b in biomes]
+    if len(set(biome_ids)) != len(biome_ids):
+        dupes = sorted({i for i in biome_ids if biome_ids.count(i) > 1})
+        msgs.append(f"{where}: biome id {dupes[0]!r} is listed twice")
     parities = sorted(b.get("reach_parity") for b in biomes)
     if parities != [0, 1]:
         msgs.append(f"{where}: biomes must cover reach_parity 0 and 1 once each, got {parities}")
@@ -802,6 +806,12 @@ if wilds_path.exists() and enemy_ids:
     _stale = sorted(i for i in WILDS_ENEMY_IDS_PENDING if i not in _used)
     if _stale:
         err(f"WILDS_ENEMY_IDS_PENDING lists ids wilds.json does not use: {', '.join(_stale)}")
+    _resolved = sorted(i for i in WILDS_ENEMY_IDS_PENDING if i in _ranks)
+    if _resolved:
+        err(
+            "WILDS_ENEMY_IDS_PENDING lists ids that already have an enemies.json row: "
+            + ", ".join(_resolved)
+        )
 
 # The checks themselves must flag bad input.
 if check_pattern_types([{"id": "x", "type": "swirl"}]) == []:
@@ -869,6 +879,10 @@ if wilds_path.exists():
     _w["elites"][0]["enemy_id"] = "zz"
     if not any("'zz'" in m for m in check_wilds_doc(_w, _all)):
         err("check_wilds_doc accepted an unknown elite enemy id")
+    _w = _wilds_ok()
+    _w["biomes"][1]["id"] = _w["biomes"][0]["id"]
+    if not any("listed twice" in m for m in check_wilds_doc(_w, _all)):
+        err("check_wilds_doc accepted a duplicate biome id")
     _w = _wilds_ok()
     _w["elites"][0]["lairs"][0]["r"] = 40.0
     if not any("outside ring" in m for m in check_wilds_doc(_w, _all)):

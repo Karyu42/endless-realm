@@ -306,7 +306,7 @@ func test_cleared_vault_rooms_stay_down_for_the_instance() -> void:
 	assert_eq(sim.room_n_peak("drip_hall"), 0)
 	assert_eq(_living_ids(sim).size(), 0)
 	_retreat_to_antechamber(sim)
-	_idle(sim, LocalSim.ROOM_RESET_IDLE_TICKS)
+	_idle(sim, 600)
 	_enter(sim, "drip_hall")
 	assert_eq(_living_ids(sim).size(), 0, "a cleared room does not respawn")
 	assert_true(sim.room_cleared("drip_hall"))
@@ -349,7 +349,7 @@ func test_unspawned_kennel_wave_stays_unspawned_across_a_room_reset() -> void:
 	sim.defeat_all_enemies()
 	_retreat_to_antechamber(sim)
 	assert_eq(_living_ids(sim).size(), 0, "wave 2 did not spawn after leaving")
-	_idle(sim, LocalSim.ROOM_RESET_IDLE_TICKS)
+	_idle(sim, 600)
 	assert_false(sim.room_cleared("wick_kennels"))
 	_enter(sim, "wick_kennels")
 	assert_eq(_living_ids(sim).size(), 4, "wave 2 starts on re-entry")
@@ -358,7 +358,7 @@ func test_unspawned_kennel_wave_stays_unspawned_across_a_room_reset() -> void:
 		sim.step()
 	assert_true(sim.room_cleared("wick_kennels"))
 	_retreat_to_antechamber(sim)
-	_idle(sim, LocalSim.ROOM_RESET_IDLE_TICKS)
+	_idle(sim, 600)
 	_enter(sim, "wick_kennels")
 	assert_eq(_living_ids(sim).size(), 0, "a cleared room does not respawn")
 
@@ -369,7 +369,7 @@ func test_reset_vault_room_reactivates_from_in_range_players_outside_bounds() ->
 	_enter(sim, "drip_hall")
 	assert_eq(sim.room_n_peak("drip_hall"), 1)
 	_retreat_to_antechamber(sim)
-	_idle(sim, LocalSim.ROOM_RESET_IDLE_TICKS)
+	_idle(sim, 600)
 	assert_eq(sim.room_n_peak("drip_hall"), 0)
 	assert_false(sim.room_cleared("drip_hall"))
 	var pinned: EnemyState = sim.get_enemy(_first_trash_id(sim))
@@ -415,7 +415,7 @@ func test_abandoned_vault_room_resets_on_the_idle_boundary() -> void:
 	assert_lt(sim.get_enemy(target).hp, start_hp)
 	# Leave without a step so the idle count is exact.
 	_stand(sim, _pid(sim), 1.0, 6.0)
-	_idle(sim, LocalSim.ROOM_RESET_IDLE_TICKS - 1)
+	_idle(sim, 599)
 	assert_eq(sim.room_n_peak("drip_hall"), 1)
 	assert_lt(sim.get_enemy(target).hp, sim.get_enemy(target).max_hp(), "599 out-of-range ticks do not reset")
 	# Coming back in range at tick 599 restarts the window.
@@ -425,7 +425,7 @@ func test_abandoned_vault_room_resets_on_the_idle_boundary() -> void:
 	assert_eq(sim.room_n_peak("drip_hall"), 1)
 	assert_lt(sim.get_enemy(target).hp, sim.get_enemy(target).max_hp())
 	_stand(sim, _pid(sim), 1.0, 6.0)
-	_idle(sim, LocalSim.ROOM_RESET_IDLE_TICKS - 1)
+	_idle(sim, 599)
 	assert_eq(sim.room_n_peak("drip_hall"), 1)
 	assert_lt(sim.get_enemy(target).hp, sim.get_enemy(target).max_hp())
 	_idle(sim, 1)
@@ -494,7 +494,7 @@ func test_abandoned_vault_room_heals_to_full_at_n_one_after_a_scaled_group() -> 
 	assert_lt(sim.get_enemy(target).hp, scaled_max)
 	for id in sim.player_ids():
 		_stand(sim, id, 1.0, 6.0)
-	_idle(sim, LocalSim.ROOM_RESET_IDLE_TICKS)
+	_idle(sim, 600)
 	var healed: EnemyState = sim.get_enemy(target)
 	assert_not_null(healed)
 	assert_true(healed.alive)
@@ -502,6 +502,89 @@ func test_abandoned_vault_room_heals_to_full_at_n_one_after_a_scaled_group() -> 
 	assert_eq(healed.hp, healed.max_hp())
 	assert_lt(healed.max_hp(), scaled_max)
 	assert_eq(sim.room_n_peak("drip_hall"), 0)
+
+
+func test_idle_timer_counts_a_player_at_exactly_twelve_tiles() -> void:
+	# The same 12-tile rule that counts for n_peak also holds the idle timer.
+	var room := _room("drip_hall")
+	var sim := _configure(1)
+	_enter(sim, "drip_hall")
+	var kept: int = _keep_one_trash(sim)
+	var e: EnemyState = sim.get_enemy(kept)
+	e.x = 19.0
+	e.y = 6.0
+	e.prev_x = e.x
+	e.prev_y = e.y
+	var start_hp: int = e.hp
+	sim.hurt_enemy(kept, start_hp / 2, _pid(sim))
+	assert_true(e.damaged_by.has(_pid(sim)))
+	# The host player leaves; a second player stands at exactly 12 tiles, outside bounds.
+	_stand(sim, _pid(sim), 1.0, 6.0)
+	var at := Vector2(e.x - 12.0, e.y)
+	assert_false(_def().room_contains(room, at.x, at.y))
+	assert_true(_def().is_walkable(at.x, at.y))
+	var pid2: int = sim.alloc_player_id()
+	sim.place_player(pid2, at.x, at.y)
+	sim.step()
+	assert_eq(sim.room_n_peak("drip_hall"), 2, "a player at exactly 12 tiles counts")
+	# Hold the survivor still so a wander cannot walk it out of (or into) range.
+	var pin := Vector2(e.x, e.y)
+	for _i in range(600):
+		e.x = pin.x
+		e.y = pin.y
+		e.prev_x = pin.x
+		e.prev_y = pin.y
+		sim.step()
+	assert_eq(sim.room_n_peak("drip_hall"), 2, "a player at exactly 12 tiles holds the room")
+	assert_lt(sim.get_enemy(kept).hp, sim.get_enemy(kept).max_hp(), "the idle timer does not fire")
+
+
+func test_idle_timer_ignores_a_player_just_beyond_twelve_tiles() -> void:
+	var room := _room("drip_hall")
+	var sim := _configure(1)
+	_enter(sim, "drip_hall")
+	var kept: int = _keep_one_trash(sim)
+	var e: EnemyState = sim.get_enemy(kept)
+	e.x = 19.0
+	e.y = 6.0
+	e.prev_x = e.x
+	e.prev_y = e.y
+	var start_hp: int = e.hp
+	sim.hurt_enemy(kept, start_hp / 2, _pid(sim))
+	_stand(sim, _pid(sim), 1.0, 6.0)
+	var over := Vector2(e.x - 12.5, e.y)
+	assert_false(_def().room_contains(room, over.x, over.y))
+	assert_true(_def().is_walkable(over.x, over.y))
+	var pid2: int = sim.alloc_player_id()
+	sim.place_player(pid2, over.x, over.y)
+	sim.step()
+	assert_eq(sim.room_n_peak("drip_hall"), 1, "a player just beyond 12 tiles does not count")
+	var pin := Vector2(e.x, e.y)
+	for _i in range(600):
+		e.x = pin.x
+		e.y = pin.y
+		e.prev_x = pin.x
+		e.prev_y = pin.y
+		sim.step()
+	assert_eq(sim.room_n_peak("drip_hall"), 0, "a player just beyond 12 tiles does not hold the room")
+	var healed: EnemyState = sim.get_enemy(kept)
+	assert_eq(healed.hp, healed.max_hp())
+	assert_eq(healed.n_peak, 1)
+
+
+func test_abandoned_vault_room_clears_damaged_by_on_the_idle_reset() -> void:
+	var sim := _configure(1)
+	_enter(sim, "drip_hall")
+	var target: int = _first_trash_id(sim)
+	assert_gt(target, 0)
+	var start_hp: int = sim.get_enemy(target).hp
+	sim.hurt_enemy(target, start_hp / 2, _pid(sim))
+	assert_true(sim.get_enemy(target).damaged_by.has(_pid(sim)))
+	_stand(sim, _pid(sim), 1.0, 6.0)
+	_idle(sim, 600)
+	var healed: EnemyState = sim.get_enemy(target)
+	assert_eq(healed.hp, healed.max_hp())
+	assert_true(healed.damaged_by.is_empty(), "the idle reset clears damaged_by")
 
 
 func test_sanctum_door_stays_shut_when_prep_rooms_are_entered_but_not_cleared() -> void:

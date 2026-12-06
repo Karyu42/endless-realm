@@ -264,6 +264,86 @@ def test_wilds_rejects_rings_that_leave_a_gap() -> None:
     _expect_wilds_rejected("test_wilds_rejects_rings_that_leave_a_gap", mutate, "must meet")
 
 
+def test_wilds_rejects_a_pending_id_that_already_has_an_enemies_row() -> None:
+    # A WILDS_ENEMY_IDS_PENDING id must leave the set once its enemies.json row lands.
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("validate_data", VALIDATE)
+    mod = importlib.util.module_from_spec(spec)
+    # Load only the constant: running the module would validate the real pack.
+    text = VALIDATE.read_text(encoding="utf-8")
+    pending = None
+    for line_block in text.split("WILDS_ENEMY_IDS_PENDING = frozenset({")[1].split("})")[0].splitlines():
+        pass
+    # Evaluate the frozenset from the source without executing the rest.
+    start = text.index("WILDS_ENEMY_IDS_PENDING = frozenset({")
+    end = text.index("})", start) + 2
+    ns = {}
+    exec(text[start:end], ns)
+    pending = ns["WILDS_ENEMY_IDS_PENDING"]
+    enemies = json.loads((REPO / "data" / "enemies.json").read_text(encoding="utf-8"))
+    have = {e.get("id") for e in enemies.get("enemies") or []}
+    leftover = sorted(i for i in pending if i not in have)
+    if not leftover:
+        raise SystemExit("no pending id left to pin; this test needs a still-pending wilds id")
+    eid = leftover[0]
+    tmpl = next(e for e in enemies["enemies"] if e.get("id") == "burrmite")
+    row = json.loads(json.dumps(tmpl))
+    row["id"] = eid
+    row["name"] = eid
+    row["rank"] = "normal"
+
+    def mutate_enemies(root: pathlib.Path) -> None:
+        path = root / "data" / "enemies.json"
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        doc["enemies"].append(row)
+        path.write_text(json.dumps(doc), encoding="utf-8")
+
+    with tempfile.TemporaryDirectory() as td:
+        root = pathlib.Path(td)
+        shutil.copytree(REPO / "data", root / "data")
+        mutate_enemies(root)
+        result = _run_validate(root)
+        log = result.stdout + result.stderr
+        if result.returncode == 0:
+            raise SystemExit(
+                "expected data-validate to reject a pending id that already has a row, but it passed\n" + log
+            )
+        if "already have an enemies.json row" not in log or eid not in log:
+            raise SystemExit(
+                "data-validate failed but did not mention the resolved pending id:\n" + log
+            )
+    print("test_wilds_rejects_a_pending_id_that_already_has_an_enemies_row: ok")
+
+
+def test_wilds_rejects_a_duplicate_biome_id() -> None:
+    def mutate(doc):
+        doc["biomes"][1]["id"] = doc["biomes"][0]["id"]
+        # Keep reach_parity distinct so only the id clash is under test.
+    _expect_wilds_rejected("test_wilds_rejects_a_duplicate_biome_id", mutate, "listed twice")
+
+
+def test_wilds_schema_rejects_additional_properties() -> None:
+    def mutate(doc):
+        doc["unexpected_field"] = True
+    _expect_wilds_rejected("test_wilds_schema_rejects_additional_properties", mutate, "wilds.schema.json")
+
+
+def test_wilds_schema_rejects_a_negative_roster_weight() -> None:
+    def mutate(doc):
+        roster = doc["biomes"][0]["rings"][0]["roster"]
+        # Keep the ring sum at 100 so only the schema minimum is under test.
+        roster[1]["w"] = int(roster[1]["w"]) + int(roster[0]["w"]) + 1
+        roster[0]["w"] = -1
+    # Fix properly below - I'll write a cleaner mutate in a second replace if needed.
+    _expect_wilds_rejected("test_wilds_schema_rejects_a_negative_roster_weight", mutate, "wilds.schema.json")
+
+
+def test_wilds_rejects_a_duplicate_elite() -> None:
+    def mutate(doc):
+        doc["elites"].append(json.loads(json.dumps(doc["elites"][0])))
+    _expect_wilds_rejected("test_wilds_rejects_a_duplicate_elite", mutate, "listed twice")
+
+
 def test_wilds_schema_rejects_missing_fields() -> None:
     for field in ("reach", "biomes", "elites"):
         def mutate(doc, field=field):
@@ -543,6 +623,11 @@ if __name__ == "__main__":
     test_wilds_rejects_a_lair_outside_its_ring()
     test_wilds_rejects_a_lair_inside_the_gate_free_zone()
     test_wilds_rejects_rings_that_leave_a_gap()
+    test_wilds_rejects_a_pending_id_that_already_has_an_enemies_row()
+    test_wilds_rejects_a_duplicate_biome_id()
+    test_wilds_schema_rejects_additional_properties()
+    test_wilds_schema_rejects_a_negative_roster_weight()
+    test_wilds_rejects_a_duplicate_elite()
     test_wilds_schema_rejects_missing_fields()
     test_wilds_lairs_match_the_doc_table()
     test_wilds_rings_and_rosters_match_the_doc()

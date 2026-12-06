@@ -2996,6 +2996,7 @@ func _reset_abandoned_room(room: Dictionary) -> void:
 		if e.alive and e.room_id == rid and not e.is_boss() and not e.summoned:
 			_apply_n_peak(e, 1)
 			e.hp = e.scaled_max_hp
+			e.damaged_by.clear()
 	_room_n_peak.erase(rid)
 	_room_activated.erase(rid)
 
