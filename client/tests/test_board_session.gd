@@ -119,6 +119,7 @@ func test_a_second_open_is_refused_with_the_packed_copy() -> void:
 	GameSession.board.accept_list({"dungeons": [VAULT], "portals": []}, GameSession.catalog)
 	assert_true(GameSession.request_open_board_portal())
 	assert_true(_pump(func() -> bool: return GameSession.board.status == BoardClient.STATUS_OPENED))
+	assert_true(_pump(func() -> bool: return not GameSession.board.is_pending(Time.get_ticks_msec())), "the list refresh after the open answers")
 	assert_true(GameSession.request_open_board_portal())
 	assert_true(_pump(func() -> bool: return GameSession.board.status == BoardClient.STATUS_ERROR))
 	assert_eq(GameSession.board.error_code, PB.ErrorCode.OPEN_PORTAL_LIMIT)
