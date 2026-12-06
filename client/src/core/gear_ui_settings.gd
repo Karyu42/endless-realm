@@ -37,6 +37,7 @@ var default_batch_steps: int = 0
 var bag_colors: Dictionary = {}
 var ledger_commands: Dictionary = {}
 var strings: Dictionary = {}
+var ledger_results: Dictionary = {}
 var _valid: bool = false
 
 
@@ -93,6 +94,16 @@ static func from_json(d: Dictionary) -> GearUiSettings:
 			push_error("GearUiSettings: missing string %s" % key)
 			return u
 		u.strings[key] = String(sd[key])
+	var results: Variant = d.get("ledger_results", null)
+	if not (results is Dictionary):
+		push_error("GearUiSettings: missing ledger_results")
+		return u
+	var rd: Dictionary = results
+	for key in LedgerWire.RESULT_KEYS:
+		if not rd.has(key) or typeof(rd[key]) != TYPE_STRING or String(rd[key]) == "":
+			push_error("GearUiSettings: missing ledger result %s" % key)
+			return u
+		u.ledger_results[key] = String(rd[key])
 	u._valid = true
 	return u
 
@@ -103,6 +114,15 @@ func is_valid() -> bool:
 
 func text(key: String) -> String:
 	return String(strings.get(key, ""))
+
+
+## Player-facing copy for a LedgerCode. Empty when the pack has no row;
+## there is no code fallback.
+func ledger_message(code: int) -> String:
+	var key: String = LedgerWire.result_key(code)
+	if key == "" or not ledger_results.has(key):
+		return ""
+	return String(ledger_results[key])
 
 
 func command_ready(name: String) -> bool:
