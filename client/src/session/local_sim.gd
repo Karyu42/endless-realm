@@ -426,20 +426,44 @@ func _apply_character_state(p: SimPlayerState, character: Variant, fresh: bool) 
 		_apply_placed_hp(p, requested_hp, fresh)
 
 
-## True when a class apply must be skipped: an empty name, or an id that
-## is not in a loaded DataCatalog (logged once per name; no fallback).
-## With no catalog, the id is accepted so the caller can still store it.
+## True when a class apply must be skipped: an empty name, an id that is
+## not in a loaded DataCatalog (logged once per name; no fallback), or a
+## class that is not enabled. With no catalog, the id is accepted so the
+## caller can still store it.
 func _reject_class_apply(class_id: String) -> bool:
 	if class_id == "":
 		return true
 	if _catalog == null:
 		return false
+	if _catalog.class_is_enabled(class_id):
+		return false
 	if _catalog.class_def(class_id) == null:
 		if not _logged_unknown_class_ids.has(class_id):
 			_logged_unknown_class_ids[class_id] = true
 			DataCatalog.report_unknown_id(class_id)
-		return true
-	return false
+	return true
+
+
+## Cooldown length used for snapshots, evicted-token starts, and class-change
+## arrivals: the class's ability `cooldown_ticks` from the data pack, or 0.
+func ability_cooldown_max_for(class_id: String) -> int:
+	if _catalog == null or class_id == "":
+		return 0
+	var cdef: ClassDef = _catalog.class_def(class_id)
+	if cdef == null or cdef.ability_id == "":
+		return 0
+	var adef: AbilityDef = _catalog.ability(cdef.ability_id)
+	return adef.cooldown_ticks if adef != null else 0
+
+
+## A class the sim may apply, or "" if the catalog has none enabled.
+func _default_enabled_class_id() -> String:
+	if _catalog != null and _catalog.class_is_enabled(LobbyHost.DEFAULT_CLASS_ID):
+		return LobbyHost.DEFAULT_CLASS_ID
+	if _catalog == null:
+		return ""
+	var ids: Array = _catalog.pickable_class_ids()
+	return String(ids[0]) if not ids.is_empty() else ""
 
 
 ## True when a fresh add_player / _make_player must be refused because the
@@ -746,6 +770,7 @@ func world_view(player_id: int) -> WorldSnapshot:
 	snap.hazards = _hazards.duplicate()
 	snap.beams = _beams.duplicate()
 	snap.walls = _pending_walls.duplicate()
+	snap.echoes = _pending_echoes.duplicate()
 	snap.tethers = _tethers.duplicate()
 	snap.zone_id = _zone_id
 	snap.is_town = is_town()
@@ -1137,8 +1162,7 @@ func _emit_enemy_pattern(e: EnemyState, sim_tick: int) -> void:
 	var def := _catalog.pattern(pattern_id)
 	if def == null:
 		return
-	_fire_pattern(e, def, sim_tick, e.aim, e.volley_index)
-	e.volley_index += 1
+	_fire_pattern(e, def, sim_tick, e.aim, _take_pattern_volley(e, pattern_id))
 	e.fire_cycle += 1
 
 
@@ -1932,8 +1956,16 @@ func apply_carried_player(carry: PlayerCarry, x: float, y: float) -> void:
 	var p: SimPlayerState = _players.get(carry.player_id, null) as SimPlayerState
 	if p == null:
 		return
-	if carry.class_id != "":
-		_set_player_class_on(p, carry.class_id, false)
+	var class_id := String(carry.class_id)
+	var ability: PlayerAbilityState = carry.ability
+	# A carried class that is not enabled is not applied. Fall back to the
+	# default rather than leaving the body with no class, and do not copy
+	# the carried ability state for that class.
+	if class_id != "" and _reject_class_apply(class_id):
+		class_id = _default_enabled_class_id()
+		ability = null
+	if class_id != "":
+		_set_player_class_on(p, class_id, false)
 	p.level = _clamp_loaded_level(carry.level)
 	p.xp_tenths = carry.xp_tenths
 	p.pending_glint = carry.pending_glint
@@ -1945,17 +1977,17 @@ func apply_carried_player(carry: PlayerCarry, x: float, y: float) -> void:
 		p.inventory = carry.inventory
 	_recompute_player_stats(p, false)
 	p.hp = clampi(carry.hp, 0, _current_max_hp(p))
-	if carry.ability != null:
+	if ability != null:
 		var st := _ability_of(p.id)
-		st.class_def = carry.ability.class_def
-		st.ability_def = carry.ability.ability_def
-		st.focus = carry.ability.focus
-		st.cooldown_ticks = carry.ability.cooldown_ticks
-		st.cast_lock_ticks = carry.ability.cast_lock_ticks
-		st.ward_ticks = carry.ability.ward_ticks
-		st.invuln_ticks = carry.ability.invuln_ticks
-		st.last_ability_seq = carry.ability.last_ability_seq
-		st.ally_ability_heals = carry.ability.ally_ability_heals
+		st.class_def = ability.class_def
+		st.ability_def = ability.ability_def
+		st.focus = ability.focus
+		st.cooldown_ticks = ability.cooldown_ticks
+		st.cast_lock_ticks = ability.cast_lock_ticks
+		st.ward_ticks = ability.ward_ticks
+		st.invuln_ticks = ability.invuln_ticks
+		st.last_ability_seq = ability.last_ability_seq
+		st.ally_ability_heals = ability.ally_ability_heals
 		st.reseed(_world_seed, p.id)
 	_remember_entry_persistent(p)
 	_seed_activity(p)
@@ -3830,8 +3862,17 @@ func _tick_boss_loops(e: EnemyState, phase: Dictionary, sim_tick: int) -> void:
 			if _has_live_job(e.id, def.id):
 				continue
 		var aim: float = _boss_aim(e, def, sim_tick)
-		_fire_pattern(e, def, sim_tick, aim, e.volley_index)
-		e.volley_index += 1
+		_fire_pattern(e, def, sim_tick, aim, _take_pattern_volley(e, pid))
+
+
+## Returns this pattern's own volley number for `e` and advances both the
+## per-pattern counter and the enemy's total. Rotation and per-volley
+## indexing count only a pattern's own volleys.
+func _take_pattern_volley(e: EnemyState, pattern_id: String) -> int:
+	var own: int = int(e.pattern_volleys.get(pattern_id, 0))
+	e.pattern_volleys[pattern_id] = own + 1
+	e.volley_index += 1
+	return own
 
 
 func _loop_is_due(e: EnemyState, loop: Dictionary, clock: int, phase: Dictionary, sim_tick: int) -> bool:
@@ -4020,7 +4061,9 @@ func _start_spiral_job(e: EnemyState, def: PatternDef, sim_tick: int, aim: float
 	job.next_emit_tick = sim_tick
 	job.emit_index = 0
 	job.repeats_left = -1
-	job.reaim = def.aim != "fixed"
+	# Every spiral locks its aim when the volley starts: arm 0 points at the
+	# target on emit 0, then the fixed per-emit step applies (content §5).
+	job.reaim = false
 	job.aim = aim
 	job.interval = def.emit_interval_ticks if def.emit_interval_ticks > 0 else 1
 	if def.duration_ticks > 0:
