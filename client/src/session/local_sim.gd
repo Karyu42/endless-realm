@@ -746,6 +746,7 @@ func world_view(player_id: int) -> WorldSnapshot:
 	snap.hazards = _hazards.duplicate()
 	snap.beams = _beams.duplicate()
 	snap.walls = _pending_walls.duplicate()
+	snap.echoes = _pending_echoes.duplicate()
 	snap.tethers = _tethers.duplicate()
 	snap.zone_id = _zone_id
 	snap.is_town = is_town()
@@ -924,6 +925,7 @@ func _spawn_projectile(p: SimPlayerState, sim_tick: int) -> void:
 	shot.range_tiles = _config.projectile_range_tiles
 	shot.lifetime_ticks = _config.projectile_lifetime_ticks()
 	shot.radius_tiles = _config.projectile_radius_tiles
+	shot.fired_from_outside_arena = _is_outside_boss_arena(p.x, p.y)
 	_projectiles.append(shot)
 
 
@@ -1136,8 +1138,7 @@ func _emit_enemy_pattern(e: EnemyState, sim_tick: int) -> void:
 	var def := _catalog.pattern(pattern_id)
 	if def == null:
 		return
-	_fire_pattern(e, def, sim_tick, e.aim, e.volley_index)
-	e.volley_index += 1
+	_fire_pattern(e, def, sim_tick, e.aim, _take_pattern_volley(e, pattern_id))
 	e.fire_cycle += 1
 
 
@@ -1169,6 +1170,11 @@ func _player_shots_vs_enemies(sim_tick: int) -> void:
 			):
 				if e.invulnerable:
 					# Transition: bullets already in flight continue and deal no damage.
+					continue
+				if e.is_boss() and e.seal_tick < 0 and shot.fired_from_outside_arena:
+					# Before the arena seal, a shot fired from outside the arena
+					# neither damages the boss nor starts the fight. It continues
+					# in flight like a shot during a transition.
 					continue
 				var owner: int = shot.owner_id if shot.owner_id != 0 else _default_player_id()
 				_hurt_enemy(e, _config.player_projectile_damage, owner, sim_tick)
@@ -1596,6 +1602,15 @@ func m100_allowed(m100: int) -> bool:
 func add_portal(portal: PortalSnapshot) -> void:
 	if portal != null:
 		_portals.append(portal)
+
+
+## Removes a portal by id (a host retiring an expired entrance). False if unknown.
+func remove_portal(id: int) -> bool:
+	for i in range(_portals.size()):
+		if _portals[i].id == id:
+			_portals.remove_at(i)
+			return true
+	return false
 
 
 func defeat_all_enemies() -> void:
@@ -3176,6 +3191,17 @@ func _apply_n_peak(e: EnemyState, n: int) -> void:
 	e.scaled_max_hp = new_max
 
 
+## True when (x, y) is outside the dungeon boss arena's bounds. Doorway and
+## corridor tiles are outside. False when this sim has no boss arena.
+func _is_outside_boss_arena(x: float, y: float) -> bool:
+	if _dungeon == null:
+		return false
+	var room: Dictionary = _arena_room()
+	if room.is_empty():
+		return false
+	return not _dungeon.room_contains(room, x, y)
+
+
 func _arena_room() -> Dictionary:
 	if _dungeon == null:
 		return {}
@@ -3303,6 +3329,29 @@ func _maybe_lift_empty_arena(sim_tick: int) -> void:
 		_reset_abandoned_boss_fight(sim_tick)
 	elif _boss_n_peak > 0:
 		_boss_n_peak = 0
+		_clear_boss_projectiles()
+
+
+## Removes what the boss and its adds have in flight (bullets, hazards, beams,
+## echoes, walls and running pattern jobs). Other sources are left alone and the
+## fight state is not touched.
+func _clear_boss_projectiles() -> void:
+	var ids := {}
+	for e in _enemies:
+		if e.is_boss() or e.summoned:
+			ids[e.id] = true
+	var write: int = 0
+	for b in _pattern_bullets:
+		if not ids.has(b.source_id):
+			_pattern_bullets[write] = b
+			write += 1
+	_pattern_bullets.resize(write)
+	for id in ids:
+		_cancel_jobs_from(id)
+		_cancel_beams_from(id)
+		_cancel_echoes_from(id)
+		_cancel_walls_from(id)
+		_cancel_hazards_from(id)
 
 
 func _reset_abandoned_boss_fight(sim_tick: int) -> void:
@@ -3781,8 +3830,17 @@ func _tick_boss_loops(e: EnemyState, phase: Dictionary, sim_tick: int) -> void:
 			if _has_live_job(e.id, def.id):
 				continue
 		var aim: float = _boss_aim(e, def, sim_tick)
-		_fire_pattern(e, def, sim_tick, aim, e.volley_index)
-		e.volley_index += 1
+		_fire_pattern(e, def, sim_tick, aim, _take_pattern_volley(e, pid))
+
+
+## Returns this pattern's own volley number for `e` and advances both the
+## per-pattern counter and the enemy's total. Rotation and per-volley
+## indexing count only a pattern's own volleys.
+func _take_pattern_volley(e: EnemyState, pattern_id: String) -> int:
+	var own: int = int(e.pattern_volleys.get(pattern_id, 0))
+	e.pattern_volleys[pattern_id] = own + 1
+	e.volley_index += 1
+	return own
 
 
 func _loop_is_due(e: EnemyState, loop: Dictionary, clock: int, phase: Dictionary, sim_tick: int) -> bool:
@@ -3971,7 +4029,9 @@ func _start_spiral_job(e: EnemyState, def: PatternDef, sim_tick: int, aim: float
 	job.next_emit_tick = sim_tick
 	job.emit_index = 0
 	job.repeats_left = -1
-	job.reaim = def.aim != "fixed"
+	# Every spiral locks its aim when the volley starts: arm 0 points at the
+	# target on emit 0, then the fixed per-emit step applies (content §5).
+	job.reaim = false
 	job.aim = aim
 	job.interval = def.emit_interval_ticks if def.emit_interval_ticks > 0 else 1
 	if def.duration_ticks > 0:
