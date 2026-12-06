@@ -753,7 +753,8 @@ func _encode_board_portal_list() -> PackedByteArray:
 		var rec: PortalRecord = value
 		# A board entrance stays in the list while it holds a floor slot,
 		# including after its lifetime if a live instance still uses it.
-		if not rec.is_board or rec.board_slot < 0 or rec.closed or rec.persistent:
+		# Closed entrances stay listed while they still hold a floor slot.
+		if not rec.is_board or rec.board_slot < 0 or rec.persistent:
 			continue
 		var portal: PortalSnapshot = rec.source.sim.portal_by_id(rec.portal_id) if rec.source != null and rec.source.sim != null else null
 		if portal == null:
