@@ -135,6 +135,9 @@ static func echo_origins(e: PendingEcho) -> Array[Vector2]:
 	var out: Array[Vector2] = []
 	if e == null:
 		return out
+	if e.mode == PendingEcho.MODE_WIRE:
+		out.append_array(e.wire_origins)
+		return out
 	if e.mode == "points" and e.def != null:
 		for pt in e.def.echo_points:
 			out.append(e.center + pt)
@@ -147,6 +150,9 @@ static func echo_origins(e: PendingEcho) -> Array[Vector2]:
 static func echo_angles(e: PendingEcho) -> Array[float]:
 	var out: Array[float] = []
 	if e == null:
+		return out
+	if e.mode == PendingEcho.MODE_WIRE:
+		out.append_array(e.wire_angles)
 		return out
 	var flip: float = 0.0 if e.mode == "points" else PI
 	for a in e.angles:

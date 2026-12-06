@@ -90,6 +90,130 @@ message Snapshot {
   // The receiving player's own Hearth-gate deadline tick; 0 when that
   // character may cross again. Per viewer only; never another player's.
   uint32 gate_ready_tick = 8;
+  // Boss and enemy floor telegraphs near the receiving player: each viewer
+  // gets only the ones within the host's interest range, at most
+  // MAX_TELEGRAPHS_PER_SNAPSHOT, nearest first. Per viewer; see Telegraph.
+  repeated Telegraph telegraphs = 9;
+  // The receiving player's own position in tiles (float32). Unset when
+  // that viewer has no sim body in this instance. Per viewer only.
+  OwnPosition own_position = 10;
+}
+
+// Tile position of the receiving player. Present on Snapshot only when
+// that viewer has a sim body in the instance.
+message OwnPosition {
+  float x = 1;
+  float y = 2;
+}
+
+// A floor telegraph that is relevant right now: the warning phase
+// or the active phase of a beam or cell hazard, a wall before it fires, an
+// echo before it fires, or an active tether. Self-contained: the client
+// needs no enemy or player positions from the snapshot to draw one.
+//
+// Time: every *_tick is a host tick in the same time base as Snapshot.tick
+// (the host maps the instance's own sim ticks onto it); every *_ticks is a
+// length in ticks. The client compares Snapshot.tick against them, exactly
+// like the local sim does, so nothing is sent per tick for a running timer.
+// Positions are tile units (float32), angles radians in the Godot 2D
+// convention. Ids are the instance's own entity ids (source_id, beam id,
+// wall emission_id, hazard id, tether id); tether endpoints are lobby player
+// ids, the same ids as PlayerStub.id.
+//
+// pattern_id names an entry of the packed data pack (patterns.json); the
+// client looks the definition up there. A telegraph disappears from the
+// snapshot when it ends; the client drops it then.
+//
+// New kinds are added as new oneof members. Number 6 is held for the Eel's
+// locked lane (LaneTelegraph, not yet defined); a client ignores a body it does not know.
+message Telegraph {
+  oneof body {
+    BeamTelegraph beam = 1;
+    EchoTelegraph echo = 2;
+    WallTelegraph wall = 3;
+    CellTelegraph cell = 4;
+    TetherTelegraph tether = 5;
+  }
+}
+
+// A beam (dungeon-2.md §3.1). x, y is the source's position on Snapshot.tick;
+// theta0 is the aim locked at spawn. The warning phase is
+// [spawn_tick, spawn_tick + telegraph_ticks), the sweep follows for
+// sweep_ticks; both lengths and the beam shape come from the pattern.
+message BeamTelegraph {
+  uint64 id = 1;
+  uint64 source_id = 2;
+  string pattern_id = 3;
+  float x = 4;
+  float y = 5;
+  float theta0 = 6;
+  uint32 spawn_tick = 7;
+}
+
+// A delayed echo that has not fired yet (dungeon-2.md §3.2). origins holds
+// x, y pairs (one pair for a mirrored echo, several for point copies);
+// angles holds the headings of the echoed shot, the mode's flip already
+// applied. Fires on fire_tick and is gone from the snapshot after.
+message EchoTelegraph {
+  uint64 source_id = 1;
+  string pattern_id = 2;
+  uint32 fire_tick = 3;
+  repeated float origins = 4;
+  repeated float angles = 5;
+}
+
+// Which arena edge a wall comes from.
+enum TelegraphSide {
+  TELEGRAPH_SIDE_UNSPECIFIED = 0;
+  TELEGRAPH_SIDE_NORTH = 1;
+  TELEGRAPH_SIDE_WEST = 2;
+}
+
+// A wall of bullets with a gap (dungeon-2.md §3.3), shown from spawn_tick
+// until it fires on emit_tick. gap_c is the gap centre along the edge in
+// tiles; x, y is the arena origin the edge is measured from.
+message WallTelegraph {
+  uint64 emission_id = 1;
+  uint64 source_id = 2;
+  string pattern_id = 3;
+  uint32 spawn_tick = 4;
+  uint32 emit_tick = 5;
+  TelegraphSide side = 6;
+  float gap_c = 7;
+  float x = 8;
+  float y = 9;
+}
+
+// A cell hazard wave (dungeon-2.md §3.4). Cell n is column n % grid_cols,
+// row n / grid_cols, laid out from (x, y) with cell_size tiles per side. Warning
+// for telegraph_ticks from spawn_tick, then active for duration_ticks.
+message CellTelegraph {
+  uint64 id = 1;
+  uint32 spawn_tick = 2;
+  uint32 telegraph_ticks = 3;
+  uint32 duration_ticks = 4;
+  uint32 grid_cols = 5;
+  uint32 grid_rows = 6;
+  float cell_size = 7;
+  float x = 8;
+  float y = 9;
+  repeated uint32 cells = 10;
+}
+
+// A tether between two living players (dungeon-2.md §3.5), active for
+// duration_ticks from spawn_tick. The endpoint positions are their positions
+// on Snapshot.tick; the host leaves the tether out while either is down.
+message TetherTelegraph {
+  uint64 id = 1;
+  uint64 a_id = 2;
+  uint64 b_id = 3;
+  uint32 spawn_tick = 4;
+  uint32 duration_ticks = 5;
+  float max_length = 6;
+  float a_x = 7;
+  float a_y = 8;
+  float b_x = 9;
+  float b_y = 10;
 }
 
 // PortalSnapshot kind; names are packed-data ids, never display names.
@@ -258,6 +382,11 @@ message BoardPortalEntry {
 message BoardPortalList {
   repeated BoardPortalChoice dungeons = 1;
   repeated BoardPortalEntry portals = 2;
+  // Lobby-allowed portal multiplier range, in the same uint32 m100
+  // units and encoding the open-board-portal command uses. The host
+  // refuses a value outside this range.
+  uint32 m100_min = 3;
+  uint32 m100_max = 4;
 }
 
 message OpenBoardPortalOk {

@@ -103,6 +103,17 @@ func _discs(sim: LocalSim) -> Array[SimDisc]:
 	return out
 
 
+func _flush_discs(sim: LocalSim) -> void:
+	# Drop in-flight discs now so a later tick cannot credit an earlier throw.
+	var kept: Array[SimProjectile] = []
+	for s in sim.projectiles():
+		if s is SimDisc:
+			(s as SimDisc).consumed = true
+		else:
+			kept.append(s)
+	sim._projectiles = kept
+
+
 ## Hold the throw for `ticks` ticks with the boss parked. Returns the farthest
 ## x any disc reached.
 func _hold_and_step(ctx: Dictionary, ticks: int, start_seq: int = 1) -> float:
@@ -215,6 +226,8 @@ func test_the_thrower_position_is_recorded_on_the_throw_tick() -> void:
 
 
 func test_after_the_seal_a_doorway_disc_behaves_as_before() -> void:
+	# Seal the fight with inside throws, then drop those discs so only the
+	# later doorway throws can add damage (the way a post-seal doorway shot does).
 	var ctx := _setup(func(def): return _inside(def))
 	var sim: LocalSim = ctx["sim"]
 	var boss: EnemyState = ctx["boss"]
@@ -222,15 +235,80 @@ func test_after_the_seal_a_doorway_disc_behaves_as_before() -> void:
 	_hold_and_step(ctx, 20)
 	assert_true(sim.arena_sealed())
 	_throw(sim, pid, 100, false)
+	_flush_discs(sim)
+	assert_eq(_discs(sim).size(), 0)
 	_add_keeper(sim, ctx["def"])
 	var before: int = int(sim._boss_damage_by.get(pid, 0))
+	var hp: int = boss.hp
 	var at: Vector2 = _doorway(ctx["def"])
 	_place(sim, pid, at)
 	var pos := Vector2(boss.x, boss.y)
+	var reach: float = -1000.0
 	for i in range(30):
 		_throw(sim, pid, 101 + i, true)
 		_park(boss, pos)
 		sim.step()
 		_place(sim, pid, at)
+		for d in _discs(sim):
+			reach = maxf(reach, d.x)
 	assert_true(sim.arena_sealed())
-	assert_gt(int(sim._boss_damage_by.get(pid, 0)), before, "post-seal doorway discs are unchanged")
+	assert_gt(reach, float(_sanctum(ctx["def"])["origin"][0]) + 4.0, "the doorway disc entered the sealed arena")
+	assert_lt(boss.hp, hp, "a post-seal doorway disc damages the boss")
+	assert_gt(int(sim._boss_damage_by.get(pid, 0)), before, "the doorway thrower is credited")
+
+
+func test_a_doorway_disc_before_the_seal_still_hits_an_ordinary_enemy() -> void:
+	# The origin skip is the boss only: an ordinary enemy in the same lane is hit.
+	var ctx := _setup(func(def): return _doorway(def))
+	var sim: LocalSim = ctx["sim"]
+	var boss: EnemyState = ctx["boss"]
+	var def: DungeonDef = ctx["def"]
+	var pid: int = ctx["pid"]
+	_add_keeper(sim, def)
+	var other_at: Vector2 = _inside(def) + Vector2(1.0, 0.0)
+	var eid: int = sim.spawn_enemy("burrmite", other_at.x, other_at.y)
+	var other: EnemyState = sim.get_enemy(eid)
+	assert_not_null(other)
+	assert_false(other.is_boss())
+	other.invulnerable = false
+	var other_hp: int = other.hp
+	var boss_hp: int = boss.hp
+	var pos := Vector2(boss.x, boss.y)
+	for i in range(30):
+		_throw(sim, pid, 1 + i, true)
+		_park(boss, pos)
+		_park(other, other_at)
+		sim.step()
+	assert_lt(other.hp, other_hp, "an ordinary enemy is still hit")
+	assert_eq(boss.hp, boss_hp, "the boss is still skipped")
+	assert_false(sim.arena_sealed())
+	assert_eq(boss.seal_tick, -1)
+
+
+func test_a_doorway_disc_in_flight_still_hits_once_the_arena_is_sealed() -> void:
+	# The origin skip applies only while the fight is unsealed. A disc already
+	# thrown from the doorway can connect after an ally starts the fight.
+	var ctx := _setup(func(def): return _doorway(def))
+	var sim: LocalSim = ctx["sim"]
+	var boss: EnemyState = ctx["boss"]
+	var pid: int = ctx["pid"]
+	var keeper: int = _add_keeper(sim, ctx["def"])
+	_throw(sim, pid, 1, true)
+	sim.step()
+	_throw(sim, pid, 2, false)
+	var pos := Vector2(boss.x, boss.y)
+	for _i in range(3):
+		_park(boss, pos)
+		sim.step()
+	assert_false(sim.arena_sealed())
+	assert_eq(boss.hp, boss.scaled_max_hp)
+	assert_gt(_discs(sim).size(), 0)
+	sim.hurt_enemy(boss.id, 50, keeper)
+	assert_true(sim.arena_sealed())
+	var hp: int = boss.hp
+	for _i in range(20):
+		_park(boss, pos)
+		sim.step()
+		_place(sim, pid, _doorway(ctx["def"]))
+	assert_lt(boss.hp, hp, "the pre-seal doorway disc hits after the seal")
+	assert_gt(int(sim._boss_damage_by.get(pid, 0)), 0, "the thrower is credited")

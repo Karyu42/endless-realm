@@ -48,6 +48,14 @@ func _ready() -> void:
 	refresh()
 
 
+## Sit the banner along the bottom edge, clear of the top-left HUD column.
+func dock_bottom() -> void:
+	anchor_top = 1.0
+	anchor_bottom = 1.0
+	offset_top = -120.0
+	offset_bottom = -24.0
+
+
 func bind(p: HintPresenter) -> void:
 	if presenter != null and presenter.hint_changed.is_connected(refresh):
 		presenter.hint_changed.disconnect(refresh)
