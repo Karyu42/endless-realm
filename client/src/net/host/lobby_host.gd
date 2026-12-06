@@ -3581,6 +3581,7 @@ func _encode_snapshot_for(bags: Array, inst: HostInstance = null, owner_id: int 
 		inst = instances[0]
 	var body := _shared_snapshot_body(inst)
 	body.append_array(_viewer_snapshot_body(inst, bags, owner_id))
+	body.append_array(_viewer_telegraph_body(inst, owner_id, _telegraph_records(inst)))
 	return _wrap_snapshot(body)
 
 
@@ -3603,6 +3604,25 @@ func _shared_snapshot_body(inst: HostInstance) -> PackedByteArray:
 	for portal in inst.sim.portals():
 		_encode_portal(s.add_portals(), portal, inst)
 	return s.to_bytes()
+
+
+## Live floor telegraphs of `inst`, pre-encoded once per instance per tick
+## (see HostTelegraphEncoder). Empty for the common case of none.
+func _telegraph_records(inst: HostInstance) -> Array:
+	return HostTelegraphEncoder.records(inst.sim, tick,
+			func(sim_id: int) -> int: return _lobby_id(inst, sim_id))
+
+
+## The telegraphs one viewer receives (Snapshot.telegraphs): those within the
+## interest range of their position, nearest first, capped. Empty for an
+## unknown viewer or a viewer that is not in `inst`.
+func _viewer_telegraph_body(inst: HostInstance, owner_id: int, records: Array) -> PackedByteArray:
+	if records.is_empty() or owner_id < 0:
+		return PackedByteArray()
+	var viewer := _find_player(owner_id)
+	if viewer == null or viewer.instance != inst or viewer.is_unplaced():
+		return PackedByteArray()
+	return HostTelegraphEncoder.select(records, viewer.x, viewer.y)
 
 
 ## One viewer's own Snapshot fields: their bags, the entrances they may
@@ -3839,7 +3859,8 @@ func _encode_full(new_shots: Array[PackedFloat64Array]) -> PackedByteArray:
 
 
 ## Shared Snapshot of the overworld and of every instance with a viewer:
-## instance -> [body, wrapped message, entrance records]. One encode per instance per tick.
+## instance -> [body, wrapped message, entrance records, telegraph records].
+## One encode per instance per tick.
 func _encode_shared_snapshots() -> Dictionary:
 	var out := {}
 	var wanted: Array[HostInstance] = [instances[0]]
@@ -3848,7 +3869,7 @@ func _encode_shared_snapshots() -> Dictionary:
 			wanted.append(c.player.instance)
 	for inst in wanted:
 		var body := _shared_snapshot_body(inst)
-		out[inst] = [body, _wrap_snapshot(body), _entrance_records(inst)]
+		out[inst] = [body, _wrap_snapshot(body), _entrance_records(inst), _telegraph_records(inst)]
 	return out
 
 
@@ -3874,10 +3895,11 @@ func _send(shared: Dictionary) -> int:
 		var inst: HostInstance = c.player.instance
 		if not shared.has(inst):
 			var b := _shared_snapshot_body(inst)
-			shared[inst] = [b, _wrap_snapshot(b), _entrance_records(inst)]
+			shared[inst] = [b, _wrap_snapshot(b), _entrance_records(inst), _telegraph_records(inst)]
 		var pair: Array = shared[inst]
 		var out: PackedByteArray = pair[1]
 		var own := _viewer_snapshot_body(inst, bags.get(c.player.id, []), c.player.id, pair[2])
+		own.append_array(_viewer_telegraph_body(inst, c.player.id, pair[3]))
 		if not own.is_empty():
 			var body: PackedByteArray = pair[0].duplicate()
 			body.append_array(own)
