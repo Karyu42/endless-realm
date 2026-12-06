@@ -123,6 +123,9 @@ func _poll_ws() -> void:
 
 
 func _on_packet(buf: PackedByteArray) -> void:
+	# Bound the frame before proto parse. Oversized snapshots are dropped.
+	if not SnapshotDecode.accept_message_bytes(buf):
+		return
 	var msg = PB.ServerMessage.new()
 	if msg.from_bytes(buf) != PB.PB_ERR.NO_ERRORS:
 		return

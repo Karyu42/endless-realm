@@ -9,13 +9,20 @@ const PB := preload("res://src/net/proto/protocol_v1_pb.gd")
 ## ids logged from this decoder.
 const MAX_PORTALS_PER_SNAPSHOT: int = 64
 const UNKNOWN_ID_LOG_CAP: int = 64
+## Incoming ServerMessage / snapshot frame size accepted for parse. A 50-player
+## snapshot today is a few kilobytes (player stubs, the viewer's bags, portals,
+## and telegraphs); 1 MiB leaves room if later fields grow, and still drops an
+## oversized frame before it is parsed.
+const MAX_SNAPSHOT_BYTES: int = 1_048_576
 
 const PORTAL_OVERFLOW_LOG := "SnapshotDecode: extra portals dropped (limit %d)"
 const UNKNOWN_ID_SUPPRESSED_LOG := "DataCatalog: further unknown ids suppressed"
+const SNAPSHOT_OVERSIZE_LOG := "SnapshotDecode: snapshot dropped (size limit %d)"
 
 static var _logged_unknown_ids: Dictionary = {}
 static var _unknown_suppressed: bool = false
 static var _portal_overflow_logged: bool = false
+static var _snapshot_oversize_logged: bool = false
 
 
 static func reset_log_limits() -> void:
@@ -28,6 +35,24 @@ static func reset_log_limits() -> void:
 static func reset_unknown_id_logs() -> void:
 	_logged_unknown_ids.clear()
 	_unknown_suppressed = false
+	_snapshot_oversize_logged = false
+	TelegraphDecode.reset_logs()
+
+
+## True when `buf` may be parsed. Oversized frames are dropped and logged once
+## per session so a large payload is never turned into proto objects.
+static func accept_message_bytes(buf: PackedByteArray) -> bool:
+	if buf.size() <= MAX_SNAPSHOT_BYTES:
+		return true
+	_log_snapshot_oversize()
+	return false
+
+
+static func _log_snapshot_oversize() -> void:
+	if _snapshot_oversize_logged:
+		return
+	_snapshot_oversize_logged = true
+	push_error(SNAPSHOT_OVERSIZE_LOG % MAX_SNAPSHOT_BYTES)
 
 
 static func fill_world(snap: WorldSnapshot, proto_snap, catalog: DataCatalog) -> void:
