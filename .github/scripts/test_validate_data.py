@@ -220,6 +220,48 @@ def _wilds() -> dict:
     return json.loads((REPO / "data" / "wilds.json").read_text(encoding="utf-8"))
 
 
+def _load_validator():
+    """Load check functions from validate-data.py without walking the pack."""
+    import ast
+
+    tree = ast.parse(VALIDATE.read_text(encoding="utf-8"), filename=str(VALIDATE))
+    body = []
+    for node in tree.body:
+        if isinstance(node, (ast.Import, ast.ImportFrom, ast.FunctionDef, ast.ClassDef)):
+            body.append(node)
+        elif isinstance(node, ast.Assign):
+            names = [t.id for t in node.targets if isinstance(t, ast.Name)]
+            if names and all(n.isupper() or n.startswith("WILDS_") for n in names):
+                body.append(node)
+    mod = ast.Module(body=body, type_ignores=[])
+    ast.fix_missing_locations(mod)
+    ns = {"__name__": "validate_data_fns"}
+    exec(compile(mod, str(VALIDATE), "exec"), ns)
+    return ns
+
+
+def _schema_rejects_wilds(name: str, mutate, needle: str) -> None:
+    # Pin wilds.schema.json directly. A full data-validate subprocess is unnecessary
+    # and is what pushed the CI job over 10 minutes.
+    schema = REPO / "data" / "schema" / "wilds.schema.json"
+    doc = _wilds()
+    mutate(doc)
+    with tempfile.TemporaryDirectory() as td:
+        path = pathlib.Path(td) / "wilds.json"
+        path.write_text(json.dumps(doc), encoding="utf-8")
+        result = subprocess.run(
+            ["check-jsonschema", "--schemafile", str(schema), str(path)],
+            capture_output=True,
+            text=True,
+        )
+    log = result.stdout + result.stderr + "\n" + schema.name
+    if result.returncode == 0:
+        raise SystemExit(f"{name}: expected {schema.name} to reject it, but it passed")
+    if needle not in log:
+        raise SystemExit(f"{name}: schema check failed but did not mention {needle!r}:\n" + log)
+    print(f"{name}: ok")
+
+
 def test_wilds_pack_passes() -> None:
     result = _wilds_pack(lambda doc: None)
     if result.returncode != 0:
@@ -266,66 +308,52 @@ def test_wilds_rejects_rings_that_leave_a_gap() -> None:
 
 def test_wilds_rejects_a_pending_id_that_already_has_an_enemies_row() -> None:
     # A WILDS_ENEMY_IDS_PENDING id must leave the set once its enemies.json row lands.
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("validate_data", VALIDATE)
-    mod = importlib.util.module_from_spec(spec)
-    # Load only the constant: running the module would validate the real pack.
-    text = VALIDATE.read_text(encoding="utf-8")
-    pending = None
-    for line_block in text.split("WILDS_ENEMY_IDS_PENDING = frozenset({")[1].split("})")[0].splitlines():
-        pass
-    # Evaluate the frozenset from the source without executing the rest.
-    start = text.index("WILDS_ENEMY_IDS_PENDING = frozenset({")
-    end = text.index("})", start) + 2
-    ns = {}
-    exec(text[start:end], ns)
-    pending = ns["WILDS_ENEMY_IDS_PENDING"]
+    api = _load_validator()
+    pending = api["WILDS_ENEMY_IDS_PENDING"]
     enemies = json.loads((REPO / "data" / "enemies.json").read_text(encoding="utf-8"))
     have = {e.get("id") for e in enemies.get("enemies") or []}
     leftover = sorted(i for i in pending if i not in have)
     if not leftover:
         raise SystemExit("no pending id left to pin; this test needs a still-pending wilds id")
     eid = leftover[0]
-    tmpl = next(e for e in enemies["enemies"] if e.get("id") == "burrmite")
-    row = json.loads(json.dumps(tmpl))
-    row["id"] = eid
-    row["name"] = eid
-    row["rank"] = "normal"
-
-    def mutate_enemies(root: pathlib.Path) -> None:
-        path = root / "data" / "enemies.json"
-        doc = json.loads(path.read_text(encoding="utf-8"))
-        doc["enemies"].append(row)
-        path.write_text(json.dumps(doc), encoding="utf-8")
-
-    with tempfile.TemporaryDirectory() as td:
-        root = pathlib.Path(td)
-        shutil.copytree(REPO / "data", root / "data")
-        mutate_enemies(root)
-        result = _run_validate(root)
-        log = result.stdout + result.stderr
-        if result.returncode == 0:
-            raise SystemExit(
-                "expected data-validate to reject a pending id that already has a row, but it passed\n" + log
-            )
-        if "already have an enemies.json row" not in log or eid not in log:
-            raise SystemExit(
-                "data-validate failed but did not mention the resolved pending id:\n" + log
-            )
+    ranks = {e["id"]: e.get("rank", "normal") for e in enemies.get("enemies") or [] if e.get("id")}
+    if api["check_wilds_pending"](_wilds(), ranks, pending):
+        raise SystemExit("check_wilds_pending rejected the shipped pending set")
+    ranks[eid] = "normal"
+    msgs = api["check_wilds_pending"](_wilds(), ranks, pending)
+    log = "\n".join(msgs)
+    if not any("already have an enemies.json row" in m and eid in m for m in msgs):
+        raise SystemExit(
+            "expected check_wilds_pending to reject a pending id that already has a row:\n" + log
+        )
     print("test_wilds_rejects_a_pending_id_that_already_has_an_enemies_row: ok")
 
 
 def test_wilds_rejects_a_duplicate_biome_id() -> None:
-    def mutate(doc):
-        doc["biomes"][1]["id"] = doc["biomes"][0]["id"]
-        # Keep reach_parity distinct so only the id clash is under test.
-    _expect_wilds_rejected("test_wilds_rejects_a_duplicate_biome_id", mutate, "listed twice")
+    api = _load_validator()
+    doc = _wilds()
+    doc["biomes"][1]["id"] = doc["biomes"][0]["id"]
+    # Keep reach_parity distinct so only the id clash is under test.
+    enemies = json.loads((REPO / "data" / "enemies.json").read_text(encoding="utf-8"))
+    ranks = {e["id"]: e.get("rank", "normal") for e in enemies.get("enemies") or [] if e.get("id")}
+    ranks.update({i: "normal" for i in api["WILDS_ENEMY_IDS_PENDING"]})
+    msgs = api["check_wilds_doc"](doc, ranks, api["WILDS_ENEMY_IDS_PENDING"])
+    if not any("listed twice" in m for m in msgs):
+        raise SystemExit(
+            "test_wilds_rejects_a_duplicate_biome_id: expected check_wilds_doc to reject it:\n"
+            + "\n".join(msgs)
+        )
+    print("test_wilds_rejects_a_duplicate_biome_id: ok")
 
 
 def test_wilds_schema_rejects_additional_properties() -> None:
     def mutate(doc):
         doc["unexpected_field"] = True
-    _expect_wilds_rejected("test_wilds_schema_rejects_additional_properties", mutate, "wilds.schema.json")
+    _schema_rejects_wilds(
+        "test_wilds_schema_rejects_additional_properties",
+        mutate,
+        "Additional properties are not allowed",
+    )
 
 
 def test_wilds_schema_rejects_a_negative_roster_weight() -> None:
@@ -334,14 +362,27 @@ def test_wilds_schema_rejects_a_negative_roster_weight() -> None:
         # Keep the ring sum at 100 so only the schema minimum is under test.
         roster[1]["w"] = int(roster[1]["w"]) + int(roster[0]["w"]) + 1
         roster[0]["w"] = -1
-    # Fix properly below - I'll write a cleaner mutate in a second replace if needed.
-    _expect_wilds_rejected("test_wilds_schema_rejects_a_negative_roster_weight", mutate, "wilds.schema.json")
+    _schema_rejects_wilds(
+        "test_wilds_schema_rejects_a_negative_roster_weight",
+        mutate,
+        "less than the minimum of 1",
+    )
 
 
 def test_wilds_rejects_a_duplicate_elite() -> None:
-    def mutate(doc):
-        doc["elites"].append(json.loads(json.dumps(doc["elites"][0])))
-    _expect_wilds_rejected("test_wilds_rejects_a_duplicate_elite", mutate, "listed twice")
+    api = _load_validator()
+    doc = _wilds()
+    doc["elites"].append(json.loads(json.dumps(doc["elites"][0])))
+    enemies = json.loads((REPO / "data" / "enemies.json").read_text(encoding="utf-8"))
+    ranks = {e["id"]: e.get("rank", "normal") for e in enemies.get("enemies") or [] if e.get("id")}
+    ranks.update({i: "normal" for i in api["WILDS_ENEMY_IDS_PENDING"]})
+    msgs = api["check_wilds_doc"](doc, ranks, api["WILDS_ENEMY_IDS_PENDING"])
+    if not any("listed twice" in m for m in msgs):
+        raise SystemExit(
+            "test_wilds_rejects_a_duplicate_elite: expected check_wilds_doc to reject it:\n"
+            + "\n".join(msgs)
+        )
+    print("test_wilds_rejects_a_duplicate_elite: ok")
 
 
 def test_wilds_schema_rejects_missing_fields() -> None:

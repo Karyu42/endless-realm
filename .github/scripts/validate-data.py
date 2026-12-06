@@ -612,6 +612,31 @@ def check_wilds_doc(doc, enemy_ranks, pending=frozenset(), where="wilds.json"):
     return msgs
 
 
+def check_wilds_pending(doc, enemy_ranks, pending=None):
+    """Messages when a pending id is unused, or already has an enemies.json row."""
+    if pending is None:
+        pending = WILDS_ENEMY_IDS_PENDING
+    msgs = []
+    used = {
+        m.get("enemy_id")
+        for b in doc.get("biomes") or []
+        for r in b.get("rings") or []
+        for m in r.get("roster") or []
+    } | {e.get("enemy_id") for e in doc.get("elites") or []}
+    stale = sorted(i for i in pending if i not in used)
+    if stale:
+        msgs.append(
+            f"WILDS_ENEMY_IDS_PENDING lists ids wilds.json does not use: {', '.join(stale)}"
+        )
+    resolved = sorted(i for i in pending if i in enemy_ranks)
+    if resolved:
+        msgs.append(
+            "WILDS_ENEMY_IDS_PENDING lists ids that already have an enemies.json row: "
+            + ", ".join(resolved)
+        )
+    return msgs
+
+
 # --- classes-2.md §9 (C2-G1): weapons.json against classes.json and loot.json ---
 def check_weapons_doc(weapons_doc, classes_doc, loot_doc, where="weapons.json"):
     """Messages for weapons.json: ids, owning class, and agreement with classes.json and loot.json."""
@@ -801,15 +826,8 @@ if wilds_path.exists() and enemy_ids:
     _waiting = sorted(i for i in _used if i not in _ranks)
     if _waiting:
         print(f"note: wilds.json enemy ids not in enemies.json yet (allowed, pending): {', '.join(_waiting)}")
-    _stale = sorted(i for i in WILDS_ENEMY_IDS_PENDING if i not in _used)
-    if _stale:
-        err(f"WILDS_ENEMY_IDS_PENDING lists ids wilds.json does not use: {', '.join(_stale)}")
-    _resolved = sorted(i for i in WILDS_ENEMY_IDS_PENDING if i in _ranks)
-    if _resolved:
-        err(
-            "WILDS_ENEMY_IDS_PENDING lists ids that already have an enemies.json row: "
-            + ", ".join(_resolved)
-        )
+    for m in check_wilds_pending(_wilds, _ranks, WILDS_ENEMY_IDS_PENDING):
+        err(m)
 
 # The checks themselves must flag bad input.
 if check_pattern_types([{"id": "x", "type": "swirl"}]) == []:
@@ -902,6 +920,26 @@ if wilds_path.exists():
         err("check_wilds_doc accepted a non-elite as an elite")
     if not any("not in enemies.json" in m for m in check_wilds_doc(_wilds_ok(), {"burrmite": "normal"})):
         err("check_wilds_doc accepted ids that are neither known nor pending")
+    _w = _wilds_ok()
+    _w["elites"].append(json.loads(json.dumps(_w["elites"][0])))
+    if not any("listed twice" in m for m in check_wilds_doc(_w, _all)):
+        err("check_wilds_doc accepted a duplicate elite")
+    _real_ranks = {
+        str(e.get("id")): str(e.get("rank", "normal"))
+        for e in (enemies_doc.get("enemies") if "enemies_doc" in globals() else None) or []
+        if isinstance(e, dict) and e.get("id")
+    }
+    if check_wilds_pending(_wilds_ok(), _real_ranks, WILDS_ENEMY_IDS_PENDING):
+        err("check_wilds_pending rejected the shipped pending set")
+    _left = sorted(i for i in WILDS_ENEMY_IDS_PENDING if i not in _real_ranks)
+    if not _left:
+        err("WILDS_ENEMY_IDS_PENDING has no unresolved id left to self-check")
+    else:
+        _hit = dict(_real_ranks)
+        _hit[_left[0]] = "normal"
+        _pending_msgs = check_wilds_pending(_wilds_ok(), _hit, WILDS_ENEMY_IDS_PENDING)
+        if not any("already have an enemies.json row" in m and _left[0] in m for m in _pending_msgs):
+            err("check_wilds_pending accepted a pending id that already has a row")
 
 
 _SEALED_DOC = {
