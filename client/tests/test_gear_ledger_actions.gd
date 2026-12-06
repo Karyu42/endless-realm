@@ -3,6 +3,9 @@ extends GutTest
 
 
 var _sent: Array = []
+var _restore_session: bool = false
+var _saved_lobby: LobbyClient
+var _saved_snap: WorldSnapshot
 
 
 func _ui() -> GearUiSettings:
@@ -43,6 +46,16 @@ func _hook(ready: bool = true) -> GearLedgerActions:
 	_sent.clear()
 	var ledger: LedgerClient = _live_ledger() if ready else null
 	return GearLedgerActions.new(_ui(), ledger, ready)
+
+
+func after_each() -> void:
+	if not _restore_session:
+		return
+	GameSession.lobby_client = _saved_lobby
+	GameSession.curr_snapshot = _saved_snap
+	_restore_session = false
+	_saved_lobby = null
+	_saved_snap = null
 
 
 func test_pack_exposes_action_keys_and_hook_copy() -> void:
@@ -558,11 +571,13 @@ func test_confirm_prompt_shows_the_host_yield_only_when_it_has_one() -> void:
 	hook.set_host_yield("sell", "y", 1234)
 	assert_eq(hook.button_label("sell", "y", 10), "Tap again to sell for 1,234 Glint")
 	hook.confirm.cancel_hold()
-	hook.confirm.hold_step(false, true, "y", 0)
+	hook.confirm.hold_step(false, false, "y", 0)
+	hook.confirm.hold_step(false, true, "y", 1)
 	hook.set_host_yield("salvage", "y", 77)
 	assert_eq(hook.hold_prompt("y"), "Keep holding to salvage for 77 Dust")
 	hook.confirm.cancel_hold()
-	hook.confirm.hold_step(true, false, "z", 0)
+	hook.confirm.hold_step(false, false, "z", 2)
+	hook.confirm.hold_step(true, false, "z", 3)
 	assert_eq(hook.hold_prompt("z"), "Keep holding to sell", "no host value for z")
 	assert_eq(hook.hold_prompt("y"), "", "the prompt belongs to the held item")
 
@@ -576,3 +591,84 @@ func test_touch_panel_leaves_out_the_hold_rows() -> void:
 	assert_false(out.contains("hold X"))
 	assert_false(out.contains("hold C"))
 	assert_true(out.contains("[url=tier_up:1]"))
+
+
+func test_status_rows_cap_evicts_the_oldest() -> void:
+	var hook := _hook(true)
+	var snap := WorldSnapshot.new()
+	for i in range(GearLedgerActions.MAX_STATUS_ROWS + 1):
+		hook.try_sell(_item("stat-%d" % i), snap)
+	assert_eq(hook._statuses.size(), GearLedgerActions.MAX_STATUS_ROWS)
+	assert_eq(hook.status_for("stat-0"), "")
+	assert_eq(hook.status_for("stat-1"), hook.ui.text("hearth_only"))
+	assert_eq(hook.status_for("stat-%d" % GearLedgerActions.MAX_STATUS_ROWS), hook.ui.text("hearth_only"))
+
+
+func test_timed_out_rows_cap_evicts_the_oldest() -> void:
+	var hook := _hook(true)
+	var snap := _hearth()
+	var bound: int = hook.ui.ledger_request_timeout_ms
+	var ids: Array = []
+	for i in range(GearLedgerActions.MAX_TIMED_OUT + 1):
+		var r: Dictionary = hook.try_tier_up(_item("to-%d" % i), snap, 1)
+		assert_true(bool(r["sent"]), "row %d" % i)
+		ids.append(int(r["request_id"]))
+		assert_true(hook.poll_timeout(hook.pending_started_msec + bound))
+	assert_eq(hook._timed_out.size(), GearLedgerActions.MAX_TIMED_OUT)
+	assert_false(hook._timed_out.has(int(ids[0])))
+	assert_true(hook._timed_out.has(int(ids[1])))
+	assert_true(hook._timed_out.has(int(ids[GearLedgerActions.MAX_TIMED_OUT])))
+	assert_false(hook.handle_result(int(ids[0]), LedgerWire.CODE_OK, LedgerWire.CMD_TIER_UP, "Done."))
+	assert_true(hook.handle_result(int(ids[1]), LedgerWire.CODE_OK, LedgerWire.CMD_TIER_UP, "Done."))
+	assert_eq(hook.status_for("to-1"), "Done.")
+	assert_eq(hook._timed_out.size(), GearLedgerActions.MAX_TIMED_OUT - 1)
+
+
+func test_touch_slot_press_then_tap_again_sells() -> void:
+	var arena_script := load("res://src/render/arena.gd")
+	var arena: Node2D = arena_script.new()
+	add_child_autofree(arena)
+	_saved_lobby = GameSession.lobby_client
+	_saved_snap = GameSession.curr_snapshot
+	_restore_session = true
+	var item := _item("touch-sell")
+	var snap := _hearth()
+	var inv: Array[ItemState] = []
+	inv.resize(8)
+	inv[0] = item
+	snap.inventory = inv
+	GameSession.curr_snapshot = snap
+	var lc := LobbyClient.new()
+	add_child_autofree(lc)
+	lc.player_id = 1
+	lc.connected = true
+	lc.ledger.bind_send(Callable(self, "_record_send"))
+	GameSession.lobby_client = lc
+	_sent.clear()
+	arena._sticks.using_touch = true
+	arena._update_gear_inspect(snap)
+	var slots: VBoxContainer = arena._gear_slots
+	assert_not_null(slots)
+	assert_true(slots.visible, "slot buttons show on touch")
+	var slot1: Button = slots.find_child("GearSlot1", true, false)
+	assert_not_null(slot1)
+	var min_px: float = arena._touch_min_px()
+	var gap_px: int = arena._touch_gap_px()
+	assert_gte(slot1.custom_minimum_size.x, min_px)
+	assert_gte(slot1.custom_minimum_size.y, min_px)
+	assert_eq(slots.get_theme_constant("separation"), gap_px)
+	assert_false(arena._gear_buttons.visible, "Sell is hidden until a slot is selected")
+	assert_eq(arena._gear_inspect_slot, 0)
+	slot1.pressed.emit()
+	assert_eq(arena._gear_inspect_slot, 1)
+	assert_true(arena._gear_buttons.visible)
+	assert_true(arena._gear_sell_btn.visible)
+	assert_eq(arena._gear_sell_btn.text, "Sell")
+	arena._gear_sell_btn.pressed.emit()
+	assert_eq(arena._gear_sell_btn.text, "Tap again to sell")
+	assert_eq(_sent.size(), 0)
+	assert_false(arena._ledger_actions.is_pending())
+	arena._gear_sell_btn.pressed.emit()
+	assert_eq(_sent.size(), 1, "the second tap inside the window sends one request")
+	assert_eq(String(_sent[0]["payload_name"]), LedgerWire.CMD_SELL)
+	assert_true(arena._ledger_actions.is_pending())

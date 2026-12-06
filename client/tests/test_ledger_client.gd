@@ -549,3 +549,28 @@ func test_lobby_client_seeds_request_ids_per_session() -> void:
 	assert_ne(int(ra["request_id"]), 1)
 	assert_ne(int(rb["request_id"]), 1)
 	assert_ne(int(ra["request_id"]), int(rb["request_id"]))
+
+
+func test_pending_cap_evicts_the_oldest() -> void:
+	var c := _client()
+	var snap := _hearth()
+	var ids: Array = []
+	for i in range(LedgerClient.MAX_PENDING + 1):
+		var r: Dictionary = c.request_sell(_item("pend-%d" % i), snap)
+		assert_true(bool(r["sent"]), "row %d" % i)
+		ids.append(int(r["request_id"]))
+	assert_eq(c.pending_count(), LedgerClient.MAX_PENDING)
+	assert_false(c.has_pending(int(ids[0])), "the oldest row is evicted")
+	assert_true(c.has_pending(int(ids[1])))
+	assert_true(c.has_pending(int(ids[LedgerClient.MAX_PENDING])))
+	var evicted: Dictionary = c.handle_result({"request_id": int(ids[0]), "code": LedgerWire.CODE_OK})
+	assert_true(bool(evicted["ignored"]))
+	assert_eq(c.pending_count(), LedgerClient.MAX_PENDING)
+	# A resend of a row still in the map reuses its id and does not grow.
+	var again: Dictionary = c.request_sell(_item("pend-%d" % LedgerClient.MAX_PENDING), snap)
+	assert_true(bool(again["resent"]))
+	assert_eq(int(again["request_id"]), int(ids[LedgerClient.MAX_PENDING]))
+	assert_eq(c.pending_count(), LedgerClient.MAX_PENDING)
+	var kept: Dictionary = c.handle_result({"request_id": int(ids[1]), "code": LedgerWire.CODE_OK})
+	assert_false(bool(kept["ignored"]))
+	assert_eq(c.pending_count(), LedgerClient.MAX_PENDING - 1)

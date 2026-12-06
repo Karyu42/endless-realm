@@ -15,6 +15,8 @@ var _next_id: int = 1
 static var _packed_tiers: GearTiers
 ## request_id -> {command, item_uid, offer_id, steps, fingerprint}
 var _pending: Dictionary = {}
+## Soft cap on unanswered rows. The oldest is dropped when a new one is added.
+const MAX_PENDING := 64
 
 
 func _init(settings: GearUiSettings, send_fn: Callable = Callable()) -> void:
@@ -214,6 +216,7 @@ func _submit(command: String, item_uid: String, offer_id: String, steps: int) ->
 			break
 	if request_id <= 0:
 		request_id = _allocate_id()
+		_evict_oldest_pending()
 		_pending[request_id] = {
 			"command": command,
 			"item_uid": item_uid,
@@ -249,6 +252,14 @@ func _encode(command: String, item_uid: String, offer_id: String, steps: int, re
 			return LedgerWire.encode_vendor_buy(offer_id, request_id)
 		_:
 			return {}
+
+
+func _evict_oldest_pending() -> void:
+	while _pending.size() >= MAX_PENDING:
+		var keys: Array = _pending.keys()
+		if keys.is_empty():
+			return
+		_pending.erase(keys[0])
 
 
 func _allocate_id() -> int:

@@ -90,6 +90,9 @@ func hold_progress(now_msec: int) -> float:
 
 
 func cancel_hold() -> void:
+	if _hold_action != "":
+		# After a cancel the key must be released before a new hold starts.
+		_needs_release = true
 	_clear_hold()
 
 

@@ -26,6 +26,7 @@ var _timed_out: Dictionary = {}
 var _host_yields: Dictionary = {}
 
 const MAX_STATUS_ROWS := 64
+const MAX_TIMED_OUT := 64
 
 
 func _init(settings: GearUiSettings, client: LedgerClient = null, ready: bool = false) -> void:
@@ -105,6 +106,8 @@ func poll_timeout(now_msec: int = -1) -> bool:
 	if bound < 1 or now - pending_started_msec < bound:
 		return false
 	var key: String = _pending_key
+	if not _timed_out.has(pending_id) and _timed_out.size() >= MAX_TIMED_OUT:
+		_timed_out.erase(_timed_out.keys()[0])
 	_timed_out[pending_id] = key
 	pending_id = 0
 	pending_command = ""

@@ -119,3 +119,16 @@ func test_unknown_actions_and_empty_items_never_fire() -> void:
 	assert_false(c.tap("sell", "", 0))
 	assert_false(c.tap("sell", "", 1))
 	assert_false(GearConfirm.is_confirm_action("tier_up"))
+
+
+func test_release_after_cancel_is_required_before_a_new_hold() -> void:
+	var c := _c()
+	c.hold_step(true, false, "a", 0)
+	assert_true(c.is_holding())
+	c.cancel_hold()
+	assert_false(c.is_holding())
+	assert_eq(c.hold_step(true, false, "a", HOLD * 2), "", "still held after cancel: no new hold")
+	assert_false(c.is_holding())
+	c.hold_step(false, false, "a", HOLD * 2 + 1)
+	c.hold_step(true, false, "a", HOLD * 2 + 2)
+	assert_eq(c.hold_step(true, false, "a", HOLD * 2 + 2 + HOLD), "sell")

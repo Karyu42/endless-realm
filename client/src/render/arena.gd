@@ -69,6 +69,8 @@ var _ledger_actions: GearLedgerActions
 var _ledger_bound: LobbyClient = null
 var _gear_inspect_slot: int = 0
 var _gear_ring: GearHoldRing
+var _gear_slots: VBoxContainer
+var _gear_slot_btns: Array[Button] = []
 var _gear_buttons: HBoxContainer
 var _gear_sell_btn: Button
 var _gear_salvage_btn: Button
@@ -255,6 +257,7 @@ func _ready() -> void:
 	vbox.add_child(_xp)
 	vbox.add_child(_xp_bar)
 	vbox.add_child(_inv)
+	_build_gear_slot_buttons(vbox)
 	vbox.add_child(_gear)
 	vbox.add_child(_gear_ring)
 	_build_gear_buttons(vbox)
@@ -1001,6 +1004,7 @@ func _update_gear_inspect(snap: WorldSnapshot) -> void:
 		_gear.text = ""
 		_gear.visible = false
 		_update_gear_confirm_views(null, snap)
+		_update_gear_slot_buttons(snap)
 		return
 	var equipped: ItemState = _equipped_for_slot(snap, item.slot)
 	var status: String = ""
@@ -1018,6 +1022,7 @@ func _update_gear_inspect(snap: WorldSnapshot) -> void:
 	_gear.text = text
 	_gear.visible = text != ""
 	_update_gear_confirm_views(item, snap)
+	_update_gear_slot_buttons(snap)
 
 
 ## Fill ring (desktop hold) and the Sell / Salvage buttons (touch).
@@ -1041,6 +1046,61 @@ func _update_gear_confirm_views(item: ItemState, snap: WorldSnapshot) -> void:
 	_gear_salvage_btn.text = _ledger_actions.button_label(GearConfirm.ACTION_SALVAGE, uid)
 
 
+## Android inventory slots: at least touch_min_dp square, touch_gap_dp apart,
+## two rows of four so they fit a narrow screen. A tap selects the inspected
+## item; it does not equip.
+func _build_gear_slot_buttons(parent: Control) -> void:
+	_gear_slots = VBoxContainer.new()
+	_gear_slots.name = "GearSlotButtons"
+	_gear_slots.visible = false
+	var gap: int = _touch_gap_px()
+	var min_px: float = _touch_min_px()
+	_gear_slots.add_theme_constant_override("separation", gap)
+	_gear_slot_btns.clear()
+	var row: HBoxContainer = null
+	for i in range(1, 9):
+		if i == 1 or i == 5:
+			row = HBoxContainer.new()
+			row.name = "GearSlotRow%d" % (1 if i == 1 else 2)
+			row.add_theme_constant_override("separation", gap)
+			_gear_slots.add_child(row)
+		var b := Button.new()
+		b.name = "GearSlot%d" % i
+		b.text = str(i)
+		b.custom_minimum_size = Vector2(min_px, min_px)
+		b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		b.focus_mode = Control.FOCUS_NONE
+		b.pressed.connect(_on_gear_slot_pressed.bind(i))
+		_gear_slot_btns.append(b)
+		row.add_child(b)
+	parent.add_child(_gear_slots)
+
+
+func _on_gear_slot_pressed(slot: int) -> void:
+	_gear_inspect_slot = slot
+	_update_gear_inspect(GameSession.curr_snapshot)
+
+
+func _update_gear_slot_buttons(snap: WorldSnapshot) -> void:
+	if _gear_slots == null:
+		return
+	var touch: bool = _sticks != null and _sticks.using_touch
+	_gear_slots.visible = touch
+	if not touch:
+		return
+	for i in range(_gear_slot_btns.size()):
+		var b: Button = _gear_slot_btns[i]
+		var slot: int = i + 1
+		var filled: bool = snap != null and i < snap.inventory.size() and snap.inventory[i] != null
+		b.text = str(slot)
+		if slot == _gear_inspect_slot:
+			b.modulate = Color(1.15, 1.1, 0.7)
+		elif filled:
+			b.modulate = Color.WHITE
+		else:
+			b.modulate = Color(0.75, 0.75, 0.75)
+
+
 ## Android Sell and Salvage buttons: at least touch_min_dp square, touch_gap_dp
 ## apart, below the panel and away from the stick cluster. First tap arms,
 ## second tap inside the window confirms (GearConfirm).
@@ -1048,11 +1108,8 @@ func _build_gear_buttons(parent: Control) -> void:
 	_gear_buttons = HBoxContainer.new()
 	_gear_buttons.name = "GearConfirmButtons"
 	_gear_buttons.visible = false
-	var dp: float = _dp_scale()
-	var min_dp: int = _gear_ui.touch_min_dp if _gear_ui != null else 48
-	var gap_dp: int = _gear_ui.touch_gap_dp if _gear_ui != null else 8
-	_gear_buttons.add_theme_constant_override("separation", int(ceil(float(gap_dp) * dp)))
-	var min_px: float = ceil(float(min_dp) * dp)
+	_gear_buttons.add_theme_constant_override("separation", _touch_gap_px())
+	var min_px: float = _touch_min_px()
 	_gear_sell_btn = _make_confirm_button("GearSellButton", GearConfirm.ACTION_SELL, min_px)
 	_gear_salvage_btn = _make_confirm_button("GearSalvageButton", GearConfirm.ACTION_SALVAGE, min_px)
 	_gear_buttons.add_child(_gear_sell_btn)
@@ -1073,6 +1130,16 @@ func _make_confirm_button(node_name: String, action: String, min_px: float) -> B
 ## dp -> pixels: 1 dp is 1 px at 160 dpi.
 func _dp_scale() -> float:
 	return maxf(1.0, float(DisplayServer.screen_get_dpi()) / 160.0)
+
+
+func _touch_min_px() -> float:
+	var min_dp: int = _gear_ui.touch_min_dp if _gear_ui != null else 48
+	return ceil(float(min_dp) * _dp_scale())
+
+
+func _touch_gap_px() -> int:
+	var gap_dp: int = _gear_ui.touch_gap_dp if _gear_ui != null else 8
+	return int(ceil(float(gap_dp) * _dp_scale()))
 
 
 func _on_gear_confirm_button(action: String) -> void:
