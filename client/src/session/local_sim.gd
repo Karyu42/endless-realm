@@ -1598,6 +1598,15 @@ func add_portal(portal: PortalSnapshot) -> void:
 		_portals.append(portal)
 
 
+## Removes a portal by id (a host retiring an expired entrance). False if unknown.
+func remove_portal(id: int) -> bool:
+	for i in range(_portals.size()):
+		if _portals[i].id == id:
+			_portals.remove_at(i)
+			return true
+	return false
+
+
 func defeat_all_enemies() -> void:
 	for e in _enemies:
 		if e.alive:
