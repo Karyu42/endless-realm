@@ -150,6 +150,8 @@ var _beams: Array[BeamState] = []
 var _pending_echoes: Array[PendingEcho] = []
 var _pending_walls: Array[WallState] = []
 var _tethers: Array[TetherState] = []
+## Slagpools by caster id (classes-2.md §4.2): one per caster.
+var _slag_pools: Dictionary = {}
 var _tether_prev: Dictionary = {}
 var _wall_k: Dictionary = {}
 var _wall_gap_prev: Dictionary = {}
@@ -695,6 +697,7 @@ func step() -> void:
 		_apply_inventory_hotkey(p)
 		_clear_oneshots(p)
 	_cull_projectiles(sim_tick)
+	_expire_slag_pools(sim_tick)
 	_cull_pattern_bullets(sim_tick)
 	_cull_hazards(sim_tick)
 	_cull_beams(sim_tick)
@@ -1239,7 +1242,8 @@ func _step_one_enemy(e: EnemyState, sim_tick: int) -> void:
 		my = sin(e.wander_angle)
 	if e.fire_cooldown > 0:
 		e.fire_cooldown -= 1
-	var step: float = speed * SimConstants.TICK_DT
+	var mult: float = _enemy_speed_mult(e, sim_tick)
+	var step: float = speed * SimConstants.TICK_DT * mult
 	if clip_walls and step > 0.0 and (abs(mx) > SimConstants.MOVE_EPS or abs(my) > SimConstants.MOVE_EPS):
 		# Only the Eel dash is stopped by walls (GD ruling); other movement is unchanged.
 		var dest: PackedFloat64Array = _displace_against_walls(e.x, e.y, mx * step, my * step)
@@ -1248,7 +1252,7 @@ func _step_one_enemy(e: EnemyState, sim_tick: int) -> void:
 	else:
 		e.x += mx * step
 		e.y += my * step
-	_tick_sidestep(e, sim_tick)
+	_tick_sidestep(e, sim_tick, mult)
 	if _has_bounds:
 		var r: float = e.radius()
 		e.x = clampf(e.x, _bound_min_x + r, _bound_max_x - r)
@@ -2330,6 +2334,7 @@ func configure_dungeon(
 	_portals.clear()
 	_enemies.clear()
 	_projectiles.clear()
+	_slag_pools.clear()
 	_pattern_bullets.clear()
 	_hazards.clear()
 	_hazard_prev_cells.clear()
@@ -2789,9 +2794,80 @@ func _apply_ability(player_id: int, intent: InputIntent, sim_tick: int) -> bool:
 	elif aid == "slipstep":
 		_apply_slipstep(player_id, st)
 		st.invuln_ticks = st.ability_def.invuln_ticks
+	elif aid == "slagpool":
+		_apply_slagpool(player_id, st, sim_tick)
 	elif aid == "hush_ring":
 		_apply_hush_ring(player_id, st, sim_tick)
 	return true
+
+
+## classes-2.md §4.2 (C2-G5). The pool's center is the caster plus the aim times
+## min(pool_range, free distance), free distance running to the first wall or
+## closed door along the aim. It is placed on the cast tick and slows enemies on
+## the next duration_ticks ticks. A caster has one pool: a recast replaces it.
+## In the Hearth it only spends Focus and cooldown.
+func _apply_slagpool(player_id: int, st: PlayerAbilityState, sim_tick: int) -> void:
+	if is_town() or st.ability_def == null:
+		return
+	var caster: SimPlayerState = _players.get(player_id, null) as SimPlayerState
+	if caster == null:
+		return
+	var reach: float = st.ability_def.pool_range_tiles
+	var dx: float = cos(caster.aim)
+	var dy: float = sin(caster.aim)
+	var ex: float = caster.x + dx * reach
+	var ey: float = caster.y + dy * reach
+	var t: float = _clip_blocked_tiles_t(caster.x, caster.y, ex, ey, 1.0)
+	t = _clip_arena_seal_t(caster.x, caster.y, ex, ey, t)
+	t = _clip_sanctum_door_t(caster.x, caster.y, ex, ey, t)
+	var pool := SlagPool.new()
+	pool.owner_id = player_id
+	pool.x = caster.x + dx * reach * t
+	pool.y = caster.y + dy * reach * t
+	pool.radius = st.ability_def.pool_radius_tiles
+	pool.cast_tick = sim_tick
+	pool.duration_ticks = st.ability_def.duration_ticks
+	pool.slow_mult_normal = st.ability_def.slow_mult_normal
+	pool.slow_mult_elite = st.ability_def.slow_mult_elite
+	_slag_pools[player_id] = pool
+
+
+## Read-only view of the live pools (one per caster), for the client.
+func slag_pools() -> Array[SlagPool]:
+	var out: Array[SlagPool] = []
+	var ids: Array = _slag_pools.keys()
+	ids.sort()
+	for id in ids:
+		out.append(_slag_pools[id] as SlagPool)
+	return out
+
+
+## The movement-speed multiplier for an enemy this tick: the lowest value of
+## the pools that are active and contain its center (never a product), 0.5 for a
+## normal enemy and 0.75 for an elite. Bosses are never slowed; boss adds are
+## normal enemies. Every movement the enemy has is scaled by this: walking, the
+## return to spawn and a sidestep here, and a charge, a dive or a dash where an
+## enemy has one.
+func _enemy_speed_mult(e: EnemyState, sim_tick: int) -> float:
+	if _slag_pools.is_empty() or e.def == null or e.def.is_boss():
+		return 1.0
+	var elite: bool = e.def.rank == "elite"
+	var mult: float = 1.0
+	for id in _slag_pools:
+		var pool: SlagPool = _slag_pools[id] as SlagPool
+		if not pool.is_active_at(sim_tick) or not pool.contains(e.x, e.y):
+			continue
+		mult = minf(mult, pool.slow_mult_elite if elite else pool.slow_mult_normal)
+	return mult
+
+
+## Pools go when they run out, and with a caster who died or left the world.
+func _expire_slag_pools(sim_tick: int) -> void:
+	for id in _slag_pools.keys():
+		var pool: SlagPool = _slag_pools[id] as SlagPool
+		var owner: SimPlayerState = _players.get(int(id), null) as SimPlayerState
+		if owner == null or owner.hp <= 0 or sim_tick >= pool.cast_tick + pool.duration_ticks:
+			_slag_pools.erase(id)
 
 
 ## classes-2.md §3.2 (C2-G4): on the cast tick, every enemy bullet whose center
@@ -3240,6 +3316,7 @@ func _apply_pending_roster() -> void:
 				# Ability state goes with the player; a host that wants it
 				# back on rejoin saves it first (focus / cooldown getters).
 				_ability_by_player.erase(pid)
+				_slag_pools.erase(pid)
 				_clear_class_refusals(pid)
 				_clear_player_damage_refusals(pid)
 				for e in _enemies:
@@ -3504,6 +3581,10 @@ func _reset_abandoned_room(room: Dictionary) -> void:
 			e.damaged_by.clear()
 	_room_n_peak.erase(rid)
 	_room_activated.erase(rid)
+	for pid in _slag_pools.keys():
+		var pool: SlagPool = _slag_pools[pid] as SlagPool
+		if _dungeon != null and _dungeon.room_contains(room, pool.x, pool.y):
+			_slag_pools.erase(pid)
 
 
 func _clip_sanctum_door_t(sx: float, sy: float, ex: float, ey: float, t_end: float) -> float:
@@ -3901,6 +3982,7 @@ func _reset_abandoned_boss_fight(sim_tick: int) -> void:
 	_boss_n_peak = 0
 	_reset_boss_fight_trackers()
 	_boss_untouched_until = sim_tick + BOSS_RESET_UNTOUCHED_TICKS
+	_slag_pools.clear()
 	_pattern_bullets.clear()
 	_hazards.clear()
 	_hazard_prev_cells.clear()
@@ -4062,14 +4144,14 @@ func _pattern_id_for_fire(e: EnemyState) -> String:
 	return e.def.pattern_id
 
 
-func _tick_sidestep(e: EnemyState, _sim_tick: int) -> void:
+func _tick_sidestep(e: EnemyState, _sim_tick: int, speed_mult: float = 1.0) -> void:
 	if e.def == null or e.def.sidestep_tiles <= 0.0 or e.def.sidestep_interval_ticks <= 0:
 		return
 	if not e.aggro:
 		return
 	if e.sidestep_left > 0:
-		e.x += e.sidestep_dx
-		e.y += e.sidestep_dy
+		e.x += e.sidestep_dx * speed_mult
+		e.y += e.sidestep_dy * speed_mult
 		e.sidestep_left -= 1
 		return
 	if e.sidestep_cooldown > 0:
@@ -4093,8 +4175,8 @@ func _tick_sidestep(e: EnemyState, _sim_tick: int) -> void:
 	e.sidestep_dy = py * e.def.sidestep_tiles / float(dur)
 	e.sidestep_left = dur
 	e.sidestep_cooldown = e.def.sidestep_interval_ticks
-	e.x += e.sidestep_dx
-	e.y += e.sidestep_dy
+	e.x += e.sidestep_dx * speed_mult
+	e.y += e.sidestep_dy * speed_mult
 	e.sidestep_left -= 1
 
 
