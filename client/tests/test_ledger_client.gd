@@ -455,3 +455,122 @@ func test_lobby_client_routes_results_and_ignores_stale_ones() -> void:
 	assert_eq(got.size(), 1)
 	lc.stop()
 	assert_eq(ledger.pending_count(), 0)
+
+
+func test_result_keys_match_enum_key_names_in_order() -> void:
+	var E = LedgerWire.PB.LedgerCode
+	assert_eq(E.size(), LedgerWire.RESULT_KEYS.size())
+	for i in range(LedgerWire.RESULT_KEYS.size()):
+		var found := ""
+		for name in E:
+			if int(E[name]) == i:
+				found = String(name)
+				break
+		assert_ne(found, "", "enum value %d" % i)
+		var stripped: String = found
+		if stripped.begins_with("LEDGER_CODE_"):
+			stripped = stripped.substr("LEDGER_CODE_".length())
+		elif stripped.begins_with("LEDGER_"):
+			stripped = stripped.substr("LEDGER_".length())
+		assert_eq(LedgerWire.RESULT_KEYS[i], stripped, "code %d key %s" % [i, found])
+
+
+func test_stop_clears_pending_and_keeps_the_counter() -> void:
+	var lc := LobbyClient.new()
+	add_child_autofree(lc)
+	var ledger: LedgerClient = lc.ledger
+	ledger.ui = _live_ui()
+	var sent: Dictionary = ledger.request_sell(_item("pending-stop"), _hearth())
+	assert_true(bool(sent["sent"]))
+	assert_eq(ledger.pending_count(), 1)
+	var first_id: int = int(sent["request_id"])
+	lc.stop()
+	assert_eq(ledger.pending_count(), 0)
+	assert_false(ledger.has_pending(first_id))
+	var again: Dictionary = ledger.request_salvage(_item("after-stop"), _hearth())
+	assert_true(bool(again["sent"]))
+	assert_gt(int(again["request_id"]), first_id)
+	assert_eq(ledger.pending_count(), 1)
+
+
+func test_pending_sell_and_salvage_of_the_same_item_use_different_ids() -> void:
+	var c := _client()
+	var item := _item("same-item")
+	var snap := _hearth()
+	var sell: Dictionary = c.request_sell(item, snap)
+	var sal: Dictionary = c.request_salvage(item, snap)
+	assert_true(bool(sell["sent"]))
+	assert_true(bool(sal["sent"]))
+	assert_ne(int(sell["request_id"]), int(sal["request_id"]))
+	assert_eq(c.pending_count(), 2)
+	assert_true(c.has_pending(int(sell["request_id"])))
+	assert_true(c.has_pending(int(sal["request_id"])))
+
+
+func test_unknown_zone_is_not_treated_as_town() -> void:
+	var c := _client()
+	var unknown_town := _snap(false, true, LocalSim.ZONE_HEARTH)
+	assert_false(c.in_hearth(unknown_town))
+	var refused: Dictionary = c.request_sell(_item("unknown-zone"), unknown_town)
+	assert_false(bool(refused["sent"]))
+	assert_eq(String(refused["refused"]), c.ui.text("hearth_only"))
+	assert_eq(c.pending_count(), 0)
+
+
+func test_tier_up_step_cap_comes_from_the_catalog() -> void:
+	var c := _client()
+	c.catalog = DataCatalog.load_default()
+	assert_eq(c.catalog.gear_tiers.tier_up_batch_max, 1000)
+	c.catalog.gear_tiers.tier_up_batch_max = 7
+	var snap := _hearth()
+	var bag := _item("cap")
+	var ok: Dictionary = c.request_tier_up(bag, 7, snap)
+	var bad: Dictionary = c.request_tier_up(_item("cap-2"), 8, snap)
+	assert_true(bool(ok["sent"]))
+	assert_false(bool(bad["sent"]))
+	assert_eq(String(bad["refused"]), c.ui.text("tier_up_invalid_steps") % 7)
+	assert_true(String(bad["refused"]).contains("7"))
+	assert_false(String(bad["refused"]).contains("1000"))
+
+
+func test_lobby_client_seeds_request_ids_per_session() -> void:
+	var a := LobbyClient.new()
+	var b := LobbyClient.new()
+	add_child_autofree(a)
+	add_child_autofree(b)
+	a.ledger.ui = _live_ui()
+	b.ledger.ui = _live_ui()
+	var ra: Dictionary = a.ledger.request_sell(_item("seed-a"), _hearth())
+	var rb: Dictionary = b.ledger.request_sell(_item("seed-b"), _hearth())
+	assert_true(bool(ra["sent"]))
+	assert_true(bool(rb["sent"]))
+	assert_gt(int(ra["request_id"]), 1)
+	assert_gt(int(rb["request_id"]), 1)
+	assert_ne(int(ra["request_id"]), 1)
+	assert_ne(int(rb["request_id"]), 1)
+	assert_ne(int(ra["request_id"]), int(rb["request_id"]))
+
+
+func test_pending_cap_evicts_the_oldest() -> void:
+	var c := _client()
+	var snap := _hearth()
+	var ids: Array = []
+	for i in range(LedgerClient.MAX_PENDING + 1):
+		var r: Dictionary = c.request_sell(_item("pend-%d" % i), snap)
+		assert_true(bool(r["sent"]), "row %d" % i)
+		ids.append(int(r["request_id"]))
+	assert_eq(c.pending_count(), LedgerClient.MAX_PENDING)
+	assert_false(c.has_pending(int(ids[0])), "the oldest row is evicted")
+	assert_true(c.has_pending(int(ids[1])))
+	assert_true(c.has_pending(int(ids[LedgerClient.MAX_PENDING])))
+	var evicted: Dictionary = c.handle_result({"request_id": int(ids[0]), "code": LedgerWire.CODE_OK})
+	assert_true(bool(evicted["ignored"]))
+	assert_eq(c.pending_count(), LedgerClient.MAX_PENDING)
+	# A resend of a row still in the map reuses its id and does not grow.
+	var again: Dictionary = c.request_sell(_item("pend-%d" % LedgerClient.MAX_PENDING), snap)
+	assert_true(bool(again["resent"]))
+	assert_eq(int(again["request_id"]), int(ids[LedgerClient.MAX_PENDING]))
+	assert_eq(c.pending_count(), LedgerClient.MAX_PENDING)
+	var kept: Dictionary = c.handle_result({"request_id": int(ids[1]), "code": LedgerWire.CODE_OK})
+	assert_false(bool(kept["ignored"]))
+	assert_eq(c.pending_count(), LedgerClient.MAX_PENDING - 1)

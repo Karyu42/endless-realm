@@ -10,9 +10,13 @@ extends RefCounted
 var ui: GearUiSettings
 var send: Callable
 var last_message: String = ""
+var catalog: DataCatalog
 var _next_id: int = 1
+static var _packed_tiers: GearTiers
 ## request_id -> {command, item_uid, offer_id, steps, fingerprint}
 var _pending: Dictionary = {}
+## Soft cap on unanswered rows. The oldest is dropped when a new one is added.
+const MAX_PENDING := 64
 
 
 func _init(settings: GearUiSettings, send_fn: Callable = Callable()) -> void:
@@ -27,6 +31,37 @@ func bind_send(send_fn: Callable) -> void:
 ## Drop pending rows (a closed session). The id counter keeps counting.
 func clear_pending() -> void:
 	_pending.clear()
+
+
+## Drop one pending row without applying a result. Not for a UI timeout: the
+## row must stay so a retry reuses its id and the host can replay the result.
+func abandon(request_id: int) -> bool:
+	if request_id <= 0 or not _pending.has(request_id):
+		return false
+	_pending.erase(request_id)
+	return true
+
+
+## Next id to allocate. Values <= 0 start at 1.
+func seed_request_ids(start: int) -> void:
+	_next_id = start if start > 0 else 1
+
+
+## A fresh per-session start: random in [2, 2^52 - 2^20], so two sessions
+## (bots, load tests, identity-stable reconnects) never share an id range.
+## The headroom keeps the counter inside 52 bits for a million requests.
+static func new_session_start_id() -> int:
+	var bytes: PackedByteArray = Crypto.new().generate_random_bytes(8)
+	var v: int = 0
+	for i in range(8):
+		v = (v << 8) | int(bytes[i])
+	v &= (1 << 52) - 1
+	var top: int = (1 << 52) - (1 << 20)
+	if v > top:
+		v = v % top
+	if v < 2:
+		v += 2
+	return v
 
 
 func pending_count() -> int:
@@ -59,8 +94,9 @@ func is_equipped(item: ItemState, snap: WorldSnapshot) -> bool:
 
 func request_tier_up(item: ItemState, steps: int, snap: WorldSnapshot) -> Dictionary:
 	var guard: Dictionary = _guard_item_command(LedgerWire.CMD_TIER_UP, item, snap, false)
-	if bool(guard.get("ok", false)) and (steps < 1 or steps > 1000):
-		guard = _refuse(ui.text("tier_up_invalid_steps") % 1000)
+	var batch_max: int = _batch_max()
+	if bool(guard.get("ok", false)) and (steps < 1 or steps > batch_max):
+		guard = _refuse(ui.text("tier_up_invalid_steps") % batch_max)
 	if not bool(guard.get("ok", false)):
 		return guard
 	return _submit(LedgerWire.CMD_TIER_UP, _item_uid(item), "", steps)
@@ -180,6 +216,7 @@ func _submit(command: String, item_uid: String, offer_id: String, steps: int) ->
 			break
 	if request_id <= 0:
 		request_id = _allocate_id()
+		_evict_oldest_pending()
 		_pending[request_id] = {
 			"command": command,
 			"item_uid": item_uid,
@@ -217,6 +254,14 @@ func _encode(command: String, item_uid: String, offer_id: String, steps: int, re
 			return {}
 
 
+func _evict_oldest_pending() -> void:
+	while _pending.size() >= MAX_PENDING:
+		var keys: Array = _pending.keys()
+		if keys.is_empty():
+			return
+		_pending.erase(keys[0])
+
+
 func _allocate_id() -> int:
 	var id: int = _next_id
 	if id <= 0:
@@ -226,6 +271,19 @@ func _allocate_id() -> int:
 		nxt = 1
 	_next_id = nxt
 	return id
+
+
+func _batch_max() -> int:
+	if catalog != null and catalog.gear_tiers != null and catalog.gear_tiers.tier_up_batch_max > 0:
+		return catalog.gear_tiers.tier_up_batch_max
+	if _packed_tiers == null:
+		var path := "res://data/gear_tiers.json"
+		if not FileAccess.file_exists(path):
+			path = DataCatalog.repo_root().path_join("data/gear_tiers.json")
+		_packed_tiers = GearTiers.from_json(DataCatalog._read_json(path))
+	if _packed_tiers != null:
+		return _packed_tiers.tier_up_batch_max
+	return 0
 
 
 func _fingerprint(command: String, item_uid: String, offer_id: String, steps: int) -> String:

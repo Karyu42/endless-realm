@@ -46,6 +46,7 @@ var _url: String = ""
 
 func _init() -> void:
 	ledger = LedgerClient.new(GearUiSettings.load_default(), Callable(self, "_send_ledger"))
+	ledger.seed_request_ids(LedgerClient.new_session_start_id())
 
 
 func start_discovery() -> Error:
