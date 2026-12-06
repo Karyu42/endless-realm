@@ -205,7 +205,7 @@ func test_beat_one_finishes_after_two_tiles_of_movement() -> void:
 
 func test_beat_one_completes_at_exactly_eighty_ticks() -> void:
 	_spawn()
-	_idle("hearth", ARRIVAL, OnboardingTracker.SPAWN_COMPLETE_TICKS - 1)
+	_idle("hearth", ARRIVAL, 79)
 	assert_eq(_state("hearth_spawn", "prompt"), HintPresenter.STATE_SHOWN, "79 ticks")
 	_step("hearth", ARRIVAL)
 	assert_eq(_state("hearth_spawn", "prompt"), HintPresenter.STATE_COMPLETE, "exactly 80 ticks")
@@ -500,6 +500,14 @@ func test_equipping_a_pending_item_shows_the_equip_line() -> void:
 	assert_eq(_state("first_loot", "equip"), HintPresenter.STATE_COMPLETE)
 
 
+func test_equipping_alone_does_not_complete_the_drop_line() -> void:
+	# The item was already in inventory: it never left a personal bag.
+	_step("wilds", OUTSIDE_BAND, {"inventory": [_item("a", true)]})
+	_step("wilds", OUTSIDE_BAND, {"weapon": _item("a", true)})
+	assert_true(_shown("first_loot", "equip"))
+	assert_eq(_state("first_loot", "drop"), HintPresenter.STATE_UNSEEN, "equip is not a bag pickup")
+
+
 func test_beat_eight_completes_only_on_a_personal_bag_pickup() -> void:
 	_step("wilds", BAND)
 	_step("wilds", OUTSIDE_BAND, {"drops": 1})
@@ -626,6 +634,16 @@ func test_a_dungeon_death_with_pending_loot_does_not_show_the_banked_line() -> v
 	assert_eq(_state("first_return", "banked"), HintPresenter.STATE_UNSEEN)
 
 
+func test_a_practice_death_with_pending_still_in_the_snapshot_shows_no_banked_line() -> void:
+	_step("vault", Vector2(10, 10), {"glint": 5})
+	_step("vault", Vector2(10, 10), {"hp": 0, "glint": 5})
+	# No note_death_fee: a practice-vault death, or a late hook.
+	_step("hearth", ARRIVAL, {"hp": 100})
+	assert_eq(_p.state_of("first_return"), HintPresenter.STATE_UNSEEN)
+	assert_eq(_state("first_return", "banked"), HintPresenter.STATE_UNSEEN)
+	assert_eq(_p.state_of("first_death"), HintPresenter.STATE_UNSEEN)
+
+
 func test_return_with_pending_glint_shows_the_banked_line() -> void:
 	_to_wilds()
 	_step("wilds", BAND)
@@ -680,6 +698,17 @@ func test_beat_eleven_door_shows_at_exactly_four_tiles() -> void:
 	assert_ne(_state("first_portal", "practice_door"), HintPresenter.STATE_SHOWN, "just over 4 tiles")
 	_step("hearth", Vector2(13.0, 8.5))
 	assert_true(_shown("first_portal", "practice_door"), "exactly 4.0 tiles")
+
+
+func test_beat_eleven_portal_shows_at_exactly_four_tiles() -> void:
+	_spawn()
+	# Portal at PORTAL_AT (6, 8); (10, 8) is exactly NEAR_TILES away and
+	# outside the practice-door range.
+	var portal := _entrance(PORTAL_AT, false, 10)
+	_step("hearth", Vector2(10.0001, 8.0), {"level": 8, "portals": [portal]})
+	assert_ne(_state("first_portal", "official_portal"), HintPresenter.STATE_SHOWN, "just over 4 tiles")
+	_step("hearth", Vector2(10.0, 8.0), {"level": 8, "portals": [portal]})
+	assert_true(_shown("first_portal", "official_portal"), "exactly 4.0 tiles")
 
 
 func test_a_live_portal_the_viewer_can_enter_shows_the_official_line() -> void:

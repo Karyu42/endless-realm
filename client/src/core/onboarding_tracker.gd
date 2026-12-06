@@ -161,7 +161,8 @@ func note_fallen_memorial_shown() -> void:
 
 ## The player opened or used the portal board. Offers beat 12 directly, even
 ## if beat 11 is still unseen. When beat 11 is already on screen, beat 12
-## queues behind it (one banner at a time).
+## replaces the banner (the generic one-at-a-time rule) and beat 11 comes
+## back afterwards.
 func note_portal_board_opened() -> void:
 	_try("portal_multiplier", "prompt")
 
@@ -223,7 +224,7 @@ func observe(snap: WorldSnapshot) -> void:
 	_step_ability(snap)
 	_step_zone(snap, kind, alive, pos, true)
 	_step_progress(snap, kind)
-	_step_loot(snap, kind)
+	_step_loot(snap, kind, alive)
 	_tick_triggers(snap, kind, alive, pos)
 	_alive = alive
 	_pos = pos
@@ -248,7 +249,7 @@ func _baseline(snap: WorldSnapshot, kind: String, alive: bool, pos: Vector2) -> 
 	for p in snap.projectiles:
 		if p != null and p.owner_id == snap.player_id:
 			_volley_ticks[p.spawn_tick] = true
-	_pending_out = kind != KIND_HEARTH and _has_pending(snap)
+	_pending_out = alive and kind != KIND_HEARTH and _has_pending(snap)
 	_spawned = false
 
 
@@ -380,7 +381,7 @@ func _step_progress(snap: WorldSnapshot, kind: String) -> void:
 	_level = snap.player_level
 
 
-func _step_loot(snap: WorldSnapshot, kind: String) -> void:
+func _step_loot(snap: WorldSnapshot, kind: String, alive: bool) -> void:
 	var equipped := _equipped_ids_of(snap)
 	var pickup := _took_from_personal_bag(snap)
 	var equip_pending := false
@@ -394,7 +395,9 @@ func _step_loot(snap: WorldSnapshot, kind: String) -> void:
 		_try("first_loot", "equip")
 	_bag_ids = _bag_drop_ids(snap)
 	_equipped_ids = equipped
-	if kind != KIND_HEARTH and _has_pending(snap):
+	# Death already wiped pending (vision §7.2). A dead snapshot can still
+	# carry it until the host clears it; do not re-arm _pending_out then.
+	if alive and kind != KIND_HEARTH and _has_pending(snap):
 		_pending_out = true
 
 
