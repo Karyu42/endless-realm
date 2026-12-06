@@ -94,6 +94,16 @@ message Snapshot {
   // gets only the ones within the host's interest range, at most
   // MAX_TELEGRAPHS_PER_SNAPSHOT, nearest first. Per viewer; see Telegraph.
   repeated Telegraph telegraphs = 9;
+  // The receiving player's own position in tiles (float32). Unset when
+  // that viewer has no sim body in this instance. Per viewer only.
+  OwnPosition own_position = 10;
+}
+
+// Tile position of the receiving player. Present on Snapshot only when
+// that viewer has a sim body in the instance.
+message OwnPosition {
+  float x = 1;
+  float y = 2;
 }
 
 // A floor telegraph that is relevant right now: the warning phase
@@ -372,6 +382,11 @@ message BoardPortalEntry {
 message BoardPortalList {
   repeated BoardPortalChoice dungeons = 1;
   repeated BoardPortalEntry portals = 2;
+  // Lobby-allowed portal multiplier range, in the same uint32 m100
+  // units and encoding the open-board-portal command uses. The host
+  // refuses a value outside this range.
+  uint32 m100_min = 3;
+  uint32 m100_max = 4;
 }
 
 message OpenBoardPortalOk {

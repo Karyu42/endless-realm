@@ -1172,6 +1172,12 @@ class Snapshot:
 		service.func_ref = Callable(self, "add_telegraphs")
 		data[__telegraphs.tag] = service
 		
+		__own_position = PBField.new("own_position", PB_DATA_TYPE.MESSAGE, PB_RULE.OPTIONAL, 10, true, DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE])
+		service = PBServiceField.new()
+		service.field = __own_position
+		service.func_ref = Callable(self, "new_own_position")
+		data[__own_position.tag] = service
+		
 	var data = {}
 	
 	var __tick: PBField
@@ -1278,6 +1284,83 @@ class Snapshot:
 		var element = Telegraph.new()
 		__telegraphs.value.append(element)
 		return element
+	
+	var __own_position: PBField
+	func has_own_position() -> bool:
+		if __own_position.value != null:
+			return true
+		return false
+	func get_own_position() -> OwnPosition:
+		return __own_position.value
+	func clear_own_position() -> void:
+		data[10].state = PB_SERVICE_STATE.UNFILLED
+		__own_position.value = DEFAULT_VALUES_3[PB_DATA_TYPE.MESSAGE]
+	func new_own_position() -> OwnPosition:
+		__own_position.value = OwnPosition.new()
+		return __own_position.value
+	
+	func _to_string() -> String:
+		return PBPacker.message_to_string(data)
+		
+	func to_bytes() -> PackedByteArray:
+		return PBPacker.pack_message(data)
+		
+	func from_bytes(bytes : PackedByteArray, offset : int = 0, limit : int = -1) -> int:
+		var cur_limit = bytes.size()
+		if limit != -1:
+			cur_limit = limit
+		var result = PBPacker.unpack_message(data, bytes, offset, cur_limit)
+		if result == cur_limit:
+			if PBPacker.check_required(data):
+				if limit == -1:
+					return PB_ERR.NO_ERRORS
+			else:
+				return PB_ERR.REQUIRED_FIELDS
+		elif limit == -1 && result > 0:
+			return PB_ERR.PARSE_INCOMPLETE
+		return result
+	
+class OwnPosition:
+	func _init():
+		var service
+		
+		__x = PBField.new("x", PB_DATA_TYPE.FLOAT, PB_RULE.OPTIONAL, 1, true, DEFAULT_VALUES_3[PB_DATA_TYPE.FLOAT])
+		service = PBServiceField.new()
+		service.field = __x
+		data[__x.tag] = service
+		
+		__y = PBField.new("y", PB_DATA_TYPE.FLOAT, PB_RULE.OPTIONAL, 2, true, DEFAULT_VALUES_3[PB_DATA_TYPE.FLOAT])
+		service = PBServiceField.new()
+		service.field = __y
+		data[__y.tag] = service
+		
+	var data = {}
+	
+	var __x: PBField
+	func has_x() -> bool:
+		if __x.value != null:
+			return true
+		return false
+	func get_x() -> float:
+		return __x.value
+	func clear_x() -> void:
+		data[1].state = PB_SERVICE_STATE.UNFILLED
+		__x.value = DEFAULT_VALUES_3[PB_DATA_TYPE.FLOAT]
+	func set_x(value : float) -> void:
+		__x.value = value
+	
+	var __y: PBField
+	func has_y() -> bool:
+		if __y.value != null:
+			return true
+		return false
+	func get_y() -> float:
+		return __y.value
+	func clear_y() -> void:
+		data[2].state = PB_SERVICE_STATE.UNFILLED
+		__y.value = DEFAULT_VALUES_3[PB_DATA_TYPE.FLOAT]
+	func set_y(value : float) -> void:
+		__y.value = value
 	
 	func _to_string() -> String:
 		return PBPacker.message_to_string(data)
@@ -3788,6 +3871,16 @@ class BoardPortalList:
 		service.func_ref = Callable(self, "add_portals")
 		data[__portals.tag] = service
 		
+		__m100_min = PBField.new("m100_min", PB_DATA_TYPE.UINT32, PB_RULE.OPTIONAL, 3, true, DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32])
+		service = PBServiceField.new()
+		service.field = __m100_min
+		data[__m100_min.tag] = service
+		
+		__m100_max = PBField.new("m100_max", PB_DATA_TYPE.UINT32, PB_RULE.OPTIONAL, 4, true, DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32])
+		service = PBServiceField.new()
+		service.field = __m100_max
+		data[__m100_max.tag] = service
+		
 	var data = {}
 	
 	var __dungeons: PBField
@@ -3811,6 +3904,32 @@ class BoardPortalList:
 		var element = BoardPortalEntry.new()
 		__portals.value.append(element)
 		return element
+	
+	var __m100_min: PBField
+	func has_m100_min() -> bool:
+		if __m100_min.value != null:
+			return true
+		return false
+	func get_m100_min() -> int:
+		return __m100_min.value
+	func clear_m100_min() -> void:
+		data[3].state = PB_SERVICE_STATE.UNFILLED
+		__m100_min.value = DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32]
+	func set_m100_min(value : int) -> void:
+		__m100_min.value = value
+	
+	var __m100_max: PBField
+	func has_m100_max() -> bool:
+		if __m100_max.value != null:
+			return true
+		return false
+	func get_m100_max() -> int:
+		return __m100_max.value
+	func clear_m100_max() -> void:
+		data[4].state = PB_SERVICE_STATE.UNFILLED
+		__m100_max.value = DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32]
+	func set_m100_max(value : int) -> void:
+		__m100_max.value = value
 	
 	func _to_string() -> String:
 		return PBPacker.message_to_string(data)

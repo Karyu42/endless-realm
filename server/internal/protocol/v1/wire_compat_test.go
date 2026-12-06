@@ -226,6 +226,10 @@ const (
 	goldenOpenBoardPortalHex   = "6a140a10686f6c6c6f776d6572655f7661756c741064"                                                                           // ClientMessage{open_board_portal: {dungeon_id "hollowmere_vault", m100 100}}
 	goldenBoardPortalListHex   = "4a390a120a10686f6c6c6f776d6572655f7661756c74122308071210686f6c6c6f776d6572655f7661756c741864200a280a3004380150e0125803" // ServerMessage{board_portal_list: one dungeon choice and one entrance}
 	goldenOpenBoardPortalOkHex = "521608071210686f6c6c6f776d6572655f7661756c741864"                                                                       // ServerMessage{open_board_portal_ok: {portal_id 7, dungeon_id "hollowmere_vault", m100 100}}
+	// ServerMessage{snapshot: {tick 5, players [{2, 4}], own_position {x 8, y 4}}}
+	goldenSnapOwnPositionHex = "1a140805120408021004520a0d000000411500008040"
+	// Same listing as goldenBoardPortalListHex, plus m100_min 80 and m100_max 120.
+	goldenBoardPortalListRangeHex = "4a3d0a120a10686f6c6c6f776d6572655f7661756c74122308071210686f6c6c6f776d6572655f7661756c741864200a280a3004380150e012580318502078"
 )
 
 func TestBoardPortalMessagesRoundTrip(t *testing.T) {
@@ -270,6 +274,52 @@ func TestBoardPortalMessagesRoundTrip(t *testing.T) {
 	}
 	if outOK.GetOpenBoardPortalOk().GetPortalId() != 7 || outOK.GetOpenBoardPortalOk().GetDungeonId() != "hollowmere_vault" || outOK.GetOpenBoardPortalOk().GetM100() != 100 {
 		t.Fatalf("open_board_portal_ok %+v", outOK.GetOpenBoardPortalOk())
+	}
+	if gotListing.GetM100Min() != 0 || gotListing.GetM100Max() != 0 {
+		t.Fatalf("old board_portal_list should leave m100 range unset: %+v", gotListing)
+	}
+}
+
+func TestBoardPortalListM100RangeRoundTrip(t *testing.T) {
+	listing := &protocolv1.ServerMessage{Payload: &protocolv1.ServerMessage_BoardPortalList{BoardPortalList: &protocolv1.BoardPortalList{
+		Dungeons: []*protocolv1.BoardPortalChoice{{DungeonId: "hollowmere_vault"}},
+		Portals: []*protocolv1.BoardPortalEntry{{
+			PortalId: 7, DungeonId: "hollowmere_vault", M100: 100,
+			BaseLevel: 10, ContentLevel: 10, Capacity: 4, AdmittedCount: 1,
+			ExpireTick: 2400, Instance: 3,
+		}},
+		M100Min: 80, M100Max: 120,
+	}}}
+	out := &protocolv1.ServerMessage{}
+	if got := hex.EncodeToString(roundTrip(t, listing, out)); got != goldenBoardPortalListRangeHex {
+		t.Fatalf("board_portal_list range bytes %s, want %s", got, goldenBoardPortalListRangeHex)
+	}
+	got := out.GetBoardPortalList()
+	if got.GetM100Min() != 80 || got.GetM100Max() != 120 {
+		t.Fatalf("m100 range %d-%d", got.GetM100Min(), got.GetM100Max())
+	}
+}
+
+func TestSnapshotOwnPositionRoundTrip(t *testing.T) {
+	in := &protocolv1.ServerMessage{Payload: &protocolv1.ServerMessage_Snapshot{Snapshot: &protocolv1.Snapshot{
+		Tick: 5, Players: []*protocolv1.PlayerStub{{Id: 2, AppliedSeq: 4}},
+		OwnPosition: &protocolv1.OwnPosition{X: 8, Y: 4},
+	}}}
+	out := &protocolv1.ServerMessage{}
+	if got := hex.EncodeToString(roundTrip(t, in, out)); got != goldenSnapOwnPositionHex {
+		t.Fatalf("snapshot own_position bytes %s, want %s", got, goldenSnapOwnPositionHex)
+	}
+	pos := out.GetSnapshot().GetOwnPosition()
+	if pos == nil || pos.GetX() != 8 || pos.GetY() != 4 {
+		t.Fatalf("own_position %+v", pos)
+	}
+	var old protocolv1.ServerMessage
+	raw, _ := hex.DecodeString(goldenSnapHex)
+	if err := proto.Unmarshal(raw, &old); err != nil {
+		t.Fatalf("old snapshot: %v", err)
+	}
+	if old.GetSnapshot().GetOwnPosition() != nil {
+		t.Fatalf("old snapshot should leave own_position unset: %+v", old.GetSnapshot())
 	}
 }
 

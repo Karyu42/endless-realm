@@ -192,6 +192,13 @@ func _listed_portals() -> Array:
 	return msg.get_board_portal_list().get_portals()
 
 
+func _board_list():
+	var msg = PB.ServerMessage.new()
+	assert_eq(msg.from_bytes(_host._encode_board_portal_list()), PB.PB_ERR.NO_ERRORS)
+	assert_true(msg.has_board_portal_list())
+	return msg.get_board_portal_list()
+
+
 func test_a_full_board_lists_held_entrances_and_refuses_a_new_open() -> void:
 	_host = _started()
 	var r := _connect_remote()
@@ -319,3 +326,32 @@ func test_list_is_rate_limited() -> void:
 		_drain(r)
 	r.ws.send(list_msg.to_bytes())
 	assert_true(_pump(r, func() -> bool: return r.list != null), "a list is sent once the window has elapsed")
+
+
+func test_board_list_carries_the_lobby_multiplier_range() -> void:
+	_host = _started()
+	var defaults = _board_list()
+	assert_eq(defaults.get_m100_min(), 100)
+	assert_eq(defaults.get_m100_max(), 100)
+	var s := _host.settings()
+	s.m100_min = 80
+	s.m100_max = 120
+	assert_eq(_host.apply_settings(s), OK)
+	var listing = _board_list()
+	assert_eq(listing.get_m100_min(), 80)
+	assert_eq(listing.get_m100_max(), 120)
+	assert_eq(listing.get_m100_min(), _host.settings().m100_min)
+	assert_eq(listing.get_m100_max(), _host.settings().m100_max)
+	assert_false(_host.is_m100_allowed(75), "below the lobby min")
+	assert_true(_host.is_m100_allowed(80))
+	assert_true(_host.is_m100_allowed(100))
+	assert_true(_host.is_m100_allowed(120))
+	assert_false(_host.is_m100_allowed(125), "above the lobby max")
+	var a := _host.add_local_player()
+	_host.run_tick()
+	_stand_at_board(a)
+	assert_eq(int(_host.open_board_portal(a, VAULT, 75)[0]), PB.ErrorCode.MULTIPLIER_NOT_ALLOWED)
+	assert_eq(int(_host.open_board_portal(a, VAULT, 125)[0]), PB.ErrorCode.MULTIPLIER_NOT_ALLOWED)
+	var ok: Array = _host.open_board_portal(a, VAULT, 80)
+	assert_eq(int(ok[0]), 0, "the list min is accepted")
+	assert_gt(int(ok[2]), 0)
