@@ -107,3 +107,66 @@ func test_snapshot_loot_bags_match_go() -> void:
 	var o = PB.ServerMessage.new()
 	assert_eq(o.from_bytes(GOLDEN_SNAP.hex_decode()), PB.PB_ERR.NO_ERRORS)
 	assert_eq(o.get_snapshot().get_bags().size(), 0)
+
+
+const GOLDEN_TIER_UP := "42080a0269311003182a"
+const GOLDEN_SALVAGE := "4a060a0269311007"
+const GOLDEN_SELL := "52060a0273321008"
+const GOLDEN_VENDOR_BUY := "5a0b0a076f666665722d611009"
+const GOLDEN_LEDGER_EQUIPPED := "4204082a1007"
+const GOLDEN_LEDGER_OK := "420408011001"
+const GOLDEN_LEDGER_NOT_HEARTH := "420408021008"
+
+
+func test_tier_up_round_trip_matches_go() -> void:
+	var m = PB.ClientMessage.new()
+	var t = m.new_tier_up()
+	t.set_item_uid("i1")
+	t.set_steps(3)
+	t.set_request_id(42)
+	assert_eq(m.to_bytes().hex_encode(), GOLDEN_TIER_UP, "encodes like Go")
+	var d = PB.ClientMessage.new()
+	assert_eq(d.from_bytes(GOLDEN_TIER_UP.hex_decode()), PB.PB_ERR.NO_ERRORS)
+	assert_true(d.has_tier_up())
+	assert_eq(d.get_tier_up().get_item_uid(), "i1")
+	assert_eq(d.get_tier_up().get_steps(), 3)
+	assert_eq(d.get_tier_up().get_request_id(), 42)
+
+
+func test_salvage_sell_and_vendor_buy_field_numbers_match_go() -> void:
+	var salvage = PB.ClientMessage.new()
+	var sv = salvage.new_salvage()
+	sv.set_item_uid("i1")
+	sv.set_request_id(7)
+	assert_eq(salvage.to_bytes().hex_encode(), GOLDEN_SALVAGE)
+	var sell = PB.ClientMessage.new()
+	var se = sell.new_sell()
+	se.set_item_uid("s2")
+	se.set_request_id(8)
+	assert_eq(sell.to_bytes().hex_encode(), GOLDEN_SELL)
+	var buy = PB.ClientMessage.new()
+	var vb = buy.new_vendor_buy()
+	vb.set_offer_id("offer-a")
+	vb.set_request_id(9)
+	assert_eq(buy.to_bytes().hex_encode(), GOLDEN_VENDOR_BUY)
+
+
+func test_ledger_result_round_trip_matches_go() -> void:
+	var m = PB.ServerMessage.new()
+	var r = m.new_ledger_result()
+	r.set_request_id(42)
+	r.set_code(PB.LedgerCode.LEDGER_ITEM_EQUIPPED)
+	assert_eq(m.to_bytes().hex_encode(), GOLDEN_LEDGER_EQUIPPED, "encodes like Go")
+	var d = PB.ServerMessage.new()
+	assert_eq(d.from_bytes(GOLDEN_LEDGER_EQUIPPED.hex_decode()), PB.PB_ERR.NO_ERRORS)
+	assert_true(d.has_ledger_result())
+	assert_eq(d.get_ledger_result().get_request_id(), 42)
+	assert_eq(d.get_ledger_result().get_code(), PB.LedgerCode.LEDGER_ITEM_EQUIPPED)
+	var ok = PB.ServerMessage.new()
+	ok.new_ledger_result().set_request_id(1)
+	ok.get_ledger_result().set_code(PB.LedgerCode.LEDGER_OK)
+	assert_eq(ok.to_bytes().hex_encode(), GOLDEN_LEDGER_OK)
+	var denied = PB.ServerMessage.new()
+	denied.new_ledger_result().set_request_id(2)
+	denied.get_ledger_result().set_code(PB.LedgerCode.LEDGER_COMMAND_NOT_ALLOWED)
+	assert_eq(denied.to_bytes().hex_encode(), GOLDEN_LEDGER_NOT_HEARTH)

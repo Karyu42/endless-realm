@@ -17,7 +17,11 @@ var aggro: bool = false
 var target_id: int = 0
 var target_repick_tick: int = 0
 var fire_cooldown: int = 0
+## Total volleys fired by this enemy, across every pattern it uses.
 var volley_index: int = 0
+## Volleys fired per pattern id. A pattern's rotation and per-volley indexing
+## count only its own volleys, so alternating patterns do not skip steps.
+var pattern_volleys: Dictionary = {}
 var strafe_sign: float = 1.0
 var strafe_ticks: int = 0
 var wander_angle: float = 0.0

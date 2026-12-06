@@ -40,6 +40,7 @@ The three starting items are ordinary T0 gear: same stats as any other T0 drop o
 - One hint is visible at a time. It is a non-blocking banner: the world does not pause, and movement, fire, abilities and interact all work.
 - Prompt copy lives in `data/onboarding.json` under each beat id, with a desktop string and an Android string where the controls differ (content §1.5). Design owns the strings.
 - A hint stays up until its completion condition, a skip, or a later beat replacing it.
+- A replaced beat stays `shown`. When the replacing hint ends, the oldest still-`shown` beat is re-offered, or marked complete with no prompt if its completion condition already happened.
 - **Skip:** every hint has a dismiss control. A persistent "Hide hints" control in settings skips every remaining beat for that character. Completion and skip are both terminal for that beat; a completed or skipped beat never shows again on that character.
 - **Already done.** If the completion condition is true when the trigger would fire (for example the player already crossed the Gate), the beat is marked complete with no prompt.
 - Beats 1–6 are offered in order, but they are never hard gates. The Gate, the practice-yard door, the vendor, the stash and the portal board stay usable from the first spawn.
@@ -96,21 +97,21 @@ The clock is a target for a first-time Standard player who reads the hints, not 
 
 ### Beat 6 — First Gate crossing (1:45–2:30)
 
-- **Trigger:** beat 5 is complete or skipped, and the character is still in the Hearth; or the character first comes within 4 tiles of the Gate.
+- **Trigger:** beat 5 is complete or skipped, and the character is still in the Hearth; or the character comes within 4 tiles of the Gate after first having been more than 4 tiles from its center. The Gate is at (8, 2) in `data/hearth.json`. The Hearth arrival point (8, 4) is inside that radius, so the approach is not armed at spawn.
 - **Prompt:** `The Gate leads to the Wilds. Walk through when you're ready.`
 - **On a refused touch during the 5 s cooldown:** `The Gate won't let you through for a few seconds.`
 - **On the first successful crossing into the Wilds:** `The Gate stays closed to you for 5 seconds. There is no lock in combat — you can leave a fight through it.`
 - **Complete:** the character's position enters the Wilds through the Gate.
 - **Skip:** dismiss (the cooldown line still shows on a refused touch, even if the pre-cross hint was skipped).
-- **Notes:** the cooldown is 100 ticks, per character, both directions, and it survives logout (content §2.1). A refused touch does nothing. This beat does not add a combat lock.
+- **Notes:** the cooldown is 100 ticks, per character, both directions, and it survives logout (content §2.1). A refused touch does nothing. This beat does not add a combat lock. A player who walks straight to the Gate never sees the approach line, but still gets the first-crossing line.
 
 ### Beat 7 — First overworld kills and level-ups (2:30–6:00)
 
 - **Trigger:** the character is in the first overworld band (Reach 0, ring 1 in `overworld.md`) and is living.
 - **Prompt:** `Enemies here are near your level. Dodge their shots, then fire back.`
 - **On the first kill credited to this character:** `First kill. You earned Glint and XP. Glint stays pending until you return to the Hearth.`
-- **On the first level-up (L1 → L2, and any later first-session level-up uses the same form):** `You reached level 2. Your health and power grew. There is no level cap.`
-- **Complete:** at least one credited kill, and (separately) the first level-up line completes when `Lp` rises. The kill line and the level-up line are two completions under one beat.
+- **On the first level-up (and any later first-session level-up uses the same form):** `You reached level {level}. Your health and power grew. There is no level cap.` `{level}` is the new `Lp`.
+- **Complete:** at least one credited kill, and (separately) the level-up line completes after it has been shown for 6 s or is dismissed, not when `Lp` rises. If another level-up happens while this line is up or queued, `{level}` is updated in place. The line is not re-offered after it is complete or skipped. The kill line and the level-up line are two completions under one beat.
 - **Skip:** each line can be dismissed on its own.
 - **Notes:** L1 → L2 takes 12 on-level kills and 120 XP (vision §3.4). XP is never pending and is kept through death. An E=1 kill grants 10.0 XP and 1 Glint. The first band is the intended first-fight place; the practice yard (content §2.4) is an optional quieter alternative and uses the same E=1 rewards, but it does not replace this beat. A kill in the practice yard still completes the "first kill" line if it happens first; the band prompt itself only triggers in the first overworld band.
 
@@ -127,7 +128,7 @@ The clock is a target for a first-time Standard player who reads the hints, not 
 ### Beat 9 — First death and its fee (event-triggered, not required in 10 minutes)
 
 - **Trigger:** this character's first Standard death (vision §7.2), including a death during linger or while disconnected. A practice-vault death is **not** this beat (content §2.5, no fee, entry state restored).
-- **Prompt, fee > 0:** `You fell. You'll return to the Hearth in 3 seconds. A fee of {n} Glint was taken from your banked wallet.`
+- **Prompt, fee > 0:** `You fell. You'll return to the Hearth in 3 seconds. A fee of {fee} Glint was taken from your banked wallet.`
 - **Prompt, fee = 0:** `You fell. You'll return to the Hearth in 3 seconds. You had no banked Glint, so the fee was 0. Only Glint you've carried into the Hearth can be taken.`
 - **Hardcore (Fallen), if this is the character's first death:** `This character is Fallen. Banked stash and wallets remain. A Standard character can try again.`
 - **Complete:** the Standard respawn arrives in the Hearth at `death_tick + 60` (or at once, if the reconnect is already past that tick). Hardcore completes when the Fallen memorial is shown.

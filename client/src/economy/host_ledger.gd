@@ -15,8 +15,11 @@ const TIER_MAX: int = 103
 const IDEMPOTENCY_CONFLICT: int = 104
 const VENDOR_TIER: int = 105
 const INVALID_ITEM: int = 106
-const MODE_STANDARD: String = "STANDARD"
-const MODE_HARDCORE: String = "HARDCORE"
+const INVALID_STEPS: int = 107
+const COMMAND_NOT_ALLOWED: int = 108
+const ITEM_EQUIPPED: int = 109
+const MODE_STANDARD: String = LedgerStore.MODE_STANDARD
+const MODE_HARDCORE: String = LedgerStore.MODE_HARDCORE
 const GLINT: String = "GLINT"
 const DUST: String = "ECHO_DUST"
 const MAX_REQUEST_ID_LEN: int = 64
@@ -27,6 +30,9 @@ var prices: GearPrices
 var scaling: SimScaling
 ## Host tick stamped on transactions.
 var tick: int = 0
+## Character levels the host reads from its own sim, profile -> Lp. Only the
+## host writes this (set_character_level); no request field reaches it.
+var _character_levels: Dictionary = {}
 
 
 func _init(catalog: DataCatalog) -> void:
@@ -57,6 +63,9 @@ static func code_name(code: int) -> String:
 		IDEMPOTENCY_CONFLICT: return "IDEMPOTENCY_CONFLICT"
 		VENDOR_TIER: return "VENDOR_TIER"
 		INVALID_ITEM: return "INVALID_ITEM"
+		INVALID_STEPS: return "INVALID_STEPS"
+		COMMAND_NOT_ALLOWED: return "COMMAND_NOT_ALLOWED"
+		ITEM_EQUIPPED: return "ITEM_EQUIPPED"
 	return "UNKNOWN"
 
 
@@ -64,81 +73,129 @@ func store_for(use_session: bool) -> LedgerStore:
 	return session if use_session else persistent
 
 
-func open_wallet(profile: String, mode: String, use_session: bool = false) -> void:
+## True when the profile id and mode are acceptable (STANDARD or HARDCORE only).
+static func valid_scope(profile: String, mode: String) -> bool:
+	return LedgerStore.valid_profile(profile) and LedgerStore.valid_mode(mode)
+
+
+func open_wallet(profile: String, mode: String, use_session: bool = false) -> bool:
+	if not valid_scope(profile, mode):
+		return false
 	store_for(use_session).ensure_wallet(profile, mode)
+	return true
 
 
 func balance(profile: String, mode: String, currency: String, use_session: bool = false) -> int:
+	if not valid_scope(profile, mode):
+		return 0
 	return store_for(use_session).wallet_balance(profile, mode, currency)
+
+
+## Host-only: record the character's level from the host's own sim. vendor_buy
+## reads it; a request never supplies a level.
+func set_character_level(profile: String, level: int) -> void:
+	if not LedgerStore.valid_profile(profile):
+		return
+	_character_levels[profile] = maxi(1, Int64Math.cap_level(level))
+
+
+func character_level(profile: String) -> int:
+	return int(_character_levels.get(profile, 0))
 
 
 ## Faucet -> wallet. Stand-in for banking until pending accounts exist.
 func grant(profile: String, mode: String, currency: String, amount: int, request_id: String, use_session: bool = false) -> Dictionary:
-	if amount <= 0 or not _valid_request(request_id):
+	if amount <= 0 or not _valid_request(request_id) or not valid_scope(profile, mode):
 		return _fail(INVALID_REQUEST)
 	var entries: Array = [_entry("F", "", mode, currency, -amount), _entry("W", profile, mode, currency, amount)]
 	return _run("BANK", profile, mode, request_id, "grant|%s|%d" % [currency, amount], entries, [], {}, use_session)
 
 
 ## Adds an item row owned by a wallet's profile (no currency moves).
-func register_item(uid: String, profile: String, mode: String, slot: String, base_id: String, tier: int, use_session: bool = false) -> int:
+func register_item(uid: String, profile: String, mode: String, slot: String, base_id: String, tier: int, use_session: bool = false, equipped: bool = false) -> int:
+	if not valid_scope(profile, mode):
+		return LedgerStore.INVALID
 	var st: LedgerStore = store_for(use_session)
-	var item: Dictionary = {"item_uid": uid, "owner": profile, "mode": mode, "slot": slot, "base_id": base_id, "tier": tier}
+	var item: Dictionary = {"item_uid": uid, "owner": profile, "mode": mode, "slot": slot, "base_id": base_id, "tier": tier, "equipped": equipped}
 	return st.apply({"kind": "ITEM_ADD", "mode": mode, "tick": tick, "idem_key": "add:%s" % uid, "payload": uid, "entries": [], "item_ops": [{"op": "create", "item": item}]})
 
 
-func tier_up(profile: String, mode: String, item_uid: String, request_id: String, use_session: bool = false) -> Dictionary:
-	if not _valid_request(request_id):
+func set_item_equipped(uid: String, equipped: bool, use_session: bool = false) -> void:
+	store_for(use_session).set_item_equipped(uid, equipped)
+
+
+## Single-step tier-up. Equipped items are allowed. Hearth-only for v0.1.
+func tier_up(profile: String, mode: String, item_uid: String, request_id: String, use_session: bool = false, in_hearth: bool = true) -> Dictionary:
+	return tier_up_batch(profile, mode, item_uid, 1, request_id, use_session, in_hearth)
+
+
+## k steps in one transaction. k is checked before any cost or tier+k math.
+func tier_up_batch(profile: String, mode: String, item_uid: String, k: int, request_id: String, use_session: bool = false, in_hearth: bool = true) -> Dictionary:
+	if not _valid_request(request_id) or not valid_scope(profile, mode):
 		return _fail(INVALID_REQUEST)
 	var st: LedgerStore = store_for(use_session)
-	var payload: String = "tier_up|%s" % item_uid
-	var replay: Dictionary = _replay(st, "TIER_UP", profile, mode, request_id, payload)
+	var payload: String = "tier_up|%s|%d" % [item_uid, k]
+	var replay: Dictionary = _replay(st, profile, mode, request_id, payload, in_hearth)
 	if not replay.is_empty():
 		return replay
+	if not in_hearth:
+		return _fail(COMMAND_NOT_ALLOWED)
+	# k is checked before the item is read, and before any tier+k or cost.
+	if k < 1 or k > prices.batch_max():
+		return _fail(INVALID_STEPS)
 	var item: Dictionary = _owned_item(st, profile, mode, item_uid)
 	if item.is_empty():
 		return _fail(NOT_OWNER)
 	if bool(item["frozen"]):
 		return _fail(LedgerStore.FROZEN)
 	var tier: int = int(item["tier"])
-	if not prices.in_range(tier):
-		return _fail(INVALID_ITEM)
-	# Compared before any tier + 1 is formed.
-	if tier >= prices.t_max():
-		return _fail(TIER_MAX)
-	var into: int = tier + 1
-	var dust: int = prices.tier_up_dust(into)
-	var glint: int = prices.tier_up_glint(into)
-	if dust < 0 or glint < 0:
-		return _fail(INVALID_ITEM)
+	var cost: Dictionary = prices.batch_cost(tier, k)
+	if not bool(cost["ok"]):
+		return _fail(_error_code(String(cost["error"])))
+	var dust: int = int(cost["dust"])
+	var glint: int = int(cost["glint"])
+	var into: int = int(cost["new_tier"])
 	var entries: Array = [
 		_entry("W", profile, mode, DUST, -dust), _entry("S", "", mode, DUST, dust),
 		_entry("W", profile, mode, GLINT, -glint), _entry("S", "", mode, GLINT, glint),
 	]
 	var ops: Array = [{"op": "set_tier", "uid": item_uid, "expect_tier": tier, "tier": into}]
-	var result: Dictionary = {"ok": true, "new_tier": into, "dust": dust, "glint": glint}
+	var result: Dictionary = {"ok": true, "new_tier": into, "dust": dust, "glint": glint, "k": k}
 	return _run("TIER_UP", profile, mode, request_id, payload, entries, ops, result, use_session)
 
 
 ## Item destroyed, Dust paid by the faucet.
-func salvage(profile: String, mode: String, item_uid: String, request_id: String, use_session: bool = false) -> Dictionary:
-	return _liquidate("SALVAGE", DUST, profile, mode, item_uid, request_id, use_session)
+func salvage(profile: String, mode: String, item_uid: String, request_id: String, use_session: bool = false, in_hearth: bool = true) -> Dictionary:
+	return _liquidate("SALVAGE", DUST, profile, mode, item_uid, request_id, use_session, in_hearth)
 
 
 ## Item destroyed, Glint paid by the faucet.
-func sell(profile: String, mode: String, item_uid: String, request_id: String, use_session: bool = false) -> Dictionary:
-	return _liquidate("SELL", GLINT, profile, mode, item_uid, request_id, use_session)
+func sell(profile: String, mode: String, item_uid: String, request_id: String, use_session: bool = false, in_hearth: bool = true) -> Dictionary:
+	return _liquidate("SELL", GLINT, profile, mode, item_uid, request_id, use_session, in_hearth)
 
 
-## Buys a vendor item (new uid chosen by the host) for Glint.
-func vendor_buy(profile: String, mode: String, new_uid: String, slot: String, base_id: String, tier: int, lp: int, request_id: String, use_session: bool = false) -> Dictionary:
-	if not _valid_request(request_id) or new_uid == "":
+const VENDOR_SLOTS: Array[String] = ["weapon", "armor", "charm"]
+
+
+## Buys a vendor item (new uid and offer chosen by the host) for Glint. The
+## level that bounds the offer is the one the host recorded for this profile
+## with set_character_level; there is no level argument.
+func vendor_buy(profile: String, mode: String, new_uid: String, slot: String, base_id: String, tier: int, request_id: String, use_session: bool = false, in_hearth: bool = true) -> Dictionary:
+	if not _valid_request(request_id) or new_uid == "" or not valid_scope(profile, mode):
+		return _fail(INVALID_REQUEST)
+	if not VENDOR_SLOTS.has(slot) or base_id == "":
+		return _fail(INVALID_ITEM)
+	var lp: int = character_level(profile)
+	if lp < 1:
+		# The host never recorded a level for this profile: refuse, never guess.
 		return _fail(INVALID_REQUEST)
 	var st: LedgerStore = store_for(use_session)
 	var payload: String = "vendor|%s|%s|%s|%d" % [new_uid, slot, base_id, tier]
-	var replay: Dictionary = _replay(st, "VENDOR", profile, mode, request_id, payload)
+	var replay: Dictionary = _replay(st, profile, mode, request_id, payload, in_hearth)
 	if not replay.is_empty():
 		return replay
+	if not in_hearth:
+		return _fail(COMMAND_NOT_ALLOWED)
 	if not prices.in_range(tier):
 		return _fail(INVALID_ITEM)
 	if tier > prices.vendor_max_tier(lp, scaling):
@@ -150,17 +207,21 @@ func vendor_buy(profile: String, mode: String, new_uid: String, slot: String, ba
 	return _run("VENDOR", profile, mode, request_id, payload, entries, [{"op": "create", "item": item}], result, use_session)
 
 
-func _liquidate(kind: String, currency: String, profile: String, mode: String, item_uid: String, request_id: String, use_session: bool) -> Dictionary:
-	if not _valid_request(request_id):
+func _liquidate(kind: String, currency: String, profile: String, mode: String, item_uid: String, request_id: String, use_session: bool, in_hearth: bool = true) -> Dictionary:
+	if not _valid_request(request_id) or not valid_scope(profile, mode):
 		return _fail(INVALID_REQUEST)
 	var st: LedgerStore = store_for(use_session)
 	var payload: String = "%s|%s" % [kind, item_uid]
-	var replay: Dictionary = _replay(st, kind, profile, mode, request_id, payload)
+	var replay: Dictionary = _replay(st, profile, mode, request_id, payload, in_hearth)
 	if not replay.is_empty():
 		return replay
+	if not in_hearth:
+		return _fail(COMMAND_NOT_ALLOWED)
 	var item: Dictionary = _owned_item(st, profile, mode, item_uid)
 	if item.is_empty():
 		return _fail(NOT_OWNER)
+	if bool(item.get("equipped", false)):
+		return _fail(ITEM_EQUIPPED)
 	if bool(item["frozen"]):
 		return _fail(LedgerStore.FROZEN)
 	var tier: int = int(item["tier"])
@@ -187,18 +248,23 @@ func _valid_request(request_id: String) -> bool:
 	return request_id != "" and request_id.length() <= MAX_REQUEST_ID_LEN
 
 
-func _idem_key(kind: String, profile: String, mode: String, request_id: String) -> String:
-	return "%s:%s:%s:%s" % [kind, profile, mode, request_id]
+## One id space per (profile, mode) in a given store, across every command
+## type. Reusing an id with a different command or payload is a conflict.
+func _idem_key(profile: String, mode: String, request_id: String) -> String:
+	return "%s:%s:%s" % [profile, mode, request_id]
 
 
 ## A repeat of an applied request returns the stored result and changes
-## nothing; the same id for a different request is refused.
-func _replay(st: LedgerStore, kind: String, profile: String, mode: String, request_id: String, payload: String) -> Dictionary:
-	var rec: Dictionary = st.replay_of(_idem_key(kind, profile, mode, request_id))
+## nothing, but only when the command is still allowed. The same id for a
+## different command or payload is refused.
+func _replay(st: LedgerStore, profile: String, mode: String, request_id: String, payload: String, in_hearth: bool) -> Dictionary:
+	var rec: Dictionary = st.replay_of(_idem_key(profile, mode, request_id))
 	if rec.is_empty():
 		return {}
 	if String(rec["payload"]) != payload:
 		return _fail(IDEMPOTENCY_CONFLICT)
+	if not in_hearth:
+		return _fail(COMMAND_NOT_ALLOWED)
 	var res: Dictionary = (rec["result"] as Dictionary).duplicate(true)
 	res["replayed"] = true
 	return res
@@ -206,15 +272,23 @@ func _replay(st: LedgerStore, kind: String, profile: String, mode: String, reque
 
 func _run(kind: String, profile: String, mode: String, request_id: String, payload: String, entries: Array, ops: Array, result: Dictionary, use_session: bool) -> Dictionary:
 	var st: LedgerStore = store_for(use_session)
+	var existing: Dictionary = st.replay_of(_idem_key(profile, mode, request_id))
+	if not existing.is_empty():
+		if String(existing["payload"]) != payload:
+			return _fail(IDEMPOTENCY_CONFLICT)
+		var replayed: Dictionary = (existing["result"] as Dictionary).duplicate(true)
+		replayed["ok"] = true
+		replayed["replayed"] = true
+		return replayed
 	# Wallets are created only on an explicit open_wallet.
 	var code: int = st.apply({
 		"kind": kind, "mode": mode, "tick": tick,
-		"idem_key": _idem_key(kind, profile, mode, request_id),
+		"idem_key": _idem_key(profile, mode, request_id),
 		"payload": payload, "entries": entries, "item_ops": ops, "result": result,
 	})
 	if code != LedgerStore.OK:
 		return _fail(code)
-	var rec: Dictionary = st.replay_of(_idem_key(kind, profile, mode, request_id))
+	var rec: Dictionary = st.replay_of(_idem_key(profile, mode, request_id))
 	var res: Dictionary = (rec["result"] as Dictionary).duplicate(true)
 	res["ok"] = true
 	res["replayed"] = false
@@ -223,6 +297,19 @@ func _run(kind: String, profile: String, mode: String, request_id: String, paylo
 
 func _entry(kind: String, profile: String, mode: String, currency: String, amount: int) -> Dictionary:
 	return {"kind": kind, "profile": profile, "mode": mode, "currency": currency, "amount": amount}
+
+
+func _error_code(name: String) -> int:
+	match name:
+		"INVALID_STEPS":
+			return INVALID_STEPS
+		"TIER_MAX":
+			return TIER_MAX
+		"INVALID_ITEM":
+			return INVALID_ITEM
+		"INSUFFICIENT_FUNDS":
+			return LedgerStore.INSUFFICIENT_FUNDS
+	return INVALID_REQUEST
 
 
 func _fail(code: int) -> Dictionary:
