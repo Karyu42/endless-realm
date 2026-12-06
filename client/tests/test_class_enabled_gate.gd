@@ -118,6 +118,8 @@ func _send_change_class(r: _Remote, class_id: String) -> void:
 func _seated_class(id: int) -> String:
 	var p := _host._find_player(id)
 	assert_not_null(p, "expected a seated player")
+	assert_false(p.is_unplaced(), "an unplaced character has no sim body")
+	assert_not_null(p.instance, "expected a seated instance")
 	var body: SimPlayerState = p.instance.sim.get_player(p.sim_id)
 	assert_not_null(body, "expected a sim body")
 	assert_eq(p.class_id, body.class_id, "host class record follows the sim")
@@ -269,6 +271,7 @@ func test_pending_respawn_restore_of_a_disabled_class_falls_back() -> void:
 		var b := _host.add_local_player("thornguard")
 		_host.run_tick()
 		_kill(b)
+		var deadline := _host._find_player(b).death_event_tick + LobbyHost.RESPAWN_DELAY_TICKS
 		var token := _host.remove_local_player(b)
 		var key := "local:" + token
 		assert_true(_host._pending_respawns.has(key), id)
@@ -281,6 +284,15 @@ func test_pending_respawn_restore_of_a_disabled_class_falls_back() -> void:
 		var back := _host.add_local_player(null, token)
 		assert_gt(back, 0, id)
 		_host.run_tick()
+		# Mid-wait rejoin is unplaced until the original deadline; the
+		# stored class that is not enabled is not applied.
+		var waiting := _host._find_player(back)
+		assert_not_null(waiting, "expected a waiting player")
+		assert_true(waiting.is_unplaced(), id)
+		assert_eq(waiting.class_id, LobbyHost.DEFAULT_CLASS_ID, id)
+		assert_ne(waiting.class_id, id, id)
+		while _host.tick < deadline:
+			_host.run_tick()
 		assert_eq(_seated_class(back), LobbyHost.DEFAULT_CLASS_ID, id)
 		assert_ne(_seated_class(back), id, id)
 		_host.stop()

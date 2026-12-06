@@ -220,3 +220,102 @@ func test_a_full_board_lists_held_entrances_and_refuses_a_new_open() -> void:
 	var opened: Array = _host.open_board_portal(r.player_id, VAULT, 100)
 	assert_eq(int(opened[0]), 0, "a new entrance can take the freed slot")
 	assert_ne(int(opened[2]), freed_id)
+
+
+func _enter(player_id: int, portal: PortalSnapshot, seq: int = 1) -> void:
+	var p := _host._find_player(player_id)
+	var sp := p.instance.sim.get_player(p.sim_id)
+	sp.x = portal.x
+	sp.y = portal.y
+	_host.submit_local_input(player_id, InputIntent.from_raw(seq, 0.0, 0.0, 0.0, false, true, 0, portal.id))
+	_host.run_tick()
+
+
+func _place_board_entrance(slot: int) -> LobbyHost.PortalRecord:
+	var portal := PortalSnapshot.new()
+	portal.id = _host.hearth.sim._alloc_id()
+	var at: Vector2 = _host._board_slot_position(slot)
+	portal.x = at.x
+	portal.y = at.y
+	portal.radius = LobbyHost.BOARD_ENTRANCE_RADIUS
+	portal.kind = PortalSnapshot.KIND_ENTER
+	portal.dungeon_id = VAULT
+	portal.m100 = 100
+	portal.base_level = 10
+	portal.content_level = 10
+	_host.hearth.sim.add_portal(portal)
+	_host._sync_portal_records()
+	var rec: LobbyHost.PortalRecord = _host._record_for(_host.hearth, portal.id)
+	rec.is_board = true
+	rec.board_slot = slot
+	return rec
+
+
+func test_list_keeps_a_closed_entrance_that_still_holds_a_slot() -> void:
+	_host = LobbyHost.new(SimConfig.new())
+	_host.port = 0
+	var settings := LobbySettings.new()
+	settings.max_players = 4
+	assert_eq(_host.apply_settings(settings), OK)
+	var a := _host.add_local_player()
+	_host.run_tick()
+	var pa := _host._find_player(a)
+	_host.hearth.sim.get_player(pa.sim_id).level = 25
+	_stand_at_board(a)
+	for slot in range(_host._board_slot_count() - 1):
+		_place_board_entrance(slot)
+	var opened: Array = _host.open_board_portal(a, VAULT, 100)
+	assert_eq(int(opened[0]), 0)
+	var portal := _host.hearth.sim.portal_by_id(int(opened[2]))
+	_enter(a, portal)
+	assert_true(_host._find_player(a).instance.is_dungeon())
+	var rec: LobbyHost.PortalRecord = _host._record_for(_host.hearth, portal.id)
+	assert_not_null(rec.instance, "entering created the dungeon")
+	assert_true(_host._enter_hearth(_host._find_player(a)))
+	_stand_at_board(a)
+	assert_true(_host._find_player(a).instance.is_hearth())
+	assert_not_null(rec.instance, "the dungeon is still up after the opener left")
+	if rec.empty_since_tick < 0:
+		rec.empty_since_tick = _host.tick
+	# Advance past the empty grace period without expiring the entrance lifetime.
+	_host.tick += LobbyHost.EMPTY_INSTANCE_CLOSE_TICKS
+	_host._teardown_empty_instances()
+	assert_true(rec.closed, "the empty-instance cleanup closed the entrance")
+	assert_eq(rec.instance, null)
+	_host._prune_board_portals()
+	assert_gte(rec.board_slot, 0, "the slot is still held before the entrance lifetime ends")
+	var listed: Array = _listed_portals()
+	assert_eq(listed.size(), _host._board_slot_count(), "the closed entrance stays in the list")
+	var seen := false
+	for entry in listed:
+		if int(entry.get_portal_id()) == portal.id:
+			seen = true
+			assert_true(entry.get_closed())
+	assert_true(seen)
+	# A second player has no one-open cap of their own; the board is still full.
+	var b := _host.add_local_player()
+	_host.run_tick()
+	_stand_at_board(b)
+	var refused: Array = _host.open_board_portal(b, VAULT, 100)
+	assert_eq(int(refused[0]), PB.ErrorCode.INSTANCE_FULL, "a new open is refused while the slot is still held")
+
+
+func test_list_is_rate_limited() -> void:
+	_host = _started()
+	var r := _connect_remote()
+	_stand_at_board(r.player_id)
+	var list_msg = PB.ClientMessage.new()
+	list_msg.new_list_board_portals()
+	r.ws.send(list_msg.to_bytes())
+	assert_true(_pump(r, func() -> bool: return r.list != null))
+	r.list = null
+	r.ws.send(list_msg.to_bytes())
+	for _i in range(SimConstants.TICK_HZ / 2 - 1):
+		_host.run_tick()
+		_drain(r)
+	assert_null(r.list, "a second list inside the window is ignored")
+	for _i in range(3):
+		_host.run_tick()
+		_drain(r)
+	r.ws.send(list_msg.to_bytes())
+	assert_true(_pump(r, func() -> bool: return r.list != null), "a list is sent once the window has elapsed")

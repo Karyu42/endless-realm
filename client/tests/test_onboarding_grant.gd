@@ -328,3 +328,26 @@ func test_a_remote_hello_creates_a_character_with_the_kit() -> void:
 	assert_eq(_balances(_host.ledger, profile, M, true), [0, 0, 0])
 	assert_eq(_host.starter_kits_granted, 1)
 	ws.close()
+
+
+func test_a_refused_join_grants_no_starter_kit() -> void:
+	# The grant is only called after add_local_player / _try_remote_join
+	# get a seated player. A later refused join (p == null) must take nothing.
+	# A first-join invalid class falls back to the default (see #172), so
+	# this seats a valid player first, then tries the refused cases.
+	_host = _new_host()
+	var first: int = _host.add_local_player("thornguard")
+	_host.run_tick()
+	assert_gt(first, 0)
+	assert_eq(_host.starter_kits_granted, 1)
+	var writes: int = _host.ledger.session.write_count
+	var items: int = _host.ledger.session.items.size()
+	for bad in ["nobody", "spindlewright", "kilnsworn"]:
+		assert_eq(_host.add_local_player(bad), -1, "refused: %s" % bad)
+		assert_null(_host._add_player(bad), "p == null for %s" % bad)
+	_host.run_tick()
+	assert_eq(_host.starter_kits_granted, 1, "no further grant")
+	assert_eq(_host.starter_kit_failures, 0)
+	assert_eq(_host.ledger.session.items.size(), items)
+	assert_eq(_host.ledger.session.write_count, writes)
+	assert_eq(_owned(_host.ledger.session, "player-%d" % first).size(), 3)
