@@ -67,11 +67,11 @@ var _kills: int = 0
 var _xp: int = 0
 var _level: int = 1
 var _picked_up: bool = false
-var _inv_count: int = 0
+var _bag_ids: Dictionary = {}  # drop_id -> true, bags seen last tick
 var _equipped_ids: Dictionary = {}  # slot -> drop_id
 var _class_id: String = ""
 var _pending_out: bool = false
-var _died_in_wilds: bool = false
+var _died_outside_hearth: bool = false
 var _came_by_death: bool = false
 var _fee: int = -1
 var _fee_line: String = ""
@@ -132,10 +132,13 @@ func note_hardcore_option_seen() -> void:
 
 
 ## The host's death fee for this character's death, in whole Glint (GE-4 / SE).
-## Shows beat 9 once, for the first Standard death. Ignored for a death that
-## is not a Wilds death and when beat 9 has been shown or finished.
+## Shows beat 9 once, for the first Standard death. The host must call this
+## only for a Standard death (one outside the Hearth: the Wilds or an official
+## dungeon). Do not call it for a practice-vault death. Ignored when the
+## character did not just die outside the Hearth, when fee is negative, or
+## when beat 9 has already been shown or finished.
 func note_death_fee(fee: int) -> void:
-	if not _died_in_wilds or fee < 0:
+	if not _died_outside_hearth or fee < 0:
 		return
 	_fee = fee
 	if _beat_started("first_death"):
@@ -154,6 +157,13 @@ func note_death_fee(fee: int) -> void:
 ## The Fallen memorial is on screen (GE-4): completes the Hardcore line.
 func note_fallen_memorial_shown() -> void:
 	_satisfy("first_death", "fallen", true)
+
+
+## The player opened or used the portal board. Offers beat 12 directly, even
+## if beat 11 is still unseen. When beat 11 is already on screen, beat 12
+## queues behind it (one banner at a time).
+func note_portal_board_opened() -> void:
+	_try("portal_multiplier", "prompt")
 
 
 ## The player closed the portal board, or finished opening or listing a portal.
@@ -230,7 +240,7 @@ func _baseline(snap: WorldSnapshot, kind: String, alive: bool, pos: Vector2) -> 
 	_cooldown = snap.ability_cooldown_ticks
 	_xp = _xp_key(snap)
 	_level = snap.player_level
-	_inv_count = _count_items(snap)
+	_bag_ids = _bag_drop_ids(snap)
 	_equipped_ids = _equipped_ids_of(snap)
 	_class_id = snap.player_class_id
 	if _class_id != "":
@@ -255,12 +265,16 @@ func _step_class(snap: WorldSnapshot, kind: String) -> void:
 
 func _step_life(snap: WorldSnapshot, kind: String, alive: bool) -> void:
 	if _alive and not alive:
-		_died_in_wilds = kind == KIND_WILDS
+		# Death wipes pending loot (vision §7.2). Anything that actually
+		# survived is still visible on the arrival snapshot.
+		_died_outside_hearth = kind != KIND_HEARTH
+		_pending_out = false
 		_fee = -1
 		_fee_line = ""
 	elif not _alive and alive:
-		_came_by_death = _died_in_wilds
-		_died_in_wilds = false
+		# A Standard death is one the host reported with note_death_fee.
+		_came_by_death = _fee >= 0
+		_died_outside_hearth = false
 		if _fee_line != "":
 			_satisfy("first_death", _fee_line, true)
 		if _entry_waiting and kind == KIND_HEARTH:
@@ -345,8 +359,8 @@ func _on_hearth_entry(snap: WorldSnapshot, alive: bool) -> void:
 		return
 	if not _beat_started("first_return"):
 		if _came_by_death:
-			if _fee > 0:
-				presenter.offer("first_return", "after_fee")
+			# Any Standard death respawn, fee > 0 or fee = 0.
+			presenter.offer("first_return", "after_fee")
 		elif _pending_out or _has_pending(snap):
 			presenter.offer("first_return", "banked")
 	_pending_out = false
@@ -367,19 +381,18 @@ func _step_progress(snap: WorldSnapshot, kind: String) -> void:
 
 
 func _step_loot(snap: WorldSnapshot, kind: String) -> void:
-	var count := _count_items(snap)
 	var equipped := _equipped_ids_of(snap)
-	var pickup := count > _inv_count
+	var pickup := _took_from_personal_bag(snap)
 	var equip_pending := false
 	for slot in equipped:
 		if equipped[slot] != "" and _equipped_ids.get(slot, "") != equipped[slot] and _equipped_item_pending(snap, String(slot)):
 			equip_pending = true
-	if pickup or equip_pending:
+	if pickup:
 		_picked_up = true
 		_satisfy("first_loot", "drop", true)
 	if equip_pending:
 		_try("first_loot", "equip")
-	_inv_count = count
+	_bag_ids = _bag_drop_ids(snap)
 	_equipped_ids = equipped
 	if kind != KIND_HEARTH and _has_pending(snap):
 		_pending_out = true
@@ -402,7 +415,8 @@ func _tick_triggers(snap: WorldSnapshot, kind: String, alive: bool, pos: Vector2
 			and snap.player_focus < FOCUS_LOW_FRACTION * float(snap.player_focus_max):
 		if kind == KIND_WILDS or kind == KIND_INSTANCE:
 			_try("focus_low", "prompt")
-	if presenter.state_of("first_portal") == HintPresenter.STATE_COMPLETE:
+	# Beat 12 follows beat 11 once 11 is complete or skipped/dismissed.
+	if _first_portal_finished():
 		_first_portal_done = true
 	if _first_portal_done:
 		_try("portal_multiplier", "prompt")
@@ -458,8 +472,9 @@ func _touching_gate(snap: WorldSnapshot, kind: String, pos: Vector2) -> bool:
 func _portal_beats(snap: WorldSnapshot, pos: Vector2) -> void:
 	if not _first_portal_done:
 		_near_entrance(snap, pos)
-	## Beat 12 follows beat 11 when both would fire together.
-	if _near_board(pos) and presenter.state_of("first_portal") != HintPresenter.STATE_SHOWN:
+	## Beat 12 follows beat 11 when both would fire together: do not offer 12
+	## while a beat-11 line is the visible banner.
+	if _near_board(pos) and presenter.active_beat_id != "first_portal":
 		_try("portal_multiplier", "prompt")
 
 
@@ -488,6 +503,18 @@ func _below_floor(snap: WorldSnapshot, portal: PortalSnapshot) -> bool:
 	if scaling == null or portal.content_level <= 0:
 		return false
 	return scaling.below_join_floor(snap.player_level, portal.content_level)
+
+
+## True once any beat-11 line has been completed or dismissed. The beat is
+## not always marked skipped itself (other unseen lines still hold it open).
+func _first_portal_finished() -> bool:
+	if presenter.is_terminal("first_portal"):
+		return true
+	for line_id in ["practice_door", "official_portal", "join_floor"]:
+		var s := presenter.line_state("first_portal", line_id)
+		if s == HintPresenter.STATE_COMPLETE or s == HintPresenter.STATE_SKIPPED:
+			return true
+	return false
 
 
 func _near_board(pos: Vector2) -> bool:
@@ -533,12 +560,38 @@ func _xp_key(snap: WorldSnapshot) -> int:
 	return snap.player_level * 1000000 + snap.xp_tenths
 
 
-func _count_items(snap: WorldSnapshot) -> int:
-	var n := 0
+func _bag_drop_ids(snap: WorldSnapshot) -> Dictionary:
+	var out := {}
+	for drop in snap.ground_drops:
+		if drop == null or drop.item == null:
+			continue
+		var id := drop.item.drop_id
+		if id != "":
+			out[id] = true
+	return out
+
+
+func _carried_drop_ids(snap: WorldSnapshot) -> Dictionary:
+	var out := {}
 	for it in snap.inventory:
-		if it != null:
-			n += 1
-	return n
+		if it != null and it.drop_id != "":
+			out[it.drop_id] = true
+	for it in [snap.equipped_weapon, snap.equipped_armor, snap.equipped_charm]:
+		if it != null and it.drop_id != "":
+			out[it.drop_id] = true
+	return out
+
+
+## True when an item left this character's personal loot bag (a world drop)
+## and is now in inventory or equipped. An inventory gain from unequip, a
+## vendor buy, a stash withdrawal or a trade does not count.
+func _took_from_personal_bag(snap: WorldSnapshot) -> bool:
+	var bags := _bag_drop_ids(snap)
+	var carried := _carried_drop_ids(snap)
+	for id in _bag_ids:
+		if carried.has(id) and not bags.has(id):
+			return true
+	return false
 
 
 func _equipped_ids_of(snap: WorldSnapshot) -> Dictionary:

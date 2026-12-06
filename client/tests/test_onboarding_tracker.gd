@@ -74,6 +74,10 @@ func _step(zone: String, pos: Vector2, o: Dictionary = {}) -> WorldSnapshot:
 		var drop := GroundDrop.new()
 		drop.item = _item("g%d" % i, true)
 		s.ground_drops.append(drop)
+	for it in o.get("bags", []):
+		var bag := GroundDrop.new()
+		bag.item = it
+		s.ground_drops.append(bag)
 	for it in o.get("inventory", []):
 		s.inventory.append(it)
 	s.equipped_weapon = o.get("weapon", null)
@@ -93,9 +97,9 @@ func _idle(zone: String, pos: Vector2, ticks: int, o: Dictionary = {}) -> void:
 		_step(zone, pos, o)
 
 
-func _walk(zone: String, from: Vector2, to: Vector2, steps: int) -> void:
+func _walk(zone: String, from: Vector2, to: Vector2, steps: int, o: Dictionary = {}) -> void:
 	for i in range(1, steps + 1):
-		_step(zone, from.lerp(to, float(i) / float(steps)))
+		_step(zone, from.lerp(to, float(i) / float(steps)), o)
 
 
 func _shown(beat: String, line: String) -> bool:
@@ -199,6 +203,14 @@ func test_beat_one_finishes_after_two_tiles_of_movement() -> void:
 	assert_true(_shown("movement", "prompt"), "movement opens once beat 1 is terminal")
 
 
+func test_beat_one_completes_at_exactly_eighty_ticks() -> void:
+	_spawn()
+	_idle("hearth", ARRIVAL, OnboardingTracker.SPAWN_COMPLETE_TICKS - 1)
+	assert_eq(_state("hearth_spawn", "prompt"), HintPresenter.STATE_SHOWN, "79 ticks")
+	_step("hearth", ARRIVAL)
+	assert_eq(_state("hearth_spawn", "prompt"), HintPresenter.STATE_COMPLETE, "exactly 80 ticks")
+
+
 func test_movement_needs_six_tiles_of_actual_walking() -> void:
 	_spawn()
 	_idle("hearth", ARRIVAL, OnboardingTracker.SPAWN_COMPLETE_TICKS)
@@ -210,6 +222,16 @@ func test_movement_needs_six_tiles_of_actual_walking() -> void:
 	_walk("hearth", Vector2(13.0, 4.0), FAR, 3)
 	assert_eq(_state("movement", "prompt"), HintPresenter.STATE_COMPLETE)
 	assert_true(_shown("aim_fire", "prompt"))
+
+
+func test_movement_completes_at_exactly_six_tiles() -> void:
+	_spawn()
+	_idle("hearth", ARRIVAL, OnboardingTracker.SPAWN_COMPLETE_TICKS)
+	assert_true(_shown("movement", "prompt"))
+	_walk("hearth", ARRIVAL, ARRIVAL + Vector2(5.9, 0.0), 12)
+	assert_eq(_state("movement", "prompt"), HintPresenter.STATE_SHOWN, "5.9 tiles")
+	_step("hearth", ARRIVAL + Vector2(6.0, 0.0))
+	assert_eq(_state("movement", "prompt"), HintPresenter.STATE_COMPLETE, "exactly 6.0 tiles")
 
 
 func test_a_jump_is_not_walking() -> void:
@@ -259,6 +281,23 @@ func test_a_blocked_press_leaves_the_ability_hint_up() -> void:
 	_step("hearth", FAR, {"cooldown": 100})
 	_step("hearth", FAR, {"cooldown": 99})
 	assert_eq(_state("ability", "prompt"), HintPresenter.STATE_COMPLETE)
+
+
+func test_a_falling_cooldown_is_not_an_accepted_cast() -> void:
+	_step("hearth", ARRIVAL, {"cooldown": 80})
+	_step("hearth", ARRIVAL, {"cooldown": 79})
+	_idle("hearth", ARRIVAL, OnboardingTracker.SPAWN_COMPLETE_TICKS, {"cooldown": 70})
+	_walk("hearth", ARRIVAL, FAR, 13, {"cooldown": 60})
+	var volleys: Array = []
+	for i in 3:
+		volleys.append(_tick + 1 + i)
+		_step("hearth", FAR, {"volleys": volleys.duplicate(), "cooldown": 50 - i})
+	assert_true(_shown("ability", "prompt"))
+	_step("hearth", FAR, {"volleys": volleys, "cooldown": 40})
+	_step("hearth", FAR, {"volleys": volleys, "cooldown": 20})
+	assert_eq(_state("ability", "prompt"), HintPresenter.STATE_SHOWN, "a falling cooldown is not a cast")
+	_step("hearth", FAR, {"volleys": volleys, "cooldown": 100})
+	assert_eq(_state("ability", "prompt"), HintPresenter.STATE_COMPLETE, "a rise from 20 to 100 is a cast")
 
 
 func test_a_beat_already_done_completes_with_no_prompt() -> void:
@@ -343,6 +382,21 @@ func test_leaving_the_hearth_makes_unseen_clock_beats_moot() -> void:
 	_idle("wilds", Vector2(0.0, 116.0), 300)
 	assert_eq(_state("movement", "prompt"), HintPresenter.STATE_UNSEEN, "not offered after leaving")
 	assert_ne(_state("aim_fire", "prompt"), HintPresenter.STATE_SHOWN)
+
+
+func test_returning_to_the_hearth_after_crossing_does_not_show_clock_beats() -> void:
+	_spawn()
+	_step("wilds", Vector2(0.0, 116.0))
+	_idle("wilds", Vector2(0.0, 116.0), 100)
+	_step("hearth", ARRIVAL)
+	_step("hearth", ARRIVAL)
+	assert_ne(_p.active_beat_id, "hearth_spawn")
+	assert_ne(_p.active_beat_id, "movement")
+	assert_ne(_p.active_beat_id, "aim_fire")
+	assert_ne(_p.active_beat_id, "ability")
+	assert_eq(_state("movement", "prompt"), HintPresenter.STATE_UNSEEN)
+	assert_eq(_state("aim_fire", "prompt"), HintPresenter.STATE_UNSEEN)
+	assert_eq(_state("ability", "prompt"), HintPresenter.STATE_UNSEEN)
 
 
 func test_refused_touch_shows_even_with_beats_open_and_after_skip() -> void:
@@ -431,17 +485,37 @@ func test_a_drop_offers_the_drop_line_and_pickup_completes_it() -> void:
 	_step("wilds", BAND)
 	_step("wilds", OUTSIDE_BAND, {"drops": 1})
 	assert_true(_shown("first_loot", "drop"))
-	_step("wilds", OUTSIDE_BAND, {"drops": 0, "inventory": [_item("a", true)]})
+	_step("wilds", OUTSIDE_BAND, {"drops": 0, "inventory": [_item("g0", true)]})
 	assert_eq(_state("first_loot", "drop"), HintPresenter.STATE_COMPLETE)
 
 
 func test_equipping_a_pending_item_shows_the_equip_line() -> void:
-	_step("wilds", OUTSIDE_BAND, {"inventory": [_item("a", true)]})
-	_step("wilds", OUTSIDE_BAND, {"weapon": _item("a", true)})
+	var bag := _item("a", true)
+	_step("wilds", OUTSIDE_BAND, {"bags": [bag]})
+	_step("wilds", OUTSIDE_BAND, {"inventory": [bag]})
+	assert_eq(_state("first_loot", "drop"), HintPresenter.STATE_COMPLETE)
+	_step("wilds", OUTSIDE_BAND, {"weapon": bag})
 	assert_true(_shown("first_loot", "equip"))
-	assert_eq(_state("first_loot", "drop"), HintPresenter.STATE_COMPLETE, "an item is equipped")
-	_idle("wilds", OUTSIDE_BAND, 120, {"weapon": _item("a", true)})
+	_idle("wilds", OUTSIDE_BAND, 120, {"weapon": bag})
 	assert_eq(_state("first_loot", "equip"), HintPresenter.STATE_COMPLETE)
+
+
+func test_beat_eight_completes_only_on_a_personal_bag_pickup() -> void:
+	_step("wilds", BAND)
+	_step("wilds", OUTSIDE_BAND, {"drops": 1})
+	assert_true(_shown("first_loot", "drop"))
+	# Unequip, vendor buy, stash withdrawal and trade all raise the inventory
+	# count without taking the bag item.
+	_step("wilds", OUTSIDE_BAND, {"drops": 1, "inventory": [_item("unequipped", false)], "weapon": null})
+	assert_eq(_state("first_loot", "drop"), HintPresenter.STATE_SHOWN, "unequip")
+	_step("wilds", OUTSIDE_BAND, {"drops": 1, "inventory": [_item("bought", false)]})
+	assert_eq(_state("first_loot", "drop"), HintPresenter.STATE_SHOWN, "vendor buy")
+	_step("wilds", OUTSIDE_BAND, {"drops": 1, "inventory": [_item("from_stash", false)]})
+	assert_eq(_state("first_loot", "drop"), HintPresenter.STATE_SHOWN, "stash withdrawal")
+	_step("wilds", OUTSIDE_BAND, {"drops": 1, "inventory": [_item("traded", false)]})
+	assert_eq(_state("first_loot", "drop"), HintPresenter.STATE_SHOWN, "trade")
+	_step("wilds", OUTSIDE_BAND, {"drops": 0, "inventory": [_item("g0", true)]})
+	assert_eq(_state("first_loot", "drop"), HintPresenter.STATE_COMPLETE, "personal bag pickup")
 
 
 func test_a_banked_starter_equip_is_not_the_equip_line() -> void:
@@ -496,8 +570,18 @@ func test_hardcore_first_death_shows_the_fallen_line() -> void:
 func test_a_practice_vault_death_is_not_beat_nine() -> void:
 	_step("vault", Vector2(10, 10))
 	_step("vault", Vector2(10, 10), {"hp": 0})
-	_t.note_death_fee(20)
+	# The host must not call note_death_fee for a practice death.
 	assert_eq(_p.state_of("first_death"), HintPresenter.STATE_UNSEEN)
+	_step("hearth", ARRIVAL, {"hp": 100})
+	assert_eq(_p.state_of("first_death"), HintPresenter.STATE_UNSEEN)
+	assert_eq(_p.state_of("first_return"), HintPresenter.STATE_UNSEEN)
+
+
+func test_an_official_dungeon_death_is_beat_nine() -> void:
+	_step("vault", Vector2(10, 10))
+	_step("vault", Vector2(10, 10), {"hp": 0})
+	_t.note_death_fee(20)
+	assert_true(_shown("first_death", "fee_paid"))
 
 
 func test_a_fee_with_no_death_is_ignored() -> void:
@@ -522,11 +606,24 @@ func test_after_a_fee_paying_death_the_return_line_shows() -> void:
 	assert_eq(_state("first_return", "after_fee"), HintPresenter.STATE_COMPLETE, "3 s")
 
 
-func test_zero_fee_death_with_nothing_to_bank_shows_no_return_line() -> void:
+func test_a_zero_fee_standard_death_shows_the_after_fee_return_line() -> void:
 	_die_in_wilds()
 	_t.note_death_fee(0)
 	_step("hearth", ARRIVAL, {"hp": 100})
-	assert_eq(_p.state_of("first_return"), HintPresenter.STATE_UNSEEN)
+	assert_true(_shown("first_return", "after_fee"))
+	assert_true(_p.visible_text().contains("Pending drops from that trip are gone"))
+	_idle("hearth", ARRIVAL, 60)
+	assert_eq(_state("first_return", "after_fee"), HintPresenter.STATE_COMPLETE, "3 s")
+
+
+func test_a_dungeon_death_with_pending_loot_does_not_show_the_banked_line() -> void:
+	_step("vault", Vector2(10, 10), {"glint": 4, "inventory": [_item("a", true)]})
+	_step("vault", Vector2(10, 10), {"hp": 0, "glint": 4, "inventory": [_item("a", true)]})
+	_t.note_death_fee(20)
+	_step("hearth", ARRIVAL, {"hp": 100})
+	assert_true(_shown("first_return", "after_fee"))
+	assert_ne(_p.active_line_id, "banked")
+	assert_eq(_state("first_return", "banked"), HintPresenter.STATE_UNSEEN)
 
 
 func test_return_with_pending_glint_shows_the_banked_line() -> void:
@@ -576,6 +673,15 @@ func test_practice_door_in_range_shows_its_line() -> void:
 	assert_true(_shown("first_portal", "practice_door"))
 
 
+func test_beat_eleven_door_shows_at_exactly_four_tiles() -> void:
+	# Practice door is at (13.0, 12.5); (13.0, 8.5) is exactly NEAR_TILES away.
+	_step("hearth", ARRIVAL)
+	_step("hearth", Vector2(13.0, 8.5 - 0.0001))
+	assert_ne(_state("first_portal", "practice_door"), HintPresenter.STATE_SHOWN, "just over 4 tiles")
+	_step("hearth", Vector2(13.0, 8.5))
+	assert_true(_shown("first_portal", "practice_door"), "exactly 4.0 tiles")
+
+
 func test_a_live_portal_the_viewer_can_enter_shows_the_official_line() -> void:
 	_spawn()
 	var portal := _entrance(PORTAL_AT, false, 10)
@@ -621,12 +727,35 @@ func test_entering_a_dungeon_completes_beat_eleven() -> void:
 
 func test_board_and_portal_in_range_together_show_beat_eleven_first() -> void:
 	_spawn()
-	var portal := _entrance(PORTAL_AT, false, 10)
-	_step("hearth", PORTAL_AT, {"level": 8, "portals": [portal]})
-	_step("hearth", PORTAL_AT, {"level": 8, "portals": [portal]})
-	assert_true(_shown("first_portal", "official_portal"))
-	_step("vault", PORTAL_AT, {"level": 8})
+	# (10.5, 11.5) is within the board's interact range and within 4 tiles of
+	# this portal, so both beats would fire on the same tick.
+	var stand := Vector2(10.5, 11.5)
+	var portal := _entrance(Vector2(9.0, 8.5), false, 10)
+	_step("hearth", stand, {"level": 8, "portals": [portal]})
+	_step("hearth", stand, {"level": 8, "portals": [portal]})
+	assert_eq(_p.active_beat_id, "first_portal", "beat 11 first when both fire together")
+	assert_eq(_state("portal_multiplier", "prompt"), HintPresenter.STATE_UNSEEN)
+	_step("vault", stand, {"level": 8})
 	assert_true(_shown("portal_multiplier", "prompt"), "beat 12 follows once beat 11 completes")
+
+
+func test_dismissing_beat_eleven_offers_beat_twelve() -> void:
+	_step("hearth", ARRIVAL)
+	_step("hearth", Vector2(13.0, 9.0))
+	assert_true(_shown("first_portal", "practice_door"))
+	_p.dismiss()
+	assert_eq(_state("first_portal", "practice_door"), HintPresenter.STATE_SKIPPED)
+	_step("hearth", Vector2(13.0, 9.0))
+	assert_true(_shown("portal_multiplier", "prompt"), "beat 12 follows a skipped beat 11")
+
+
+func test_a_board_interact_shows_beat_twelve_directly() -> void:
+	_step("hearth", ARRIVAL)
+	_step("hearth", ARRIVAL)
+	assert_eq(_p.state_of("first_portal"), HintPresenter.STATE_UNSEEN)
+	_t.note_portal_board_opened()
+	assert_true(_shown("portal_multiplier", "prompt"), "board interact shows 12 without beat 11")
+	assert_eq(_p.state_of("first_portal"), HintPresenter.STATE_UNSEEN)
 
 
 func test_the_board_in_range_offers_beat_twelve_first() -> void:
@@ -670,6 +799,20 @@ func test_interact_out_of_range_shows_no_vendor_line() -> void:
 	_step("hearth", Vector2(8.0, 4.0))
 	_t.note_interact_pressed()
 	assert_eq(_state("vendor_first", "prompt"), HintPresenter.STATE_UNSEEN)
+
+
+func test_interact_at_exactly_the_prompt_range_shows_the_vendor_line() -> void:
+	var vendor: Dictionary = _t.layout.landmark("vendor")
+	var reach: float = float(vendor["radius"]) + _scaling.interact_prompt_range_tiles
+	var at_range := Vector2(vendor["pos"].x, vendor["pos"].y + reach)
+	var just_out := Vector2(vendor["pos"].x, vendor["pos"].y + reach + 0.0001)
+	_step("hearth", just_out)
+	_step("hearth", just_out)
+	_t.note_interact_pressed()
+	assert_eq(_state("vendor_first", "prompt"), HintPresenter.STATE_UNSEEN, "just outside range")
+	_step("hearth", at_range)
+	_t.note_interact_pressed()
+	assert_true(_shown("vendor_first", "prompt"), "exactly at range")
 
 
 func test_low_focus_line_shows_in_the_wilds_not_in_the_hearth() -> void:
