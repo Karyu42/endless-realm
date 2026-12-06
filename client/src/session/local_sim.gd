@@ -2293,11 +2293,17 @@ func configure_wilds_elites(reserved_top: int = 0) -> void:
 		var row: Dictionary = {
 			"src": src,
 			"alive_ids": [],
+			"lair_of": {},
 			"respawn_at": -1,
 			"generation": 0,
 		}
 		_wilds_elites.append(row)
-		_spawn_wilds_elite(row, 0, false)
+		# overworld §4.2: start with `alive` bodies, each at a distinct lair,
+		# using the same lair-pick rule as a later respawn.
+		var cap: int = int(src.get("alive", 1))
+		for _i in range(maxi(cap, 0)):
+			_spawn_wilds_elite(row, 0, false)
+			row["generation"] = int(row["generation"]) + 1
 
 
 func _despawn_configured_wilds_elites() -> void:
@@ -2366,11 +2372,33 @@ func _tick_wilds_elites(sim_tick: int) -> void:
 
 func _cull_dead_wilds_ids(row: Dictionary) -> void:
 	var live: Array = []
+	var lair_of: Dictionary = row.get("lair_of", {})
+	var kept_lairs: Dictionary = {}
 	for eid in row["alive_ids"]:
-		var e: EnemyState = _enemy_by_id(int(eid))
+		var id: int = int(eid)
+		var e: EnemyState = _enemy_by_id(id)
 		if e != null and e.alive:
-			live.append(int(eid))
+			live.append(id)
+			if lair_of.has(id):
+				kept_lairs[id] = int(lair_of[id])
 	row["alive_ids"] = live
+	row["lair_of"] = kept_lairs
+
+
+func _free_wilds_lair_indices(row: Dictionary) -> Array:
+	var src: Dictionary = row["src"]
+	var lairs: Array = src.get("lairs", [])
+	var taken: Dictionary = {}
+	var lair_of: Dictionary = row.get("lair_of", {})
+	for eid in row.get("alive_ids", []):
+		var id: int = int(eid)
+		if lair_of.has(id):
+			taken[int(lair_of[id])] = true
+	var free: Array = []
+	for i in range(lairs.size()):
+		if not taken.has(i):
+			free.append(i)
+	return free
 
 
 func _spawn_wilds_elite(row: Dictionary, seed_tick: int, announce: bool) -> void:
@@ -2384,15 +2412,22 @@ func _spawn_wilds_elite(row: Dictionary, seed_tick: int, announce: bool) -> void
 	var cap: int = int(src.get("alive", 1))
 	if (row["alive_ids"] as Array).size() >= cap:
 		return
+	var free: Array = _free_wilds_lair_indices(row)
+	if free.is_empty():
+		return
 	var gen: int = int(row["generation"])
 	var rng := PCG32.new(_domain_seed(gen, seed_tick, WILDS_LAIR_SEED_DOMAIN), 1)
-	var lair: Dictionary = lairs[int(rng.uint32() % lairs.size())]
+	var idx: int = int(free[int(rng.uint32() % free.size())])
+	var lair: Dictionary = lairs[idx]
 	var r: float = float(lair.get("r", 0.0))
 	var at := _wilds_lair_point(r, float(lair.get("angle_deg", 0.0)))
 	var sid: int = spawn_enemy(enemy_id, at.x, at.y, wilds_content_level(r), _alloc_wilds_id())
 	if sid == 0:
 		return
 	(row["alive_ids"] as Array).append(sid)
+	var lair_of: Dictionary = row.get("lair_of", {})
+	lair_of[sid] = idx
+	row["lair_of"] = lair_of
 	if announce:
 		var text := String(src.get("announce", ""))
 		if text != "":

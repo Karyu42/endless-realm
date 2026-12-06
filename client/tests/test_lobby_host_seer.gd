@@ -380,19 +380,46 @@ func test_board_list_leaves_found_unset_on_a_board_entrance() -> void:
 	for entry in entries:
 		assert_ne(int(entry.get_portal_id()), dropped.id)
 
+func _elite_lair_indices(enemy_id: String) -> Array:
+	var idxs: Array = []
+	for row in _host.sim._wilds_elites:
+		if String((row["src"] as Dictionary).get("enemy_id", "")) != enemy_id:
+			continue
+		var lair_of: Dictionary = row.get("lair_of", {})
+		for eid in row.get("alive_ids", []):
+			var id: int = int(eid)
+			assert_true(lair_of.has(id), "each living %s records its lair" % enemy_id)
+			idxs.append(int(lair_of[id]))
+	return idxs
+
+
 func test_start_spawns_each_elite_once() -> void:
 	_host = _new_host()
+	var stag_cap: int = _elite_alive_cap("briarhorn_stag")
+	assert_eq(stag_cap, 2)
 	assert_eq(_living_elites("glasswater_seer"), 1, "one Seer after init")
-	assert_eq(_living_elites("briarhorn_stag"), 1, "one starting Stag after init")
+	assert_eq(_living_elites("briarhorn_stag"), stag_cap, "the packed Stag count after init")
+	_assert_distinct_lairs("briarhorn_stag")
 	assert_eq(_host.start(), OK)
 	assert_eq(_living_elites("glasswater_seer"), 1, "start does not spawn a second Seer")
-	assert_eq(_living_elites("briarhorn_stag"), 1, "start does not double the Stags")
+	assert_eq(_living_elites("briarhorn_stag"), stag_cap, "start does not double the Stags")
 	for row in _host.catalog.wilds_elites:
 		var eid: String = String(row.get("enemy_id", ""))
 		if eid == "" or _host.catalog.enemy(eid) == null:
 			continue
+		var cap: int = int(row.get("alive", 1))
 		assert_eq(_living_elites(eid), _elite_ids(eid).size(), "every living %s is tracked" % eid)
-		assert_eq(_living_elites(eid), 1, "start leaves one living %s" % eid)
+		assert_eq(_living_elites(eid), cap, "start leaves the packed living count for %s" % eid)
+		_assert_distinct_lairs(eid)
+
+
+func _assert_distinct_lairs(enemy_id: String) -> void:
+	var idxs: Array = _elite_lair_indices(enemy_id)
+	var seen := {}
+	for idx in idxs:
+		assert_false(seen.has(int(idx)), "each living %s is at a distinct lair" % enemy_id)
+		seen[int(idx)] = true
+	assert_eq(idxs.size(), _living_elites(enemy_id))
 
 
 func test_expired_found_portals_are_pruned() -> void:
