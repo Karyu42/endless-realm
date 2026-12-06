@@ -9,11 +9,11 @@ const PB := preload("res://src/net/proto/protocol_v1_pb.gd")
 ## ids logged from this decoder.
 const MAX_PORTALS_PER_SNAPSHOT: int = 64
 const UNKNOWN_ID_LOG_CAP: int = 64
-## Incoming ServerMessage / snapshot frame size accepted for parse. A 50-player
-## snapshot today is a few kilobytes (player stubs, the viewer's bags, portals,
-## and telegraphs); 1 MiB leaves room if later fields grow, and still drops an
-## oversized frame before it is parsed.
-const MAX_SNAPSHOT_BYTES: int = 1_048_576
+## Incoming ServerMessage / snapshot frame size accepted for parse. A large
+## legitimate snapshot is about 6 KB (player stubs, the viewer's bags, portals,
+## and telegraphs); 128 KiB leaves headroom if later fields grow, and still
+## drops an oversized frame before it is parsed.
+const MAX_SNAPSHOT_BYTES: int = 131_072
 
 const PORTAL_OVERFLOW_LOG := "SnapshotDecode: extra portals dropped (limit %d)"
 const UNKNOWN_ID_SUPPRESSED_LOG := "DataCatalog: further unknown ids suppressed"

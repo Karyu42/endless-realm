@@ -1,5 +1,5 @@
 extends GutTest
-## Bounds on snapshot decode cost: incoming frame size, a shared telegraph
+## Bounds on snapshot decode cost: incoming frame size (128 KiB, including the ledger byte path), a shared telegraph
 ## shape budget that prefers nearer valid entries, and catalog checks on
 ## echo pattern ids (including a length cap).
 
@@ -103,18 +103,45 @@ func _shape_total(snap: WorldSnapshot) -> int:
 	return n
 
 
-func test_an_oversized_incoming_message_is_dropped_and_logged_once() -> void:
+
+func _ledger_item() -> ItemState:
+	var it := ItemState.new()
+	it.drop_id = "cap-1"
+	it.slot = ItemState.SLOT_WEAPON
+	it.base_id = "lumen_rod"
+	it.display_base = "Lumen Rod"
+	it.tier = 4
+	it.location = ItemState.LOC_INVENTORY
+	return it
+
+
+func _hearth_snap() -> WorldSnapshot:
+	var snap := WorldSnapshot.new()
+	snap.zone_known = true
+	snap.is_town = true
+	snap.zone_id = LocalSim.ZONE_HEARTH
+	return snap
+
+
+func test_a_frame_just_over_the_size_limit_is_dropped() -> void:
+	assert_eq(SnapshotDecode.MAX_SNAPSHOT_BYTES, 131072, "128 KiB")
 	var big := PackedByteArray()
 	big.resize(SnapshotDecode.MAX_SNAPSHOT_BYTES + 1)
 	assert_false(SnapshotDecode.accept_message_bytes(big))
 	assert_push_error("SnapshotDecode: snapshot dropped")
-	assert_false(SnapshotDecode.accept_message_bytes(big))
+	assert_false(SnapshotDecode.accept_message_bytes(big), "logged once, still dropped")
 	assert_push_error_count(1)
-	var ok := PackedByteArray()
-	ok.resize(SnapshotDecode.MAX_SNAPSHOT_BYTES)
-	assert_true(SnapshotDecode.accept_message_bytes(ok))
-	var tiny := PackedByteArray()
-	assert_true(SnapshotDecode.accept_message_bytes(tiny))
+
+
+func test_a_frame_just_under_the_size_limit_is_accepted() -> void:
+	var under := PackedByteArray()
+	under.resize(SnapshotDecode.MAX_SNAPSHOT_BYTES - 1)
+	assert_true(SnapshotDecode.accept_message_bytes(under))
+	var at_cap := PackedByteArray()
+	at_cap.resize(SnapshotDecode.MAX_SNAPSHOT_BYTES)
+	assert_true(SnapshotDecode.accept_message_bytes(at_cap))
+	assert_true(SnapshotDecode.accept_message_bytes(PackedByteArray()))
+	assert_push_error_count(0)
 
 
 func test_lobby_client_does_not_parse_an_oversized_frame() -> void:
@@ -131,6 +158,28 @@ func test_lobby_client_does_not_parse_an_oversized_frame() -> void:
 	client._on_packet(msg.to_bytes())
 	assert_eq(client.last_tick, 9)
 	assert_not_null(client.last_snapshot)
+
+
+func test_ledger_client_does_not_parse_an_oversized_frame() -> void:
+	var ui := GearUiSettings.load_default()
+	ui.ledger_commands["sell"] = true
+	var c := LedgerClient.new(ui, Callable())
+	var pending: Dictionary = c.request_sell(_ledger_item(), _hearth_snap())
+	assert_true(bool(pending["ok"]))
+	var rid: int = int(pending["request_id"])
+	assert_true(c.has_pending(rid))
+	var big := PackedByteArray()
+	big.resize(SnapshotDecode.MAX_SNAPSHOT_BYTES + 1)
+	var res: Dictionary = c.handle_server_bytes(big)
+	assert_false(bool(res["ok"]))
+	assert_true(bool(res["ignored"]))
+	assert_push_error("SnapshotDecode: snapshot dropped")
+	assert_true(c.has_pending(rid), "pending row is unchanged")
+	# A normal-sized non-ledger frame is still accepted for parse and ignored.
+	var tiny := PackedByteArray([0xff, 0xff, 0xff])
+	var again: Dictionary = c.handle_server_bytes(tiny)
+	assert_true(bool(again["ignored"]))
+	assert_true(c.has_pending(rid))
 
 
 func test_telegraph_shapes_stay_within_the_shared_budget() -> void:
