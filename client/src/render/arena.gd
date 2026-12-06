@@ -652,7 +652,15 @@ func _setup_board() -> void:
 
 
 func _board_position_known(snap: WorldSnapshot) -> bool:
-	return snap != null and snap.player_max_hp > 0
+	# A joined client uses Snapshot.own_position. A listen host (and solo)
+	# fills player_x / player_y and player_max_hp on the local snapshot.
+	return snap != null and (snap.own_position_known or snap.player_max_hp > 0)
+
+
+func _board_viewer_pos(snap: WorldSnapshot) -> Vector2:
+	if snap.own_position_known:
+		return Vector2(snap.own_x, snap.own_y)
+	return Vector2(snap.player_x, snap.player_y)
 
 
 func _board_distance(snap: WorldSnapshot) -> float:
@@ -666,7 +674,8 @@ func _board_distance(snap: WorldSnapshot) -> float:
 	if board.is_empty():
 		return INF
 	var at: Vector2 = board["pos"]
-	return SimConstants.interact_distance(snap.player_x, snap.player_y, at.x, at.y)
+	var pos: Vector2 = _board_viewer_pos(snap)
+	return SimConstants.interact_distance(pos.x, pos.y, at.x, at.y)
 
 
 func _board_in_prompt_range() -> bool:

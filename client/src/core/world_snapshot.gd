@@ -51,6 +51,12 @@ var zone_known: bool = false
 ## Viewer gate deadline from Snapshot.gate_ready_tick (proto field 8);
 ## 0 means the gate is ready. Compare with `tick`.
 var gate_ready_tick: int = 0
+## Snapshot.own_position (proto field 10): the receiving player's sim body
+## in this instance, in tiles. Unset when they have no body; a remote
+## snapshot also leaves player_x / player_y and player_max_hp empty.
+var own_position_known: bool = false
+var own_x: float = 0.0
+var own_y: float = 0.0
 ## Viewer's current class id, when the local sim has one. Empty on a
 ## decoded remote snapshot, which has no class field yet.
 var player_class_id: String = ""
@@ -116,6 +122,9 @@ func duplicate_snapshot() -> WorldSnapshot:
 	copy.is_town = is_town
 	copy.zone_known = zone_known
 	copy.gate_ready_tick = gate_ready_tick
+	copy.own_position_known = own_position_known
+	copy.own_x = own_x
+	copy.own_y = own_y
 	copy.player_class_id = player_class_id
 	copy.dungeon_id = dungeon_id
 	copy.dungeon_name = dungeon_name

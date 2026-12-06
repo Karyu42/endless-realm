@@ -190,6 +190,86 @@ func test_proto_list_decodes_to_the_same_shape() -> void:
 	assert_true(bool(row["found"]))
 	assert_eq(int(row["expire_tick"]), 1234)
 	assert_eq(int(row["instance"]), 3)
+	assert_eq(int(out["m100_min"]), 0, "absent list bounds decode as 0")
+	assert_eq(int(out["m100_max"]), 0)
+
+
+func test_proto_list_decodes_the_lobby_multiplier_range() -> void:
+	var msg = PB.ServerMessage.new()
+	var list = msg.new_board_portal_list()
+	list.add_dungeons().set_dungeon_id(VAULT)
+	list.set_m100_min(80)
+	list.set_m100_max(120)
+	var back = PB.ServerMessage.new()
+	assert_eq(back.from_bytes(msg.to_bytes()), PB.PB_ERR.NO_ERRORS)
+	var out := SnapshotDecode.board_list_from_proto(back.get_board_portal_list())
+	assert_eq(int(out["m100_min"]), 80)
+	assert_eq(int(out["m100_max"]), 120)
+
+
+func test_list_bounds_clamp_the_picker() -> void:
+	_b.set_m100(150)
+	_b.accept_list({"dungeons": [VAULT], "portals": [], "m100_min": 80, "m100_max": 120}, _catalog)
+	assert_eq(_b.m100_min, 80)
+	assert_eq(_b.m100_max, 120)
+	assert_eq(_b.m100, 120, "a value above the list max is clamped")
+	_b.set_m100(50)
+	assert_eq(_b.m100, 80)
+
+
+func test_zero_or_absent_list_bounds_keep_scaling() -> void:
+	var sc: SimScaling = _catalog.scaling
+	_b.accept_list({"dungeons": [VAULT], "portals": []}, _catalog)
+	assert_eq(_b.m100_min, sc.portal_m100_min)
+	assert_eq(_b.m100_max, sc.portal_m100_max)
+	_b.accept_list({"dungeons": [VAULT], "portals": [], "m100_min": 0, "m100_max": 0}, _catalog)
+	assert_eq(_b.m100_min, sc.portal_m100_min)
+	assert_eq(_b.m100_max, sc.portal_m100_max)
+	_b.accept_list({"dungeons": [VAULT], "portals": [], "m100_min": 80, "m100_max": 120}, _catalog)
+	assert_eq(_b.m100_min, 80)
+	_b.accept_list({"dungeons": [VAULT], "portals": [], "m100_min": 0, "m100_max": 0}, _catalog)
+	assert_eq(_b.m100_min, sc.portal_m100_min, "a later list with no bounds restores scaling")
+	assert_eq(_b.m100_max, sc.portal_m100_max)
+
+
+func test_list_bounds_do_not_drop_a_listen_host_lobby_range() -> void:
+	_b.configure(_catalog.scaling, 80, 120)
+	_b.accept_list({"dungeons": [VAULT], "portals": []}, _catalog)
+	assert_eq(_b.m100_min, 80, "a snapshot listing has no bounds, so the lobby range stays")
+	assert_eq(_b.m100_max, 120)
+
+
+func test_own_position_decodes_when_set() -> void:
+	var proto = PB.Snapshot.new()
+	proto.set_tick(4)
+	proto.set_zone_id("hearth")
+	proto.set_is_town(true)
+	var pos = proto.new_own_position()
+	pos.set_x(8.0)
+	pos.set_y(11.0)
+	var snap := WorldSnapshot.new()
+	SnapshotDecode.fill_world(snap, proto, _catalog)
+	assert_true(snap.own_position_known)
+	assert_almost_eq(snap.own_x, 8.0, 0.0001)
+	assert_almost_eq(snap.own_y, 11.0, 0.0001)
+	assert_eq(snap.player_max_hp, 0, "a remote snapshot still has no local vitals")
+
+
+func test_own_position_is_cleared_when_the_field_is_unset() -> void:
+	var proto = PB.Snapshot.new()
+	proto.set_tick(4)
+	var pos = proto.new_own_position()
+	pos.set_x(8.0)
+	pos.set_y(11.0)
+	var snap := WorldSnapshot.new()
+	SnapshotDecode.fill_world(snap, proto, _catalog)
+	assert_true(snap.own_position_known)
+	var later = PB.Snapshot.new()
+	later.set_tick(5)
+	SnapshotDecode.fill_world(snap, later, _catalog)
+	assert_false(snap.own_position_known, "a reused snapshot drops a stale position")
+	assert_eq(snap.own_x, 0.0)
+	assert_eq(snap.own_y, 0.0)
 
 
 # --- pending requests ---------------------------------------------------------

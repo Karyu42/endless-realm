@@ -39,28 +39,25 @@ var last_open: Dictionary = {}
 var _pending: String = PENDING_NONE
 var _pending_since: int = 0
 var _last_list_msec: int = -1000000
+var _scaling: SimScaling = null
+var _lobby_min: int = 0
+var _lobby_max: int = 0
+var _list_min: int = 0
+var _list_max: int = 0
 
 
 ## Multiplier bounds from the packed scaling (portal m100 min, max, step). A
-## lobby range, when known (the listen host), narrows them. The picker is off
-## when the scaling has no usable step.
+## lobby range, when known (the listen host, or BoardPortalList.m100_min /
+## m100_max on a joined client), narrows them. 0 or an absent list bound
+## falls back to scaling (and any listen-host lobby range). The picker is
+## off when the scaling has no usable step.
 func configure(scaling: SimScaling, lobby_min: int = 0, lobby_max: int = 0) -> void:
-	m100_min = 0
-	m100_max = 0
-	m100_step = 0
-	if scaling != null and scaling.portal_m100_step > 0 and scaling.portal_m100_max >= scaling.portal_m100_min:
-		m100_min = scaling.portal_m100_min
-		m100_max = scaling.portal_m100_max
-		m100_step = scaling.portal_m100_step
-		if lobby_min > 0:
-			m100_min = maxi(m100_min, _ceil_to_step(lobby_min))
-		if lobby_max > 0:
-			m100_max = mini(m100_max, _floor_to_step(lobby_max))
-		if m100_max < m100_min:
-			m100_min = 0
-			m100_max = 0
-			m100_step = 0
-	set_m100(m100)
+	_scaling = scaling
+	_lobby_min = lobby_min
+	_lobby_max = lobby_max
+	_list_min = 0
+	_list_max = 0
+	_apply_bounds()
 
 
 func picker_enabled() -> bool:
@@ -158,6 +155,9 @@ func accept_list(listing: Dictionary, catalog: DataCatalog = null) -> void:
 		selected_dungeon = dungeons[0] if not dungeons.is_empty() else ""
 	if _pending == PENDING_LIST:
 		_pending = PENDING_NONE
+	_list_min = int(listing.get("m100_min", 0))
+	_list_max = int(listing.get("m100_max", 0))
+	_apply_bounds()
 	list_seq += 1
 
 
@@ -197,6 +197,9 @@ func reset() -> void:
 	list_seq += 1
 	_pending = PENDING_NONE
 	_last_list_msec = -1000000
+	_list_min = 0
+	_list_max = 0
+	_apply_bounds()
 	set_m100(100)
 
 
@@ -275,6 +278,30 @@ static func listing_from_snapshot(snap: WorldSnapshot, catalog: DataCatalog) -> 
 				"instance": 0,
 			})
 	return {"dungeons": ids, "portals": rows}
+
+
+## List bounds, when both ends are > 0, narrow the packed scaling the
+## same way a listen-host lobby range does. 0 or absent keeps the
+## configure() lobby range, or scaling alone.
+func _apply_bounds() -> void:
+	m100_min = 0
+	m100_max = 0
+	m100_step = 0
+	if _scaling != null and _scaling.portal_m100_step > 0 and _scaling.portal_m100_max >= _scaling.portal_m100_min:
+		m100_min = _scaling.portal_m100_min
+		m100_max = _scaling.portal_m100_max
+		m100_step = _scaling.portal_m100_step
+		var lo: int = _list_min if _list_min > 0 else _lobby_min
+		var hi: int = _list_max if _list_max > 0 else _lobby_max
+		if lo > 0:
+			m100_min = maxi(m100_min, _ceil_to_step(lo))
+		if hi > 0:
+			m100_max = mini(m100_max, _floor_to_step(hi))
+		if m100_max < m100_min:
+			m100_min = 0
+			m100_max = 0
+			m100_step = 0
+	set_m100(m100)
 
 
 func _expire(now_msec: int) -> void:
