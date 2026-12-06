@@ -506,29 +506,34 @@ func test_abandoned_vault_room_heals_to_full_at_n_one_after_a_scaled_group() -> 
 
 func test_idle_timer_counts_a_player_at_exactly_twelve_tiles() -> void:
 	# The same 12-tile rule that counts for n_peak also holds the idle timer.
+	# n_peak is a peak, so both players must be counted on the same tick
+	# before the host leaves the room.
 	var room := _room("drip_hall")
 	var sim := _configure(1)
 	_enter(sim, "drip_hall")
 	var kept: int = _keep_one_trash(sim)
 	var e: EnemyState = sim.get_enemy(kept)
-	e.x = 19.0
-	e.y = 6.0
-	e.prev_x = e.x
-	e.prev_y = e.y
+	var pin := Vector2(19.0, 6.0)
+	e.x = pin.x
+	e.y = pin.y
+	e.prev_x = pin.x
+	e.prev_y = pin.y
 	var start_hp: int = e.hp
 	sim.hurt_enemy(kept, start_hp / 2, _pid(sim))
 	assert_true(e.damaged_by.has(_pid(sim)))
-	# The host player leaves; a second player stands at exactly 12 tiles, outside bounds.
-	_stand(sim, _pid(sim), 1.0, 6.0)
-	var at := Vector2(e.x - 12.0, e.y)
+	var at := Vector2(pin.x - 12.0, pin.y)
 	assert_false(_def().room_contains(room, at.x, at.y))
 	assert_true(_def().is_walkable(at.x, at.y))
 	var pid2: int = sim.alloc_player_id()
 	sim.place_player(pid2, at.x, at.y)
+	e.x = pin.x
+	e.y = pin.y
+	e.prev_x = pin.x
+	e.prev_y = pin.y
 	sim.step()
 	assert_eq(sim.room_n_peak("drip_hall"), 2, "a player at exactly 12 tiles counts")
-	# Hold the survivor still so a wander cannot walk it out of (or into) range.
-	var pin := Vector2(e.x, e.y)
+	# The host leaves; the player at exactly 12 tiles keeps the idle timer from firing.
+	_stand(sim, _pid(sim), 1.0, 6.0)
 	for _i in range(600):
 		e.x = pin.x
 		e.y = pin.y
