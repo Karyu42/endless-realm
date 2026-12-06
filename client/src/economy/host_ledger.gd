@@ -135,7 +135,7 @@ func tier_up_batch(profile: String, mode: String, item_uid: String, k: int, requ
 		return _fail(INVALID_REQUEST)
 	var st: LedgerStore = store_for(use_session)
 	var payload: String = "tier_up|%s|%d" % [item_uid, k]
-	var replay: Dictionary = _replay(st, "TIER_UP", profile, mode, request_id, payload)
+	var replay: Dictionary = _replay(st, profile, mode, request_id, payload, in_hearth)
 	if not replay.is_empty():
 		return replay
 	if not in_hearth:
@@ -191,7 +191,7 @@ func vendor_buy(profile: String, mode: String, new_uid: String, slot: String, ba
 		return _fail(INVALID_REQUEST)
 	var st: LedgerStore = store_for(use_session)
 	var payload: String = "vendor|%s|%s|%s|%d" % [new_uid, slot, base_id, tier]
-	var replay: Dictionary = _replay(st, "VENDOR", profile, mode, request_id, payload)
+	var replay: Dictionary = _replay(st, profile, mode, request_id, payload, in_hearth)
 	if not replay.is_empty():
 		return replay
 	if not in_hearth:
@@ -212,7 +212,7 @@ func _liquidate(kind: String, currency: String, profile: String, mode: String, i
 		return _fail(INVALID_REQUEST)
 	var st: LedgerStore = store_for(use_session)
 	var payload: String = "%s|%s" % [kind, item_uid]
-	var replay: Dictionary = _replay(st, kind, profile, mode, request_id, payload)
+	var replay: Dictionary = _replay(st, profile, mode, request_id, payload, in_hearth)
 	if not replay.is_empty():
 		return replay
 	if not in_hearth:
@@ -248,18 +248,23 @@ func _valid_request(request_id: String) -> bool:
 	return request_id != "" and request_id.length() <= MAX_REQUEST_ID_LEN
 
 
-func _idem_key(kind: String, profile: String, mode: String, request_id: String) -> String:
-	return "%s:%s:%s:%s" % [kind, profile, mode, request_id]
+## One id space per (profile, mode) in a given store, across every command
+## type. Reusing an id with a different command or payload is a conflict.
+func _idem_key(profile: String, mode: String, request_id: String) -> String:
+	return "%s:%s:%s" % [profile, mode, request_id]
 
 
 ## A repeat of an applied request returns the stored result and changes
-## nothing; the same id for a different request is refused.
-func _replay(st: LedgerStore, kind: String, profile: String, mode: String, request_id: String, payload: String) -> Dictionary:
-	var rec: Dictionary = st.replay_of(_idem_key(kind, profile, mode, request_id))
+## nothing, but only when the command is still allowed. The same id for a
+## different command or payload is refused.
+func _replay(st: LedgerStore, profile: String, mode: String, request_id: String, payload: String, in_hearth: bool) -> Dictionary:
+	var rec: Dictionary = st.replay_of(_idem_key(profile, mode, request_id))
 	if rec.is_empty():
 		return {}
 	if String(rec["payload"]) != payload:
 		return _fail(IDEMPOTENCY_CONFLICT)
+	if not in_hearth:
+		return _fail(COMMAND_NOT_ALLOWED)
 	var res: Dictionary = (rec["result"] as Dictionary).duplicate(true)
 	res["replayed"] = true
 	return res
@@ -267,15 +272,23 @@ func _replay(st: LedgerStore, kind: String, profile: String, mode: String, reque
 
 func _run(kind: String, profile: String, mode: String, request_id: String, payload: String, entries: Array, ops: Array, result: Dictionary, use_session: bool) -> Dictionary:
 	var st: LedgerStore = store_for(use_session)
+	var existing: Dictionary = st.replay_of(_idem_key(profile, mode, request_id))
+	if not existing.is_empty():
+		if String(existing["payload"]) != payload:
+			return _fail(IDEMPOTENCY_CONFLICT)
+		var replayed: Dictionary = (existing["result"] as Dictionary).duplicate(true)
+		replayed["ok"] = true
+		replayed["replayed"] = true
+		return replayed
 	# Wallets are created only on an explicit open_wallet.
 	var code: int = st.apply({
 		"kind": kind, "mode": mode, "tick": tick,
-		"idem_key": _idem_key(kind, profile, mode, request_id),
+		"idem_key": _idem_key(profile, mode, request_id),
 		"payload": payload, "entries": entries, "item_ops": ops, "result": result,
 	})
 	if code != LedgerStore.OK:
 		return _fail(code)
-	var rec: Dictionary = st.replay_of(_idem_key(kind, profile, mode, request_id))
+	var rec: Dictionary = st.replay_of(_idem_key(profile, mode, request_id))
 	var res: Dictionary = (rec["result"] as Dictionary).duplicate(true)
 	res["ok"] = true
 	res["replayed"] = false

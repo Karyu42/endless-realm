@@ -26,6 +26,9 @@ var charm_id: String = ""
 var charm_name: String = ""
 var weapons: Dictionary = {} # class_id -> {id, name, base_damage}
 var class_order: PackedStringArray = PackedStringArray()
+## Classes whose weapon type is out of the weapon roll (a class with
+## `enabled: false`, see DataCatalog.load_from). Set of class id -> true.
+var hidden_classes: Dictionary = {}
 var tables: Dictionary = {}
 var rank_tables: Dictionary = {}
 var eligibility_range_tiles: float = 10.0
@@ -264,9 +267,14 @@ func _roll_slot(rng: PCG32) -> String:
 
 
 func _fill_weapon(item: ItemState, rng: PCG32, looter_class: String) -> void:
+	# A hidden class (not enabled yet) is out of the roll, so its share goes to
+	# the rest in proportion to their weights and no drop is wasted on a weapon
+	# nobody can use. With nothing hidden this is exactly own + other_each each.
+	# The looter's own class always stays in: it is the only entry that cannot
+	# be hidden by mistake of the roll itself.
 	var others: PackedStringArray = PackedStringArray()
 	for c in class_order:
-		if c != looter_class:
+		if c != looter_class and not hidden_classes.has(c):
 			others.append(c)
 	var weights: Array[int] = [weapon_own]
 	for _i in range(others.size()):

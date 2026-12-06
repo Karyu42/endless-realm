@@ -37,6 +37,8 @@ var portals: Array[PortalSnapshot] = []
 var hazards: Array[HazardState] = []
 var beams: Array[BeamState] = []
 var walls: Array[WallState] = []
+## Echoes that have not fired yet (dungeon-2.md §3.2), for the client marker.
+var echoes: Array[PendingEcho] = []
 var tethers: Array[TetherState] = []
 ## Host-set zone id from LocalSim.configure_zone(); empty is the Wilds default.
 var zone_id: String = ""
@@ -106,6 +108,9 @@ func duplicate_snapshot() -> WorldSnapshot:
 	copy.invuln_ticks = invuln_ticks
 	copy.portals = portals.duplicate()
 	copy.hazards = hazards.duplicate()
+	copy.beams = beams.duplicate()
+	copy.walls = walls.duplicate()
+	copy.echoes = echoes.duplicate()
 	copy.tethers = tethers.duplicate()
 	copy.zone_id = zone_id
 	copy.is_town = is_town
