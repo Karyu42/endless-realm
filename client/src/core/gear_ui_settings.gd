@@ -32,6 +32,7 @@ const REQUIRED_STRINGS: PackedStringArray = [
 	"bag_gold",
 	"ledger_pending",
 	"ledger_offline",
+	"ledger_timeout",
 	"key_tier_up",
 	"key_tier_up_batch",
 	"key_salvage",
@@ -42,6 +43,7 @@ const REQUIRED_STRINGS: PackedStringArray = [
 var tier_prefix: String = ""
 var thousands_separator: String = ""
 var default_batch_steps: int = 0
+var ledger_request_timeout_ms: int = 0
 var bag_colors: Dictionary = {}
 var ledger_commands: Dictionary = {}
 var ledger_keys: Dictionary = {}
@@ -85,6 +87,13 @@ static func from_json(d: Dictionary) -> GearUiSettings:
 	u.default_batch_steps = int(fd["default_batch_steps"])
 	if u.default_batch_steps < 1:
 		push_error("GearUiSettings: invalid default_batch_steps")
+		return u
+	if not d.has("ledger_request_timeout_ms"):
+		push_error("GearUiSettings: missing ledger_request_timeout_ms")
+		return u
+	u.ledger_request_timeout_ms = int(d["ledger_request_timeout_ms"])
+	if u.ledger_request_timeout_ms < 1:
+		push_error("GearUiSettings: invalid ledger_request_timeout_ms")
 		return u
 	var cd: Dictionary = colors
 	for key in ["brown", "teal", "gold"]:

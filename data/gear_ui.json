@@ -15,6 +15,7 @@
     "sell": true,
     "vendor_buy": true
   },
+  "ledger_request_timeout_ms": 10000,
   "strings": {
     "no_extra_power": "no extra power at your current level",
     "action_unavailable": "Unavailable",
@@ -22,7 +23,7 @@
     "tier_up_one": "Tier-up to %s: %s Dust, %s Glint",
     "tier_up_batch": "Tier-up %d steps to %s: %s Dust, %s Glint",
     "tier_up_max": "Cannot raise this past %s",
-    "tier_up_invalid_steps": "Step count must be 1\u2013%d",
+    "tier_up_invalid_steps": "Step count must be 1–%d",
     "salvage": "Salvage: %s Dust",
     "sell": "Sell: %s Glint",
     "vendor_price": "Vendor: %s Glint",
@@ -46,7 +47,8 @@
     "key_tier_up_batch": "B",
     "key_salvage": "R",
     "key_sell": "F",
-    "key_vendor_buy": "V"
+    "key_vendor_buy": "V",
+    "ledger_timeout": "No reply. You can try again."
   },
   "ledger_results": {
     "UNSPECIFIED": "The request could not be completed.",
@@ -55,9 +57,9 @@
     "FROZEN": "That item or wallet is frozen.",
     "INSUFFICIENT_FUNDS": "Not enough Dust or Glint.",
     "TIER_MAX": "This cannot be raised any further.",
-    "INVALID_STEPS": "Step count must be 1\u20131000.",
+    "INVALID_STEPS": "Step count must be 1–1000.",
     "ITEM_EQUIPPED": "Unequip this item first.",
-    "COMMAND_NOT_ALLOWED": "Only in the Hearth",
+    "COMMAND_NOT_ALLOWED": "Only in the Hearth.",
     "INVALID_REQUEST": "That request was not valid.",
     "INVALID_ITEM": "That item or offer was not found.",
     "VENDOR_TIER": "The vendor does not offer that tier.",

@@ -12,6 +12,7 @@ var wire_ready: bool = false
 var status: String = ""
 var pending_id: int = 0
 var pending_command: String = ""
+var pending_started_msec: int = 0
 
 
 func _init(settings: GearUiSettings, client: LedgerClient = null, ready: bool = false) -> void:
@@ -31,6 +32,26 @@ func is_pending() -> bool:
 
 func can_send() -> bool:
 	return wire_ready and ledger != null and ui != null and ui.is_valid()
+
+
+## Clear a pending request that has waited longer than the packed bound.
+## now_msec lets tests inject a clock; a late result for the abandoned id
+## is ignored. Returns true when this call timed the request out.
+func poll_timeout(now_msec: int = -1) -> bool:
+	if pending_id <= 0 or ui == null or not ui.is_valid():
+		return false
+	var now: int = now_msec if now_msec >= 0 else Time.get_ticks_msec()
+	var bound: int = ui.ledger_request_timeout_ms
+	if bound < 1 or now - pending_started_msec < bound:
+		return false
+	var id: int = pending_id
+	pending_id = 0
+	pending_command = ""
+	pending_started_msec = 0
+	if ledger != null:
+		ledger.abandon(id)
+	status = ui.text("ledger_timeout")
+	return true
 
 
 func try_tier_up(item: ItemState, snap: WorldSnapshot, steps: int) -> Dictionary:
@@ -82,6 +103,7 @@ func handle_result(request_id: int, code: int, command: String, message: String)
 		return false
 	pending_id = 0
 	pending_command = ""
+	pending_started_msec = 0
 	if message != "":
 		status = message
 	elif ui != null and ui.is_valid():
@@ -115,6 +137,7 @@ func _submit(command: String, item: ItemState, snap: WorldSnapshot, steps: int, 
 		return raw
 	pending_id = int(raw.get("request_id", 0))
 	pending_command = command
+	pending_started_msec = Time.get_ticks_msec()
 	status = ui.text("ledger_pending")
 	return raw
 

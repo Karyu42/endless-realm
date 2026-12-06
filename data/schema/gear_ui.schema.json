@@ -1,13 +1,14 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://endless-realm.local/schema/gear_ui.schema.json",
-  "title": "Endless Realm gear UI strings, bag colours, number format ledger action keys and ledger result copy",
+  "title": "Endless Realm gear UI strings, bag colours, number format, ledger action keys and ledger result copy",
   "type": "object",
   "additionalProperties": false,
   "required": [
     "format",
     "bag_colors",
     "ledger_commands",
+    "ledger_request_timeout_ms",
     "ledger_keys",
     "strings",
     "ledger_results"
@@ -113,6 +114,7 @@
         "bag_gold",
         "ledger_pending",
         "ledger_offline",
+        "ledger_timeout",
         "key_tier_up",
         "key_tier_up_batch",
         "key_salvage",
@@ -243,6 +245,10 @@
         "key_vendor_buy": {
           "type": "string",
           "minLength": 1
+        },
+        "ledger_timeout": {
+          "type": "string",
+          "minLength": 1
         }
       }
     },
@@ -366,6 +372,11 @@
           "minLength": 1
         }
       }
+    },
+    "ledger_request_timeout_ms": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Milliseconds a pending inspect-panel ledger request may wait for a host result before it is cleared and can be retried."
     }
   }
 }

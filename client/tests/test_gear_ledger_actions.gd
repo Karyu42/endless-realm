@@ -54,6 +54,8 @@ func test_pack_exposes_action_keys_and_hook_copy() -> void:
 	assert_eq(ui.input_action("sell"), "gear_sell")
 	assert_eq(ui.input_action("vendor_buy"), "gear_vendor_buy")
 	assert_eq(ui.text("ledger_pending"), "Waiting...")
+	assert_eq(ui.text("ledger_timeout"), "No reply. You can try again.")
+	assert_eq(ui.ledger_request_timeout_ms, 10000)
 	assert_ne(ui.text("ledger_offline"), "")
 	assert_eq(ui.text("key_tier_up"), "T")
 	assert_eq(ui.text("key_salvage"), "R")
@@ -222,3 +224,31 @@ func test_stale_result_does_not_replace_the_line() -> void:
 	assert_false(hook.handle_result(int(sent["request_id"]) + 1, LedgerWire.CODE_OK, LedgerWire.CMD_SELL, hook.ui.ledger_message(LedgerWire.CODE_OK)))
 	assert_eq(hook.status, hook.ui.text("ledger_pending"))
 	assert_true(hook.is_pending())
+
+
+func test_pending_request_times_out_and_ignores_a_late_reply() -> void:
+	var hook := _hook(true)
+	var ledger: LedgerClient = hook.ledger
+	var sent: Dictionary = hook.try_sell(_item(), _hearth())
+	assert_true(bool(sent["sent"]))
+	assert_true(hook.is_pending())
+	assert_true(ledger.has_pending(int(sent["request_id"])))
+	var start: int = hook.pending_started_msec
+	var bound: int = hook.ui.ledger_request_timeout_ms
+	assert_eq(bound, 10000)
+	assert_false(hook.poll_timeout(start + bound - 1))
+	assert_true(hook.is_pending())
+	assert_eq(hook.status, hook.ui.text("ledger_pending"))
+	assert_true(hook.poll_timeout(start + bound))
+	assert_false(hook.is_pending())
+	assert_eq(hook.status, hook.ui.text("ledger_timeout"))
+	assert_false(ledger.has_pending(int(sent["request_id"])))
+	# A late result does not replace the retry copy.
+	assert_false(hook.handle_result(int(sent["request_id"]), LedgerWire.CODE_OK, LedgerWire.CMD_SELL, hook.ui.ledger_message(LedgerWire.CODE_OK)))
+	assert_eq(hook.status, hook.ui.text("ledger_timeout"))
+	# The action can be retried under a new id.
+	var again: Dictionary = hook.try_sell(_item(), _hearth())
+	assert_true(bool(again["sent"]))
+	assert_ne(int(again["request_id"]), int(sent["request_id"]))
+	assert_true(hook.is_pending())
+	assert_eq(hook.status, hook.ui.text("ledger_pending"))

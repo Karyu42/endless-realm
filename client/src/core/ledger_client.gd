@@ -10,7 +10,10 @@ extends RefCounted
 var ui: GearUiSettings
 var send: Callable
 var last_message: String = ""
+var catalog: DataCatalog
 var _next_id: int = 1
+static var _session_seq: int = 0
+static var _packed_tiers: GearTiers
 ## request_id -> {command, item_uid, offer_id, steps, fingerprint}
 var _pending: Dictionary = {}
 
@@ -27,6 +30,28 @@ func bind_send(send_fn: Callable) -> void:
 ## Drop pending rows (a closed session). The id counter keeps counting.
 func clear_pending() -> void:
 	_pending.clear()
+
+
+## Drop one pending row without applying a result (a timed-out request).
+func abandon(request_id: int) -> bool:
+	if request_id <= 0 or not _pending.has(request_id):
+		return false
+	_pending.erase(request_id)
+	return true
+
+
+## Next id to allocate. Values <= 0 start at 1.
+func seed_request_ids(start: int) -> void:
+	_next_id = start if start > 0 else 1
+
+
+## A fresh per-session start that is never 0 or 1, unique in this process.
+static func new_session_start_id() -> int:
+	_session_seq += 1
+	var start: int = 1000000 + int(Time.get_ticks_usec() % 1000000000) + _session_seq
+	if start <= 1:
+		start = 2 + _session_seq
+	return start
 
 
 func pending_count() -> int:
@@ -59,8 +84,9 @@ func is_equipped(item: ItemState, snap: WorldSnapshot) -> bool:
 
 func request_tier_up(item: ItemState, steps: int, snap: WorldSnapshot) -> Dictionary:
 	var guard: Dictionary = _guard_item_command(LedgerWire.CMD_TIER_UP, item, snap, false)
-	if bool(guard.get("ok", false)) and (steps < 1 or steps > 1000):
-		guard = _refuse(ui.text("tier_up_invalid_steps") % 1000)
+	var batch_max: int = _batch_max()
+	if bool(guard.get("ok", false)) and (steps < 1 or steps > batch_max):
+		guard = _refuse(ui.text("tier_up_invalid_steps") % batch_max)
 	if not bool(guard.get("ok", false)):
 		return guard
 	return _submit(LedgerWire.CMD_TIER_UP, _item_uid(item), "", steps)
@@ -226,6 +252,19 @@ func _allocate_id() -> int:
 		nxt = 1
 	_next_id = nxt
 	return id
+
+
+func _batch_max() -> int:
+	if catalog != null and catalog.gear_tiers != null and catalog.gear_tiers.tier_up_batch_max > 0:
+		return catalog.gear_tiers.tier_up_batch_max
+	if _packed_tiers == null:
+		var path := "res://data/gear_tiers.json"
+		if not FileAccess.file_exists(path):
+			path = DataCatalog.repo_root().path_join("data/gear_tiers.json")
+		_packed_tiers = GearTiers.from_json(DataCatalog._read_json(path))
+	if _packed_tiers != null:
+		return _packed_tiers.tier_up_batch_max
+	return 0
 
 
 func _fingerprint(command: String, item_uid: String, offer_id: String, steps: int) -> String:

@@ -862,6 +862,8 @@ func _update_gear_inspect(snap: WorldSnapshot) -> void:
 	if _gear == null:
 		return
 	_bind_ledger_client()
+	if _ledger_actions != null:
+		_ledger_actions.poll_timeout()
 	if _gear_hud == null and GameSession.catalog != null and _gear_ui != null and _gear_ui.is_valid():
 		_gear_hud = GearHudFormat.new(GameSession.catalog, _gear_ui)
 	if _ledger_actions == null and _gear_ui != null and _gear_ui.is_valid():
