@@ -409,3 +409,47 @@ func test_expired_found_portals_are_pruned() -> void:
 	assert_eq(list_msg.from_bytes(_host._encode_instance_list(_host._find_player(a))), PB.PB_ERR.NO_ERRORS)
 	for info in list_msg.get_instance_list().get_instances():
 		assert_false(info.get_found() and info.get_dungeon_id() == ORRERY, "the open-portal list drops the expired entrance")
+
+
+func test_run_tick_prunes_expired_found_portals() -> void:
+	var dropped := _drop_found_portal()
+	var rec: LobbyHost.PortalRecord = _host._record_for(_host.instances[0], dropped.id)
+	assert_not_null(_host.sim.portal_by_id(dropped.id))
+	rec.created_tick = _host.tick - LobbyHost.ENTRANCE_LIFETIME_TICKS
+	_host.run_tick()
+	assert_eq(_host.sim.portal_by_id(dropped.id), null, "run_tick drops an expired found entrance")
+	assert_false(_host._portal_records.has(_host._portal_key(_host.instances[0], dropped.id)))
+	var a := _host.add_local_player()
+	_host.run_tick()
+	var list_msg = PB.ServerMessage.new()
+	assert_eq(list_msg.from_bytes(_host._encode_instance_list(_host._find_player(a))), PB.PB_ERR.NO_ERRORS)
+	for info in list_msg.get_instance_list().get_instances():
+		assert_false(info.get_found() and info.get_dungeon_id() == ORRERY)
+
+
+func test_prune_keeps_a_found_portal_with_a_live_instance() -> void:
+	var dropped := _drop_found_portal()
+	_host.join_in_wilds = true
+	var a := _host.add_local_player()
+	_host.run_tick()
+	var p := _host._find_player(a)
+	_host.sim.place_player(p.sim_id, dropped.x, dropped.y)
+	_host.sim.get_player(p.sim_id).level = 20
+	_host.submit_local_input(a, InputIntent.from_raw(1, 0.0, 0.0, 0.0, false, true, 0, dropped.id))
+	_host.run_tick()
+	p = _host._find_player(a)
+	assert_true(p.instance.is_dungeon())
+	var rec: LobbyHost.PortalRecord = _host._record_for(_host.instances[0], dropped.id)
+	assert_not_null(rec.instance)
+	var inst = rec.instance
+	rec.created_tick = _host.tick - LobbyHost.ENTRANCE_LIFETIME_TICKS
+	_host.run_tick()
+	assert_not_null(_host.sim.portal_by_id(dropped.id), "an expired found entrance with a live instance stays")
+	assert_true(_host._portal_records.has(_host._portal_key(_host.instances[0], dropped.id)))
+	assert_same(_host._record_for(_host.instances[0], dropped.id).instance, inst)
+	assert_true(_host._find_player(a).instance.is_dungeon())
+
+
+func test_host_sets_a_drop_roll_seed() -> void:
+	_host = _new_host()
+	assert_ne(_host.sim.drop_roll_seed, 0, "the host sets a host-side seed for drop rolls")
