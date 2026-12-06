@@ -34,7 +34,13 @@ func _join_hearth(level: int = 25) -> int:
 	var p := _host._find_player(id)
 	assert_true(p.instance.is_hearth(), "fresh joins land in the Hearth")
 	_host.hearth.sim.get_player(p.sim_id).level = level
+	_stand_at_board(id)
 	return id
+
+
+func _stand_at_board(id: int) -> void:
+	var p := _host._find_player(id)
+	_host.hearth.sim.place_player(p.sim_id, LobbyHost.HEARTH_BOARD.x - 1.0, LobbyHost.HEARTH_BOARD.y)
 
 
 func _inject_other_dungeon() -> void:
@@ -188,6 +194,18 @@ func test_a_hearth_entrance_can_be_entered() -> void:
 	assert_eq(inst.created_from.base_level, 25)
 
 
+
+func test_open_is_refused_out_of_range_of_the_board() -> void:
+	_host = _new_host()
+	var a := _join_hearth()
+	var p := _host._find_player(a)
+	# Arrival is in the Hearth but farther than accept range from the board.
+	_host.hearth.sim.place_player(p.sim_id, LobbyHost.HEARTH_ARRIVAL.x, LobbyHost.HEARTH_ARRIVAL.y)
+	var result: Array = _host.open_board_portal(a, VAULT, 100)
+	assert_eq(int(result[0]), PB.ErrorCode.COMMAND_NOT_ALLOWED)
+	assert_eq(_host._live_board_portal_count(), 0)
+
+
 func _ticks(n: int) -> void:
 	for _i in range(n):
 		_host.run_tick()
@@ -220,6 +238,7 @@ func test_another_player_entering_first_keeps_the_opener() -> void:
 		"a's entrance is still open at +60 s")
 	_host._enter_hearth(_host._find_player(b))
 	_host.run_tick()
+	_stand_at_board(b)
 	var other: Array = _host.open_board_portal(b, VAULT, 100)
 	assert_eq(int(other[0]), 0, "b never opened one; a's entrance does not count against b")
 
@@ -247,6 +266,7 @@ func test_rejoin_keeps_the_open_limit_and_cooldown() -> void:
 	var back := _host.add_local_player(null, token)
 	_host.run_tick()
 	assert_eq(back, a, "same player id on a token rejoin")
+	_stand_at_board(back)
 	assert_eq(int(_host.open_board_portal(back, VAULT, 100)[0]), PB.ErrorCode.OPEN_PORTAL_LIMIT, "open entrance still counts")
 	# Only the cooldown is left once the entrance is closed.
 	_host._record_for(_host.hearth, int(first[2])).closed = true
@@ -255,6 +275,7 @@ func test_rejoin_keeps_the_open_limit_and_cooldown() -> void:
 	_ticks(LobbyHost.OPEN_PORTAL_COOLDOWN_TICKS)
 	var again := _host.add_local_player(null, token2)
 	_host.run_tick()
+	_stand_at_board(again)
 	assert_eq(int(_host.open_board_portal(again, VAULT, 100)[0]), 0, "time offline counts toward the cooldown")
 
 
@@ -392,5 +413,19 @@ func test_cooldown_survives_a_pending_respawn_after_store_eviction() -> void:
 	_host._record_for(_host.hearth, int(first[2])).closed = true
 	_ticks(_host._find_player(back).respawn_tick - _host.tick + 1)
 	assert_true(_host._find_player(back).instance.is_hearth())
+	_stand_at_board(back)
 	assert_eq(int(_host.open_board_portal(back, VAULT, 100)[0]), PB.ErrorCode.OPEN_PORTAL_LIMIT,
 		"the cooldown still applies after the respawn")
+
+
+func test_the_board_and_slots_match_the_hearth_layout() -> void:
+	_host = _new_host()
+	var layout := HearthLayout.load_default()
+	assert_true(layout.is_valid())
+	assert_eq(LobbyHost.HEARTH_BOARD, layout.position_of("portal_board"), "the host board is the drawn board")
+	for slot in range(_host._board_slot_count()):
+		var at: Vector2 = _host._board_slot_position(slot)
+		for row in layout.landmarks:
+			var gap := at.distance_to(row["pos"]) - float(row["radius"]) - LobbyHost.BOARD_ENTRANCE_RADIUS
+			assert_gt(gap, 0.0, "slot %d is clear of %s" % [slot, row["kind"]])
+	assert_gte(_host._board_slot_count(), 12, "enough room for a busy lobby")
