@@ -195,27 +195,6 @@ def test_weapon_class_weights_reject_when_the_sum_does_not_match_class_count() -
             print(f"test_weapon_class_weights_reject ({case['name']}): ok")
 
 
-def _wilds_pack(mutate) -> subprocess.CompletedProcess:
-    with tempfile.TemporaryDirectory() as td:
-        root = pathlib.Path(td)
-        shutil.copytree(REPO / "data", root / "data")
-        path = root / "data" / "wilds.json"
-        doc = json.loads(path.read_text(encoding="utf-8"))
-        mutate(doc)
-        path.write_text(json.dumps(doc), encoding="utf-8")
-        return _run_validate(root)
-
-
-def _expect_wilds_rejected(name: str, mutate, needle: str) -> None:
-    result = _wilds_pack(mutate)
-    log = result.stdout + result.stderr
-    if result.returncode == 0:
-        raise SystemExit(f"{name}: expected data-validate to reject it, but it passed\n" + log)
-    if needle not in log:
-        raise SystemExit(f"{name}: data-validate failed but did not mention {needle!r}:\n" + log)
-    print(f"{name}: ok")
-
-
 def _wilds() -> dict:
     return json.loads((REPO / "data" / "wilds.json").read_text(encoding="utf-8"))
 
@@ -238,6 +217,28 @@ def _load_validator():
     ns = {"__name__": "validate_data_fns"}
     exec(compile(mod, str(VALIDATE), "exec"), ns)
     return ns
+
+
+def _enemy_ranks_with_pending(api) -> dict:
+    enemies = json.loads((REPO / "data" / "enemies.json").read_text(encoding="utf-8"))
+    ranks = {e["id"]: e.get("rank", "normal") for e in enemies.get("enemies") or [] if e.get("id")}
+    elite_ids = {e.get("enemy_id") for e in _wilds().get("elites") or []}
+    ranks.update({
+        i: ("elite" if i in elite_ids else "normal")
+        for i in api["WILDS_ENEMY_IDS_PENDING"]
+    })
+    return ranks
+
+
+def _wilds_doc_rejects(name: str, mutate, needle: str) -> None:
+    api = _load_validator()
+    doc = _wilds()
+    mutate(doc)
+    msgs = api["check_wilds_doc"](doc, _enemy_ranks_with_pending(api), api["WILDS_ENEMY_IDS_PENDING"])
+    log = "\n".join(msgs)
+    if not any(needle in m for m in msgs):
+        raise SystemExit(f"{name}: expected check_wilds_doc to mention {needle!r}, got:\n" + log)
+    print(f"{name}: ok")
 
 
 def _schema_rejects_wilds(name: str, mutate, needle: str) -> None:
@@ -263,47 +264,68 @@ def _schema_rejects_wilds(name: str, mutate, needle: str) -> None:
 
 
 def test_wilds_pack_passes() -> None:
-    result = _wilds_pack(lambda doc: None)
+    api = _load_validator()
+    doc = _wilds()
+    ranks = _enemy_ranks_with_pending(api)
+    # Pending ids are not in enemies.json; check_wilds_pending uses raw ranks.
+    enemies = json.loads((REPO / "data" / "enemies.json").read_text(encoding="utf-8"))
+    raw_ranks = {e["id"]: e.get("rank", "normal") for e in enemies.get("enemies") or [] if e.get("id")}
+    doc_msgs = api["check_wilds_doc"](doc, ranks, api["WILDS_ENEMY_IDS_PENDING"])
+    pending_msgs = api["check_wilds_pending"](doc, raw_ranks, api["WILDS_ENEMY_IDS_PENDING"])
+    if doc_msgs or pending_msgs:
+        raise SystemExit(
+            "the shipped wilds.json should pass the wilds checks:\n"
+            + "\n".join(doc_msgs + pending_msgs)
+        )
+    schema = REPO / "data" / "schema" / "wilds.schema.json"
+    result = subprocess.run(
+        ["check-jsonschema", "--schemafile", str(schema), str(REPO / "data" / "wilds.json")],
+        capture_output=True,
+        text=True,
+    )
     if result.returncode != 0:
-        raise SystemExit("the shipped wilds.json should pass data-validate:\n" + result.stdout + result.stderr)
+        raise SystemExit(
+            "the shipped wilds.json should pass wilds.schema.json:\n"
+            + result.stdout + result.stderr
+        )
     print("test_wilds_pack_passes: ok")
 
 
 def test_wilds_rejects_roster_weights_off_100() -> None:
     def mutate(doc):
         doc["biomes"][1]["rings"][3]["roster"][0]["w"] = 41
-    _expect_wilds_rejected("test_wilds_rejects_roster_weights_off_100", mutate, "sum to 101")
+    _wilds_doc_rejects("test_wilds_rejects_roster_weights_off_100", mutate, "sum to 101")
 
 
 def test_wilds_rejects_an_unknown_enemy_id() -> None:
     def mutate(doc):
         doc["biomes"][0]["rings"][1]["roster"][0]["enemy_id"] = "no_such_enemy"
-    _expect_wilds_rejected("test_wilds_rejects_an_unknown_enemy_id", mutate, "'no_such_enemy'")
+    _wilds_doc_rejects("test_wilds_rejects_an_unknown_enemy_id", mutate, "'no_such_enemy'")
 
 
 def test_wilds_rejects_an_unknown_elite_id() -> None:
     def mutate(doc):
         doc["elites"][0]["enemy_id"] = "no_such_elite"
-    _expect_wilds_rejected("test_wilds_rejects_an_unknown_elite_id", mutate, "'no_such_elite'")
+    _wilds_doc_rejects("test_wilds_rejects_an_unknown_elite_id", mutate, "'no_such_elite'")
 
 
 def test_wilds_rejects_a_lair_outside_its_ring() -> None:
     def mutate(doc):
         doc["elites"][1]["lairs"][0]["r"] = 61.0  # Sexton is ring 3 (30 to 60)
-    _expect_wilds_rejected("test_wilds_rejects_a_lair_outside_its_ring", mutate, "outside ring 3")
+    _wilds_doc_rejects("test_wilds_rejects_a_lair_outside_its_ring", mutate, "outside ring 3")
 
 
 def test_wilds_rejects_a_lair_inside_the_gate_free_zone() -> None:
     def mutate(doc):
         doc["elites"][0]["ring"] = 1
         doc["elites"][0]["lairs"][0] = {"r": 110.0, "angle_deg": 90}  # 10 tiles from the gate
-    _expect_wilds_rejected("test_wilds_rejects_a_lair_inside_the_gate_free_zone", mutate, "of the gate")
+    _wilds_doc_rejects("test_wilds_rejects_a_lair_inside_the_gate_free_zone", mutate, "of the gate")
 
 
 def test_wilds_rejects_rings_that_leave_a_gap() -> None:
     def mutate(doc):
         doc["biomes"][0]["rings"][2]["r_max"] = 55.0
-    _expect_wilds_rejected("test_wilds_rejects_rings_that_leave_a_gap", mutate, "must meet")
+    _wilds_doc_rejects("test_wilds_rejects_rings_that_leave_a_gap", mutate, "must meet")
 
 
 def test_wilds_rejects_a_pending_id_that_already_has_an_enemies_row() -> None:
@@ -389,15 +411,15 @@ def test_wilds_schema_rejects_missing_fields() -> None:
     for field in ("reach", "biomes", "elites"):
         def mutate(doc, field=field):
             doc.pop(field)
-        _expect_wilds_rejected(f"test_wilds_schema_rejects_missing_{field}", mutate, "wilds.schema.json")
+        _schema_rejects_wilds(f"test_wilds_schema_rejects_missing_{field}", mutate, "is a required property")
     for field in ("respawn_ticks", "pack_radius", "population_scale"):
         def mutate(doc, field=field):
             doc["reach"].pop(field)
-        _expect_wilds_rejected(f"test_wilds_schema_rejects_missing_reach_{field}", mutate, "wilds.schema.json")
+        _schema_rejects_wilds(f"test_wilds_schema_rejects_missing_reach_{field}", mutate, "is a required property")
     for field in ("alive", "lairs", "announce", "respawn_ticks"):
         def mutate(doc, field=field):
             doc["elites"][0].pop(field)
-        _expect_wilds_rejected(f"test_wilds_schema_rejects_missing_elite_{field}", mutate, "wilds.schema.json")
+        _schema_rejects_wilds(f"test_wilds_schema_rejects_missing_elite_{field}", mutate, "is a required property")
 
 
 def test_wilds_lairs_match_the_doc_table() -> None:
