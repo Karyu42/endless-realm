@@ -12,6 +12,9 @@ var focus: int = 100
 var focus_regen: float = 5.0
 var weapon_id: String = ""
 var ability_id: String = ""
+## False for a class whose weapon or ability behaviour is not in the sim yet
+## (classes-2.md C2-G2 to C2-G5). A disabled class is not offered in the picker.
+var enabled: bool = true
 
 
 static func from_json(d: Dictionary) -> ClassDef:
@@ -26,4 +29,5 @@ static func from_json(d: Dictionary) -> ClassDef:
 	c.focus_regen = float(d.get("focus_regen", 5.0))
 	c.weapon_id = String(d.get("weapon_id", ""))
 	c.ability_id = String(d.get("ability_id", ""))
+	c.enabled = bool(d.get("enabled", true))
 	return c

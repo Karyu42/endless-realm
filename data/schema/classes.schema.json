@@ -23,7 +23,11 @@
           "focus": { "type": "integer", "minimum": 0 },
           "focus_regen": { "type": "number", "minimum": 0 },
           "weapon_id": { "type": "string" },
-          "ability_id": { "type": "string" }
+          "ability_id": { "type": "string" },
+          "enabled": {
+            "type": "boolean",
+            "description": "Omitted or true: the class is offered in the picker. false: a class whose weapon or ability behaviour is not in the sim yet (C2-G2 to C2-G5); the row stays valid and is hidden."
+          }
         }
       }
     }

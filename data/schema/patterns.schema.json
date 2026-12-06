@@ -183,6 +183,29 @@
               "type": "object",
               "properties": {
                 "type": {
+                  "const": "tether"
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            "then": {
+              "required": [
+                "pairs",
+                "max_length",
+                "duration_ticks",
+                "tick_interval_ticks",
+                "min_living",
+                "damage_key"
+              ]
+            }
+          },
+          {
+            "if": {
+              "type": "object",
+              "properties": {
+                "type": {
                   "const": "hazard"
                 }
               },
@@ -291,7 +314,8 @@
             "hazard",
             "beam",
             "echo",
-            "wall"
+            "wall",
+            "tether"
           ]
         },
         "count": {
@@ -554,6 +578,18 @@
         },
         "one_hit_per_target": {
           "type": "boolean"
+        },
+        "pairs": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_length": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "min_living": {
+          "type": "integer",
+          "minimum": 1
         }
       }
     },
