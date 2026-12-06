@@ -268,7 +268,8 @@
           "type": "string",
           "enum": [
             "drift_center",
-            "anchor_center"
+            "anchor_center",
+            "orbit_center"
           ]
         },
         "move_to": {
@@ -276,6 +277,34 @@
           "enum": [
             "center"
           ]
+        },
+        "orbit_radius": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "orbit_start_deg": {
+          "type": "number"
+        },
+        "orbit_dir": {
+          "type": "string",
+          "enum": [
+            "cw",
+            "ccw"
+          ]
+        },
+        "cancel": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "beams",
+              "walls",
+              "echoes",
+              "hazards",
+              "tethers"
+            ]
+          },
+          "uniqueItems": true
         },
         "loop_ticks": {
           "type": "integer",
@@ -296,6 +325,22 @@
         "enrage": {
           "$ref": "#/$defs/enrage"
         }
+      },
+      "if": {
+        "type": "object",
+        "properties": {
+          "move": {
+            "const": "orbit_center"
+          }
+        },
+        "required": [
+          "move"
+        ]
+      },
+      "then": {
+        "required": [
+          "orbit_radius"
+        ]
       }
     },
     "phase_loop": {

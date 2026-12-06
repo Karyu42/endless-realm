@@ -3670,14 +3670,7 @@ func _maybe_boss_transition(e: EnemyState) -> void:
 
 func _enter_boss_phase(e: EnemyState, index: int) -> void:
 	_cancel_jobs_from(e.id)
-
-	_cancel_beams_from(e.id)
-	_cancel_echoes_from(e.id)
-	_cancel_walls_from(e.id)
-	_cancel_tethers_from(e.id)
-	# Circle pools (warden_pools) keep running through a phase change, as
-	# they did before cell waves. Only cell hazards are cancelled here.
-	_cancel_cell_hazards_from(e.id)
+	_cancel_phase_effects(e, e.def.phases[index] if e.def != null and index < e.def.phases.size() else {})
 	e.phase_index = index
 	e.phase_age = 0
 	e.loop_once_fired.clear()
@@ -3690,6 +3683,28 @@ func _enter_boss_phase(e: EnemyState, index: int) -> void:
 	# the new phase's threshold (content-v0.1 §3.4).
 	if not bool(phase.get("transition", false)):
 		_maybe_boss_transition(e)
+
+
+## A phase with a `cancel` list removes only those effect kinds when it starts
+## ("beams", "walls", "echoes", "hazards" (cell hazards), "tethers"); bullets
+## already in flight continue. A phase with no list removes all of them, as
+## every phase did before the list existed.
+func _cancel_phase_effects(e: EnemyState, phase: Dictionary) -> void:
+	var raw: Variant = phase.get("cancel", null)
+	var all: bool = not (raw is Array)
+	var kinds: Array = raw if raw is Array else []
+	if all or kinds.has("beams"):
+		_cancel_beams_from(e.id)
+	if all or kinds.has("echoes"):
+		_cancel_echoes_from(e.id)
+	if all or kinds.has("walls"):
+		_cancel_walls_from(e.id)
+	if all or kinds.has("tethers"):
+		_cancel_tethers_from(e.id)
+	# Circle pools (warden_pools) keep running through a phase change, as
+	# they did before cell waves. Only cell hazards are cancelled here.
+	if all or kinds.has("hazards"):
+		_cancel_cell_hazards_from(e.id)
 
 
 func _run_phase_enter(e: EnemyState, phase: Dictionary) -> void:
@@ -3772,6 +3787,9 @@ func _move_boss(e: EnemyState, phase: Dictionary) -> void:
 		if speed <= 0.0 and e.def != null:
 			speed = e.def.move_speed
 	var center := _arena_center(e)
+	if move == "orbit_center":
+		_orbit_boss(e, phase, center, speed)
+		return
 	var dx: float = center.x - e.x
 	var dy: float = center.y - e.y
 	var dist: float = sqrt(dx * dx + dy * dy)
@@ -3798,6 +3816,23 @@ func _move_boss(e: EnemyState, phase: Dictionary) -> void:
 		e.y += my * step
 	if dist > SimConstants.MOVE_EPS:
 		e.aim = atan2(dy, dx)
+
+
+## `orbit_center`: a circle of `orbit_radius` tiles around the arena center,
+## starting at `orbit_start_deg` (0 is east, angles grow clockwise on screen)
+## and travelling at `move_speed` tiles/s along the circle. The position is a
+## function of the phase age, so it never drifts and the first tick is exactly
+## on the start point.
+func _orbit_boss(e: EnemyState, phase: Dictionary, center: Vector2, speed: float) -> void:
+	var radius: float = float(phase.get("orbit_radius", 0.0))
+	if radius <= 0.0:
+		return
+	var dir: float = -1.0 if String(phase.get("orbit_dir", "cw")) == "ccw" else 1.0
+	var start: float = deg_to_rad(float(phase.get("orbit_start_deg", 0.0)))
+	var angle: float = start + dir * (speed * SimConstants.TICK_DT / radius) * float(e.phase_age)
+	e.x = center.x + cos(angle) * radius
+	e.y = center.y + sin(angle) * radius
+	e.aim = atan2(center.y - e.y, center.x - e.x)
 
 
 func _tick_boss_loops(e: EnemyState, phase: Dictionary, sim_tick: int) -> void:
@@ -3859,22 +3894,30 @@ func _loop_is_due(e: EnemyState, loop: Dictionary, clock: int, phase: Dictionary
 		# Windowed one-shot (burst) already handled above; nothing periodic.
 		return bool(loop.get("once_per_loop", false)) and clock == window_start
 	every = _boss_scaled_interval(e, phase, every, sim_tick)
-	var offset: int = int(loop.get("offset_ticks", 0))
+	var offset: int = _boss_enraged(e, phase, int(loop.get("offset_ticks", 0)), sim_tick, 0)
 	if clock < offset:
 		return false
 	return (clock - offset) % every == 0
 
 
 func _boss_scaled_interval(e: EnemyState, phase: Dictionary, every: int, sim_tick: int) -> int:
+	return _boss_enraged(e, phase, every, sim_tick, 1)
+
+
+## Soft enrage (content §3.4, dungeon-2 §4.3): from `after_ticks` after the
+## seal, every `every_ticks` and `offset_ticks` of the phase is multiplied by
+## `interval_mult` and floored (x * 4 / 5 for 0.8). `floor_at` is the smallest
+## result: 1 for an interval, 0 for an offset.
+func _boss_enraged(e: EnemyState, phase: Dictionary, value: int, sim_tick: int, floor_at: int) -> int:
 	var raw: Variant = phase.get("enrage", null)
 	if not (raw is Dictionary):
-		return every
+		return value
 	var enrage: Dictionary = raw
 	var after: int = int(enrage.get("after_ticks", 0))
 	var mult: float = float(enrage.get("interval_mult", 1.0))
 	if e.seal_tick < 0 or after <= 0 or (sim_tick - e.seal_tick) < after:
-		return every
-	return maxi(1, SimScaling.round_half_up(float(every) * mult))
+		return value
+	return maxi(floor_at, int(floor(float(value) * mult + 1e-9)))
 
 
 func _boss_aim(e: EnemyState, def: PatternDef, sim_tick: int) -> float:

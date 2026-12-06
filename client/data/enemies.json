@@ -272,6 +272,141 @@
         "type": "chase_hover",
         "on_death_pattern": "wick_burst"
       }
+    },
+    {
+      "id": "orrery_regent",
+      "name": "the Orrery Regent",
+      "rank": "boss",
+      "party_scaling": "boss",
+      "target_rule": "living_in_arena",
+      "base": {
+        "hp": 6000,
+        "ward": 24,
+        "contact": 45,
+        "damage": {
+          "p1_beam": 20,
+          "p1_echo": 26,
+          "p2_wall": 24,
+          "p2_tether": 12,
+          "p2_echo": 26,
+          "p3_tide": 14,
+          "p3_beam": 22,
+          "p3_lens": 28
+        }
+      },
+      "move_speed": 1.5,
+      "radius": 1.4,
+      "aggro_radius": 18.0,
+      "deaggro_radius": 26.0,
+      "no_leash": true,
+      "ai": {
+        "type": "boss"
+      },
+      "phases": [
+        {
+          "id": "p1",
+          "hp_above": 0.66,
+          "move_speed": 1.5,
+          "move": "orbit_center",
+          "orbit_radius": 5.0,
+          "orbit_start_deg": 0,
+          "orbit_dir": "cw",
+          "loops": [
+            {
+              "pattern": "regent_sweep",
+              "every_ticks": 120,
+              "offset_ticks": 0
+            },
+            {
+              "pattern": "regent_echo_fan",
+              "every_ticks": 40,
+              "offset_ticks": 20
+            }
+          ]
+        },
+        {
+          "id": "t1",
+          "transition": true,
+          "ticks": 60,
+          "invulnerable": true,
+          "move_to": "center",
+          "move_speed": 2.5,
+          "cancel": [
+            "beams",
+            "walls",
+            "echoes",
+            "hazards",
+            "tethers"
+          ]
+        },
+        {
+          "id": "p2",
+          "hp_above": 0.33,
+          "loop_ticks": 240,
+          "move_speed": 0,
+          "move": "anchor_center",
+          "loops": [
+            {
+              "pattern": "regent_walls",
+              "every_ticks": 60,
+              "offset_ticks": 0
+            },
+            {
+              "pattern": "regent_tether",
+              "every_ticks": 240,
+              "offset_ticks": 0
+            },
+            {
+              "pattern": "regent_echo_fan_p2",
+              "every_ticks": 60,
+              "offset_ticks": 30
+            }
+          ]
+        },
+        {
+          "id": "t2",
+          "transition": true,
+          "ticks": 80,
+          "invulnerable": true,
+          "move_to": "center",
+          "move_speed": 2.5,
+          "cancel": [
+            "beams",
+            "walls",
+            "echoes",
+            "hazards",
+            "tethers"
+          ]
+        },
+        {
+          "id": "p3",
+          "hp_above": 0.0,
+          "move_speed": 0,
+          "move": "anchor_center",
+          "enrage": {
+            "timer_start": "seal",
+            "after_ticks": 6000,
+            "interval_mult": 0.8
+          },
+          "loops": [
+            {
+              "pattern": "regent_tide",
+              "every_ticks": 160,
+              "offset_ticks": 0
+            },
+            {
+              "pattern": "regent_eclipse",
+              "every_ticks": 160,
+              "offset_ticks": 40
+            },
+            {
+              "pattern": "regent_lens_fan",
+              "every_ticks": 50,
+              "offset_ticks": 25
+            }
+          ]
+        }
+      ]
     }
   ]
 }
