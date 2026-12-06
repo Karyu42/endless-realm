@@ -100,10 +100,12 @@ check-client-data:
 	fi
 
 # Shared data pack: JSON parse + schema checks (requires check-jsonschema),
-# pattern-reference and damage_key checks (content-v0.1 §5), and packed-copy sync.
+# pattern-reference and damage_key checks (content-v0.1 §5), the offline ledger
+# schema check (stdlib sqlite3 only), and packed-copy sync.
 data-validate:
 	python3 .github/scripts/validate-data.py
 	python3 .github/scripts/test_validate_data.py
+	python3 .github/scripts/check-ledger-schema.py
 	@$(MAKE) check-client-data
 
 # Go and GDScript must agree on fixtures/pcg32, fixtures/patterns, and

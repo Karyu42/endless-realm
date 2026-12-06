@@ -36,6 +36,8 @@ static func load_from(data_dir: String) -> DataCatalog:
 	cat.feel = FeelSettings.from_json(DataCatalog._read_json(data_dir.path_join("feel.json")))
 	cat.gear_tiers = GearTiers.from_json(DataCatalog._read_json(data_dir.path_join("gear_tiers.json")))
 	cat.scaling.bind_gear_tiers(cat.gear_tiers)
+	if cat.loot != null:
+		cat.loot.attach_gear_tiers(cat.gear_tiers)
 	cat._check_g100_parity()
 	cat.report_unknown_ids()
 	cat._warn_loop_interval_conflicts()
@@ -68,6 +70,18 @@ func enemy(id: String) -> EnemyDef:
 
 func class_def(id: String) -> ClassDef:
 	return classes.get(id, null) as ClassDef
+
+
+## Sorted ids of the classes a player may pick: every class not marked
+## `enabled: false` in classes.json.
+func pickable_class_ids() -> Array:
+	var ids: Array = []
+	for id in classes.keys():
+		var def: ClassDef = classes[id] as ClassDef
+		if def != null and def.enabled:
+			ids.append(String(id))
+	ids.sort()
+	return ids
 
 
 func ability(id: String) -> AbilityDef:
@@ -249,6 +263,11 @@ func unknown_reference_ids() -> PackedStringArray:
 				seen[mid] = true
 	if scaling != null:
 		for mid in scaling.missing_pack_ids():
+			if not seen.has(mid):
+				ids.append(mid)
+				seen[mid] = true
+	if loot != null:
+		for mid in loot.invalid_tier_row_ids():
 			if not seen.has(mid):
 				ids.append(mid)
 				seen[mid] = true

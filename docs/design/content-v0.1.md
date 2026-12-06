@@ -265,12 +265,12 @@ For **timer-triggered patterns** (`trigger: timer`), "every X s" is measured fro
 
 **Cinderwisp** (floating ember, pairs)
 - AI: on aggro it orbits the target at radius 4 tiles, at 90°/s around the target's live position. Each wisp picks a direction at spawn (50/50).
-- `wisp_spiral`: 1 bullet every 0.2 s for 2.0 s (10 bullets). The first bullet is aimed, and each next one is rotated +25°. Speed 5, range 7.5, size S. Then a 2.0 s pause before repeating.
+- `wisp_spiral`: 1 bullet every 0.2 s for 2.0 s (10 bullets). The first bullet is aimed, that aim is locked, later emits do not re-aim, and each next one is rotated +25°. Speed 5, range 7.5, size S. Then a 2.0 s pause before repeating.
 
 **Gloomlantern Sentinel** (slow lantern-headed golem)
 - AI: walks toward the target at 1.2 tiles/s and stops at 5 tiles. Aggro radius 10.
 - It alternates two attacks with a 1.25 s gap between them. The alternation and the gap are **`enemies.json` AI steps**, not pattern fields: `wait 25` → `fire lantern_ring` → `wait 25` → `fire lantern_fan` → repeat, with `approach` (stop at 5 tiles) running in parallel. The first `fire` is 25 ticks after aggro.
-  - `lantern_ring`: 12 bullets in a ring (30° apart), speed 5, range 10, size M, 18 damage. Each new ring is rotated +15° from the last one.
+  - `lantern_ring`: 12 bullets in a ring (30° apart), speed 5, range 10, size M, 18 damage. Each new lantern_ring is rotated +15° from the last lantern_ring (this pattern's own volley count, not the shared ring-and-fan count).
   - `lantern_fan`: 5 bullets in a fan with 60° total spread, aimed, speed 8, range 8, size M, 20 damage.
 
 **Thornwing Harrier** (thorn-feathered raptor)
@@ -282,7 +282,7 @@ For **timer-triggered patterns** (`trigger: timer`), "every X s" is measured fro
 **Mirebell Matron** (elite: a swamp hag who carries a ring of bells)
 - AI: slow chase at 1.5 tiles/s, stays 4–6 tiles away. Aggro radius 12, `deaggro_radius` 20. She doesn't leash while any eligible player is within 20 tiles.
 - She runs a fixed sequence on repeat:
-  1. `matron_tolling` (3.0 s): a 3-arm spiral. Arms are 120° apart and emit 1 bullet each every 0.15 s, rotating +12° per emit. Speed 4.5, range 9, size M, 16 damage.
+  1. `matron_tolling` (3.0 s): a 3-arm spiral. Arms are 120° apart and emit 1 bullet each every 0.15 s, rotating +12° per emit. Aim locks at emit 0; later emits do not re-aim. Speed 4.5, range 9, size M, 16 damage.
   2. `matron_peal` (1.0 s): two volleys 0.5 s apart. Each volley is 7 bullets in a fan with 70° total spread, aimed, speed 7, range 10.5, size M, 22 damage.
   3. `matron_brood`: below 50% HP only, once every second cycle. She summons 3 Burrmites at her level next to her. They give no loot, XP or Glint, and a cap of 6 summons can be alive at once.
   4. A 1.5 s pause.
@@ -391,7 +391,7 @@ A towering warden made of stacked, melting candles. It carries a lantern-staff, 
 The thresholds are fractions of the scaled max HP. A transition happens on the first tick HP is at or below the threshold. During a transition the boss takes no damage, and bullets already in flight continue.
 
 **Phase 1, "Steady Flame" (100% to 66%)**: the boss walks slowly toward the arena center and drifts around it.
-- `warden_wickring`: 16 bullets in a ring (22.5° apart), speed 5, range 12, size M, 22 damage, every 1.6 s. Each ring is rotated +11.25° from the last.
+- `warden_wickring`: 16 bullets in a ring (22.5° apart), speed 5, range 12, size M, 22 damage, every 1.6 s. Each wickring is rotated +11.25° from the last wickring (this pattern's own volley count).
 - `warden_drip`: a fan of 3 bullets with 20° total spread, aimed, speed 8, range 12, size L, 28 damage. It fires every 1.0 s, offset 0.5 s from the ring.
 
 **Transition at 66%, "Melt"** (2.0 s): the boss can't be damaged and its crown flame turns orange. It spawns 4 Waxen Acolytes, one in each corner. Their HP uses the normal-enemy scaling with the boss fight's `n`, and they drop no loot.
@@ -399,7 +399,7 @@ The thresholds are fractions of the scaled max HP. A transition happens on the f
 - **Scaling:** the adds and the boss use the boss encounter's `n_peak` (vision §3.5, §6.1 rule 6a). Players count by being in range, not by dealing damage or giving input.
 
 **Phase 2, "Guttering" (66% to 33%)**: a 6.0 s loop.
-- `warden_spiral` (0–4 s): a 4-arm spiral. Arms are 90° apart and emit 1 bullet each every 0.1 s, rotating +9° per emit. Speed 4, range 12, size S, 20 damage.
+- `warden_spiral` (0–4 s): a 4-arm spiral. Arms are 90° apart and emit 1 bullet each every 0.1 s, rotating +9° per emit. Aim locks at emit 0; later emits do not re-aim. Speed 4, range 12, size S, 20 damage.
 - `warden_pools`: at the start of each loop, one telegraphed wax pool under each of up to 3 random living players in the arena. Each pool has radius 1.5 tiles and a 1.0 s telegraph, then stays active for 4.0 s (5.0 s in total; the 4.0 s does not include the telegraph). A player standing in it takes 15 damage every 0.5 s and moves at −30% Stride. This is a debuff, not a stat change, so the D6 cap doesn't apply.
 - `warden_lunge_fan` (4–6 s): 2 fans 1.0 s apart. Each fan is 5 bullets with 50° total spread, aimed, speed 9, range 13.5, size L, 30 damage.
 
@@ -542,7 +542,7 @@ data/
 |---|---|---|
 | `fan` | N bullets spread evenly across a total arc. N = 1 is a single shot. | `count`, `spread_deg` |
 | `ring` | N bullets 360°/N apart | `count`, `skip` (optional: `{consecutive, start: int or "rng"}`) |
-| `spiral` | K arms that each emit one bullet every interval, rotating as they go. Emits happen at ticks 0, e, 2e … **strictly less than** `duration_ticks` (exclusive), so `wisp_spiral` (e 4, duration 40) gives 10 emits. **Defaults:** `aim: "aimed"` (arm 0 points at the target on emit 0; the other arms are offset by 360°/K) and `start_angle_deg: 0`. `matron_tolling` and `warden_spiral` use these defaults | `arms`, `emit_interval_ticks`, `rotate_per_emit_deg`, `duration_ticks` (0 = until the phase ends) |
+| `spiral` | K arms that each emit one bullet every interval, rotating as they go. Emits happen at ticks 0, e, 2e … **strictly less than** `duration_ticks` (exclusive), so `wisp_spiral` (e 4, duration 40) gives 10 emits. **Defaults:** `aim: "aimed"` (arm 0 points at the target on emit 0 and that aim is locked; later emits do not re-aim; the other arms are offset by 360°/K) and `start_angle_deg: 0`. `matron_tolling` and `warden_spiral` use these defaults | `arms`, `emit_interval_ticks`, `rotate_per_emit_deg`, `duration_ticks` (0 = until the phase ends) |
 | `burst` | Repeats a child pattern N times | `repeats`, `interval_ticks`, `reaim` (bool), `angle_offset_per_repeat_deg`, `child` (inline pattern) |
 | `line_drop` | While the source moves, emits bullets at angles relative to its heading | `emit_interval_ticks`, `emits`, `angles_rel_heading_deg[]` |
 | `hazard` | A ground area that hurts and/or slows players inside it. Each pool is **placed at the target's position on the spawn tick**, when the telegraph starts, and doesn't move. The telegraph runs `telegraph_ticks` with no effect, then the pool is active for `duration_ticks`. Damage applies on active ticks 0, t, 2t … < duration. `warden_pools`: 20-tick (1.0 s) telegraph, then 80 ticks (4.0 s) active, 5.0 s in total, so a player who stays in it takes at most 8 hits | `shape` (`circle` or `cell`), `radius`, `placement` (`under_targets`), `max_targets`, `telegraph_ticks`, `duration_ticks`, `tick_interval_ticks`, `damage_key`, `slow_pct` |
@@ -555,7 +555,7 @@ data/
 - `speed`, `range`, `size`, `damage_key`
 - `aim`: `aimed` (at the target), `fixed` (absolute), or `heading` (the source's facing)
 - `start_angle_deg`
-- **Per-volley angle:** `rotate_per_fire_deg` adds k × value on volley k. `angle_offset_cycle_deg[]` adds `list[k mod len]` on volley k. Use one or the other.
+- **Per-volley angle:** `rotate_per_fire_deg` adds k × value on volley k, where k is that pattern's own fire count, not the enemy's shared volley count. So `lantern_ring` and `warden_wickring` step once per their own volley, even when the enemy also fires other patterns. `angle_offset_cycle_deg[]` adds `list[k mod len]` on volley k of that pattern. Use one or the other.
 - `trigger`:
   - `timer`: from an AI loop or a phase loop
   - `ai_step`: fired by an AI `fire` step
