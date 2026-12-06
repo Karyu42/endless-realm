@@ -455,6 +455,28 @@ func _reject_class_apply(class_id: String) -> bool:
 	return true
 
 
+## Cooldown length used for snapshots, evicted-token starts, and class-change
+## arrivals: the class's ability `cooldown_ticks` from the data pack, or 0.
+func ability_cooldown_max_for(class_id: String) -> int:
+	if _catalog == null or class_id == "":
+		return 0
+	var cdef: ClassDef = _catalog.class_def(class_id)
+	if cdef == null or cdef.ability_id == "":
+		return 0
+	var adef: AbilityDef = _catalog.ability(cdef.ability_id)
+	return adef.cooldown_ticks if adef != null else 0
+
+
+## A class the sim may apply, or "" if the catalog has none enabled.
+func _default_enabled_class_id() -> String:
+	if _catalog != null and _catalog.class_is_enabled(LobbyHost.DEFAULT_CLASS_ID):
+		return LobbyHost.DEFAULT_CLASS_ID
+	if _catalog == null:
+		return ""
+	var ids: Array = _catalog.pickable_class_ids()
+	return String(ids[0]) if not ids.is_empty() else ""
+
+
 ## True when a fresh add_player / _make_player must be refused because the
 ## caller explicitly set an unknown or empty class. Omitting class is not
 ## a refusal.
@@ -2109,8 +2131,16 @@ func apply_carried_player(carry: PlayerCarry, x: float, y: float) -> void:
 	var p: SimPlayerState = _players.get(carry.player_id, null) as SimPlayerState
 	if p == null:
 		return
-	if carry.class_id != "":
-		_set_player_class_on(p, carry.class_id, false)
+	var class_id := String(carry.class_id)
+	var ability: PlayerAbilityState = carry.ability
+	# A carried class that is not enabled is not applied. Fall back to the
+	# default rather than leaving the body with no class, and do not copy
+	# the carried ability state for that class.
+	if class_id != "" and _reject_class_apply(class_id):
+		class_id = _default_enabled_class_id()
+		ability = null
+	if class_id != "":
+		_set_player_class_on(p, class_id, false)
 	p.level = _clamp_loaded_level(carry.level)
 	p.xp_tenths = carry.xp_tenths
 	p.pending_glint = carry.pending_glint
@@ -2122,17 +2152,17 @@ func apply_carried_player(carry: PlayerCarry, x: float, y: float) -> void:
 		p.inventory = carry.inventory
 	_recompute_player_stats(p, false)
 	p.hp = clampi(carry.hp, 0, _current_max_hp(p))
-	if carry.ability != null:
+	if ability != null:
 		var st := _ability_of(p.id)
-		st.class_def = carry.ability.class_def
-		st.ability_def = carry.ability.ability_def
-		st.focus = carry.ability.focus
-		st.cooldown_ticks = carry.ability.cooldown_ticks
-		st.cast_lock_ticks = carry.ability.cast_lock_ticks
-		st.ward_ticks = carry.ability.ward_ticks
-		st.invuln_ticks = carry.ability.invuln_ticks
-		st.last_ability_seq = carry.ability.last_ability_seq
-		st.ally_ability_heals = carry.ability.ally_ability_heals
+		st.class_def = ability.class_def
+		st.ability_def = ability.ability_def
+		st.focus = ability.focus
+		st.cooldown_ticks = ability.cooldown_ticks
+		st.cast_lock_ticks = ability.cast_lock_ticks
+		st.ward_ticks = ability.ward_ticks
+		st.invuln_ticks = ability.invuln_ticks
+		st.last_ability_seq = ability.last_ability_seq
+		st.ally_ability_heals = ability.ally_ability_heals
 		st.reseed(_world_seed, p.id)
 	_remember_entry_persistent(p)
 	_seed_activity(p)
