@@ -276,6 +276,36 @@ func test_a_pool_in_a_reset_dungeon_room_goes() -> void:
 	assert_null(_pool(sim))
 
 
+func test_a_pool_survives_a_wilds_pack_reset() -> void:
+	# GD ruling for #155: player-owned effects are not touched by a pack reset.
+	var sim := _sim()
+	var def := _walker(2.5)
+	def.aggro_radius = 8.0
+	def.deaggro_radius = 12.0
+	def.leash = 16.0
+	var eid: int = sim.spawn_enemy_from_def(def, 0.0, 0.0)
+	_cast(sim, 1)
+	sim.step()
+	assert_eq(sim.enemy_target_id(eid), 1, "aggroed")
+	var pool := _pool(sim)
+	assert_not_null(pool)
+	var at := Vector2(pool.x, pool.y)
+	var cd: int = sim.ability_cooldown_ticks(1)
+	var foc: float = sim.focus(1)
+	sim.place_player(1, 30.0, 0.0)
+	sim.step()
+	assert_eq(sim.enemy_target_id(eid), 0, "the pack reset fired")
+	assert_eq(sim._slag_pools.size(), 1, "the reset leaves the pools alone")
+	var after := _pool(sim)
+	assert_not_null(after, "the pool is still there")
+	assert_almost_eq(after.x, at.x, 1e-9)
+	assert_almost_eq(after.y, at.y, 1e-9)
+	assert_gt(sim.ability_cooldown_ticks(1), 100, "cooldown is still running")
+	assert_lt(sim.focus(1), 90.0, "Focus stays spent")
+	assert_eq(cd, sim.ability_cooldown_ticks(1) + 1)
+	assert_true(after.is_active_at(sim.tick()))
+
+
 # --- cast rules -----------------------------------------------------------------
 
 func test_in_the_hearth_it_spends_focus_and_cooldown_and_places_nothing() -> void:
