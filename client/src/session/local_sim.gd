@@ -946,6 +946,9 @@ func _spawn_projectile(p: SimPlayerState, sim_tick: int) -> void:
 	if weapon != null and weapon.type == WeaponDef.TYPE_RETURNING_DISC:
 		_spawn_disc(p, sim_tick, dir, weapon)
 		return
+	if weapon != null and weapon.type == WeaponDef.TYPE_ARC_SWEEP:
+		_swing_arc(p, sim_tick, dir, weapon)
+		return
 	var shot := SimProjectile.new()
 	shot.id = _alloc_id()
 	shot.owner_id = p.id
@@ -1000,6 +1003,42 @@ func _spawn_disc(p: SimPlayerState, sim_tick: int, dir: SimVec2, weapon: WeaponD
 	d.pos_tick = sim_tick
 	d.fired_from_outside_arena = _is_outside_boss_arena(p.x, p.y)
 	_projectiles.append(d)
+
+
+## classes-2.md §4.1: one instant swing per volley, on the fire tick after the
+## player's movement. A sector on the aim hits every enemy in it, once each, no
+## cap, if the segment from the caster to the enemy's center crosses no wall or
+## closed door. It hits no bullet and no ally. The 3-tick arc animation is
+## client-only (C2-G6). Enemies are read where they stand at the start of the
+## tick, so what the player saw is what the swing hits. The pre-seal boss rule
+## (a shooter outside the arena) applies like it does to a shot.
+func _swing_arc(p: SimPlayerState, sim_tick: int, dir: SimVec2, weapon: WeaponDef) -> void:
+	var aim: float = atan2(dir.y, dir.x)
+	var outside: bool = _is_outside_boss_arena(p.x, p.y)
+	# Gear tier is not wired into LocalSim damage yet (T = 0), as for the disc.
+	var dmg: int = maxi(1, SimScaling.div_half_up(_scaling.weapon_damage_hundredths(weapon.base_damage, 0), 100))
+	var count: int = _enemies.size()
+	for i in range(count):
+		var e: EnemyState = _enemies[i]
+		if not e.alive or e.invulnerable:
+			continue
+		if e.is_boss() and e.seal_tick < 0 and outside:
+			continue
+		if not ArcSweep.hits(p.x, p.y, aim, weapon.radius, weapon.arc_deg, e.x, e.y, e.radius()):
+			continue
+		if weapon.line_of_sight and not _sight_is_clear(p.x, p.y, e.x, e.y):
+			continue
+		_hurt_enemy(e, dmg, p.id, sim_tick)
+
+
+## True when the segment crosses no blocked tile, no sealed arena doorway and no
+## sanctum door. The same clips the walking code uses.
+func _sight_is_clear(x0: float, y0: float, x1: float, y1: float) -> bool:
+	if _clip_blocked_tiles_t(x0, y0, x1, y1, 1.0) < 1.0:
+		return false
+	if _clip_arena_seal_t(x0, y0, x1, y1, 1.0) < 1.0:
+		return false
+	return _clip_sanctum_door_t(x0, y0, x1, y1, 1.0) >= 1.0
 
 
 ## Immediate position / hp write for tests. Creates a player if needed
