@@ -516,8 +516,6 @@ def check_dungeon_doc(doc, stem, enemy_ids):
 # waiting on the claim named here. An id in this set may be unresolved; any other roster or elite
 # id must resolve (§7 test 5). Remove an id once its row lands: it then resolves like the rest.
 WILDS_ENEMY_IDS_PENDING = frozenset({
-    # G-OW1 (client/ow-enemies, #158)
-    "brine_skitter", "undertow_hulk", "briarhorn_stag", "gravelamp_sexton",
     # dungeon-2 GE-6 (client/orrery-trash, #155)
     "lumen_eel", "mirror_cantor", "gearclaw_crab", "spyglass_sentry", "glasswater_seer",
 })
