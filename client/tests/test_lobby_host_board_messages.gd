@@ -154,3 +154,69 @@ func test_join_instance_and_open_portal_stay_refused() -> void:
 	r.ws.send(open.to_bytes())
 	assert_true(_pump(r, func() -> bool: return r.error_code == PB.ErrorCode.COMMAND_NOT_ALLOWED))
 	assert_eq(_host._live_board_portal_count(), 0)
+
+
+## Occupies every floor slot with a board entrance whose lifetime has ended
+## but whose instance is still live, so the slot stays taken.
+func _fill_board_with_live_instances() -> Array:
+	var recs: Array = []
+	for slot in range(_host._board_slot_count()):
+		var portal := PortalSnapshot.new()
+		portal.id = _host.hearth.sim._alloc_id()
+		var at: Vector2 = _host._board_slot_position(slot)
+		portal.x = at.x
+		portal.y = at.y
+		portal.radius = LobbyHost.BOARD_ENTRANCE_RADIUS
+		portal.kind = PortalSnapshot.KIND_ENTER
+		portal.dungeon_id = VAULT
+		portal.m100 = 100
+		portal.base_level = 10
+		portal.content_level = 10
+		_host.hearth.sim.add_portal(portal)
+		_host._sync_portal_records()
+		var rec: LobbyHost.PortalRecord = _host._record_for(_host.hearth, portal.id)
+		rec.is_board = true
+		rec.board_slot = slot
+		rec.created_tick = _host.tick - _host._entrance_lifetime_ticks(rec) - 5
+		var inst := LobbyHost.HostInstance.new()
+		inst.index = 2000 + slot
+		rec.instance = inst
+		recs.append(rec)
+	return recs
+
+
+func _listed_portals() -> Array:
+	var msg = PB.ServerMessage.new()
+	assert_eq(msg.from_bytes(_host._encode_board_portal_list()), PB.PB_ERR.NO_ERRORS)
+	assert_true(msg.has_board_portal_list())
+	return msg.get_board_portal_list().get_portals()
+
+
+func test_a_full_board_lists_held_entrances_and_refuses_a_new_open() -> void:
+	_host = _started()
+	var r := _connect_remote()
+	_stand_at_board(r.player_id)
+	var recs: Array = _fill_board_with_live_instances()
+	# Held slots survive a prune after the entrance lifetime.
+	_host._prune_board_portals()
+	var listed: Array = _listed_portals()
+	assert_eq(listed.size(), recs.size(), "every held entrance is in the list")
+	for entry in listed:
+		assert_false(entry.get_found())
+		assert_true(entry.get_closed(), "new admissions ended; the entrance remains for its instance")
+		assert_gt(entry.get_instance(), 0)
+	var refused: Array = _host.open_board_portal(r.player_id, VAULT, 100)
+	assert_eq(int(refused[0]), PB.ErrorCode.INSTANCE_FULL, "a new open is refused while every slot is held")
+	# Closing one instance frees its slot; the entrance leaves the list.
+	var freed: LobbyHost.PortalRecord = recs[0]
+	var freed_id: int = freed.portal_id
+	freed.closed = true
+	freed.instance = null
+	_host._prune_board_portals()
+	var after: Array = _listed_portals()
+	assert_eq(after.size(), recs.size() - 1)
+	for entry in after:
+		assert_ne(entry.get_portal_id(), freed_id)
+	var opened: Array = _host.open_board_portal(r.player_id, VAULT, 100)
+	assert_eq(int(opened[0]), 0, "a new entrance can take the freed slot")
+	assert_ne(int(opened[2]), freed_id)
