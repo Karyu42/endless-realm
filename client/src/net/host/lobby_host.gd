@@ -464,6 +464,7 @@ func _init(config: SimConfig = null) -> void:
 	catalog = DataCatalog.load_default()
 	ledger = HostLedger.new(catalog)
 	sim = LocalSim.new(_config, 0.0, 0.0, catalog)
+	sim.drop_roll_seed = _new_drop_roll_seed()
 	# LocalSim starts with a solo player 1; the host owns the roster, so
 	# drop it at the first step unless a host player 1 joins first.
 	sim.remove_player(1)
@@ -492,6 +493,15 @@ func _configure_sim() -> void:
 		var gate := sim.portal_by_id(_wilds_gate_id)
 		gate.x = arena_size * 0.5
 		gate.y = arena_size - GATE_RADIUS
+
+
+## Host-side seed for drop rolls. Not sent to clients. Stable for the life of this host.
+func _new_drop_roll_seed() -> int:
+	var raw := Crypto.new().generate_random_bytes(8)
+	if raw.size() < 8:
+		return 1
+	var n: int = raw.decode_s64(0)
+	return n if n != 0 else 1
 
 
 ## A permanent safe zone, separate from both the Wilds and dungeon slices.
@@ -693,6 +703,24 @@ func _prune_board_portals() -> void:
 		rec.board_slot = -1
 		if rec.instance == null:
 			_portal_records.erase(key)
+
+
+## Drop expired found entrances that no longer have a live instance, so they
+## leave the overworld and the open-portal list.
+func _prune_found_portals() -> void:
+	var drop: Array = []
+	for key in _portal_records.keys():
+		var rec: PortalRecord = _portal_records[key]
+		if not rec.found or rec.instance != null:
+			continue
+		if tick < rec.created_tick + _entrance_lifetime_ticks(rec):
+			continue
+		drop.append(key)
+	for key in drop:
+		var rec: PortalRecord = _portal_records[key]
+		if rec.source != null and rec.source.sim != null:
+			rec.source.sim.remove_portal(rec.portal_id)
+		_portal_records.erase(key)
 
 
 ## vision §6.1 rule 10: one still-open board portal per player, plus the
@@ -2482,6 +2510,7 @@ func _drop_player(c: HostConn) -> void:
 ## [owner, host_spawn_tick, x, y, angle].
 func _step_sim() -> Array[PackedFloat64Array]:
 	_prune_board_portals()
+	_prune_found_portals()
 	_sync_portal_records()
 	for p in players:
 		if p.is_unplaced() or p.instance == null:

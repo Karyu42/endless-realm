@@ -62,6 +62,8 @@ const PLAYER_DAMAGE_REFUSAL_LOG_CAP: int = 64
 var _config: SimConfig
 var _catalog: DataCatalog
 var _world_seed: int = 1
+## Host-side seed for drop rolls. Not sent to clients.
+var drop_roll_seed: int = 0
 var _tick: int = 0
 ## Default / solo viewer id (player 1 is spawned in _init).
 var _player_id: int = 1
@@ -2214,7 +2216,9 @@ func _domain_seed(entity_id: int, tick: int, domain: int) -> int:
 ## Load packed Wilds elites and spawn the starting set. The Hearth, a dungeon
 ## instance and the practice yard must not call this.
 func configure_wilds_elites(reserved_top: int = 0) -> void:
-	_wilds_elites.clear()
+	# start() calls this again after _init; drop the previous set first so
+	# living elites are not left untracked beside a second spawn.
+	_despawn_configured_wilds_elites()
 	_wilds_reserved_id = reserved_top
 	if _catalog == null:
 		return
@@ -2227,7 +2231,23 @@ func configure_wilds_elites(reserved_top: int = 0) -> void:
 			"generation": 0,
 		}
 		_wilds_elites.append(row)
-		_spawn_wilds_elite(row, 0, false)
+		var cap: int = int(src.get("alive", 1))
+		for _i in range(maxi(cap, 0)):
+			_spawn_wilds_elite(row, 0, false)
+
+
+func _despawn_configured_wilds_elites() -> void:
+	var drop: Dictionary = {}
+	for row in _wilds_elites:
+		for eid in row.get("alive_ids", []):
+			drop[int(eid)] = true
+	if not drop.is_empty():
+		var kept: Array[EnemyState] = []
+		for e in _enemies:
+			if not drop.has(e.id):
+				kept.append(e)
+		_enemies = kept
+	_wilds_elites.clear()
 
 
 func _alloc_wilds_id() -> int:
@@ -2246,11 +2266,12 @@ static func wilds_content_level(r: float) -> int:
 
 
 ## Seeded found-portal roll: true when the draw is below chance_pct (0–100).
-static func found_portal_drops(world_seed: int, entity_id: int, death_tick: int, chance_pct: int) -> bool:
+## drop_roll_seed is a host-side seed for drop rolls.
+static func found_portal_drops(world_seed: int, entity_id: int, death_tick: int, chance_pct: int, drop_roll_seed: int = 0) -> bool:
 	if chance_pct <= 0:
 		return false
 	var initstate: int = world_seed * -7046029254386353131 + entity_id * -4658895280553007687 + death_tick * -7723592293110705685
-	initstate = initstate * -7046029254386353131 + 0 * -4658895280553007687 + WILDS_PORTAL_SEED_DOMAIN * -7723592293110705685
+	initstate = initstate * -7046029254386353131 + drop_roll_seed * -4658895280553007687 + WILDS_PORTAL_SEED_DOMAIN * -7723592293110705685
 	var rng := PCG32.new(initstate, 1)
 	return int(rng.uint32() % 100) < chance_pct
 
@@ -2345,7 +2366,7 @@ func _maybe_drop_found_portal(e: EnemyState, src: Dictionary, sim_tick: int) -> 
 	if not src.has("found_portal_chance") or not src.has("found_portal_dungeon"):
 		return  # fail closed: no implicit dungeon
 	var chance_pct: int = SimScaling.round_half_up(float(src["found_portal_chance"]) * 100.0)
-	if not found_portal_drops(_world_seed, e.id, sim_tick, chance_pct):
+	if not found_portal_drops(_world_seed, e.id, sim_tick, chance_pct, drop_roll_seed):
 		return
 	var dungeon_id := String(src["found_portal_dungeon"])
 	if dungeon_id == "" or _catalog == null:

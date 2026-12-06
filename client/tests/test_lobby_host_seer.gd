@@ -62,6 +62,23 @@ func _lair_level(r: float) -> int:
 	return LocalSim.wilds_content_level(r)
 
 
+func _elite_ids(enemy_id: String) -> Array:
+	var ids: Array = []
+	for row in _host.sim._wilds_elites:
+		if String((row["src"] as Dictionary).get("enemy_id", "")) != enemy_id:
+			continue
+		for eid in row["alive_ids"]:
+			ids.append(int(eid))
+	return ids
+
+
+func _elite_alive_cap(enemy_id: String) -> int:
+	for row in _host.catalog.wilds_elites:
+		if String(row.get("enemy_id", "")) == enemy_id:
+			return int(row.get("alive", 1))
+	return 0
+
+
 func test_content_level_matches_the_lair_ring() -> void:
 	assert_eq(_lair_level(5.0), 20)
 	assert_eq(_lair_level(15.0), 18)
@@ -106,6 +123,12 @@ func test_found_portal_roll_is_deterministic() -> void:
 	assert_lt(hits, 50, "about 15% of draws should hit")
 	assert_false(LocalSim.found_portal_drops(1, 7, 11, 0))
 	assert_false(LocalSim.found_portal_drops(1, 7, 11, -1))
+	var seed_changed := false
+	for seed in range(1, 401):
+		if LocalSim.found_portal_drops(seed, 7, 11, 15, 0) != LocalSim.found_portal_drops(seed, 7, 11, 15, 99):
+			seed_changed = true
+			break
+	assert_true(seed_changed, "a host-side seed for drop rolls changes the draw")
 
 
 func test_found_portal_is_the_orrery_at_e20_with_no_opener() -> void:
@@ -348,3 +371,32 @@ func test_board_list_leaves_found_unset_on_a_board_entrance() -> void:
 	# Found drops stay in the Wilds / open-portal list, not on the board list.
 	for entry in entries:
 		assert_ne(int(entry.get_portal_id()), dropped.id)
+
+func test_start_spawns_each_elite_once() -> void:
+	_host = _new_host()
+	assert_eq(_elite_ids("glasswater_seer").size(), 1, "one Seer after init")
+	assert_eq(_elite_ids("briarhorn_stag").size(), _elite_alive_cap("briarhorn_stag"))
+	assert_eq(_host.start(), OK)
+	assert_eq(_elite_ids("glasswater_seer").size(), 1, "start does not spawn a second Seer")
+	assert_eq(_elite_ids("briarhorn_stag").size(), _elite_alive_cap("briarhorn_stag"), "start does not double the Stags")
+	for row in _host.catalog.wilds_elites:
+		var eid: String = String(row.get("enemy_id", ""))
+		if eid == "" or _host.catalog.enemy(eid) == null:
+			continue
+		assert_eq(_elite_ids(eid).size(), int(row.get("alive", 1)), "start leaves the packed living count for %s" % eid)
+
+
+func test_expired_found_portals_are_pruned() -> void:
+	var dropped := _drop_found_portal()
+	var rec: LobbyHost.PortalRecord = _host._record_for(_host.instances[0], dropped.id)
+	assert_not_null(_host.sim.portal_by_id(dropped.id))
+	rec.created_tick = _host.tick - LobbyHost.ENTRANCE_LIFETIME_TICKS
+	_host._prune_found_portals()
+	assert_eq(_host.sim.portal_by_id(dropped.id), null, "the expired found portal leaves the Wilds")
+	assert_false(_host._portal_records.has(_host._portal_key(_host.instances[0], dropped.id)))
+	var a := _host.add_local_player()
+	_host.run_tick()
+	var list_msg = PB.ServerMessage.new()
+	assert_eq(list_msg.from_bytes(_host._encode_instance_list(_host._find_player(a))), PB.PB_ERR.NO_ERRORS)
+	for info in list_msg.get_instance_list().get_instances():
+		assert_false(info.get_found() and info.get_dungeon_id() == ORRERY, "the open-portal list drops the expired entrance")

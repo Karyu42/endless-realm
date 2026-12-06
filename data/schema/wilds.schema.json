@@ -324,6 +324,16 @@
           "minLength": 1,
           "description": "Dungeon id the found entrance opens. Required when found_portal_chance is set."
         }
+      },
+      "if": {
+        "required": [
+          "found_portal_chance"
+        ]
+      },
+      "then": {
+        "required": [
+          "found_portal_dungeon"
+        ]
       }
     }
   }

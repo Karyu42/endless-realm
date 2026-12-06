@@ -517,7 +517,7 @@ def check_dungeon_doc(doc, stem, enemy_ids):
 # id must resolve (§7 test 5). Remove an id once its row lands: it then resolves like the rest.
 WILDS_ENEMY_IDS_PENDING = frozenset({
     # dungeon-2 GE-6 (client/orrery-trash, #155)
-    "lumen_eel", "mirror_cantor", "gearclaw_crab", "spyglass_sentry", "glasswater_seer",
+    "lumen_eel", "mirror_cantor", "gearclaw_crab", "spyglass_sentry",
 })
 
 
@@ -526,8 +526,8 @@ def wilds_ring_level(r):
     return max(1, min(20, 20 - int(r // 6)))
 
 
-def check_wilds_doc(doc, enemy_ranks, pending=frozenset(), where="wilds.json"):
-    """Messages for wilds.json: ring geometry, roster weights, enemy ids, and elite lairs."""
+def check_wilds_doc(doc, enemy_ranks, pending=frozenset(), dungeon_ids=None, where="wilds.json"):
+    """Messages for wilds.json: ring geometry, roster weights, enemy ids, elite lairs, and found portals."""
     msgs = []
     reach = doc.get("reach") or {}
     radius = float(reach.get("radius", 0.0))
@@ -631,6 +631,21 @@ def check_wilds_doc(doc, enemy_ranks, pending=frozenset(), where="wilds.json"):
                 msgs.append(
                     f"{where}: elite {eid!r} lair [{i}] is within {free} tiles of the gate"
                 )
+        if "found_portal_chance" in e:
+            if "found_portal_dungeon" not in e:
+                msgs.append(
+                    f"{where}: elite {eid!r} has found_portal_chance but no found_portal_dungeon"
+                )
+            else:
+                did = e["found_portal_dungeon"]
+                if not isinstance(did, str) or did == "":
+                    msgs.append(
+                        f"{where}: elite {eid!r} found_portal_dungeon must be a non-empty string"
+                    )
+                elif dungeon_ids is not None and did not in dungeon_ids:
+                    msgs.append(
+                        f"{where}: elite {eid!r} found_portal_dungeon {did!r} does not name a file in data/dungeons/"
+                    )
     return msgs
 
 
@@ -837,7 +852,7 @@ if wilds_path.exists() and enemy_ids:
         if isinstance(e, dict) and e.get("id")
     }
     _wilds = json.loads(wilds_path.read_text(encoding="utf-8"))
-    for m in check_wilds_doc(_wilds, _ranks, WILDS_ENEMY_IDS_PENDING):
+    for m in check_wilds_doc(_wilds, _ranks, WILDS_ENEMY_IDS_PENDING, set(dungeon_docs)):
         err(m)
     _used = {
         m.get("enemy_id")
@@ -903,7 +918,8 @@ if wilds_path.exists():
         if isinstance(e, dict) and e.get("id")
     }
     _all.update({i: ("elite" if i in _elite_ids else "normal") for i in WILDS_ENEMY_IDS_PENDING})
-    if check_wilds_doc(_w, _all) != []:
+    _dungeon_ids = set(dungeon_docs) if "dungeon_docs" in globals() else set()
+    if check_wilds_doc(_w, _all, dungeon_ids=_dungeon_ids) != []:
         err("check_wilds_doc rejected the shipped wilds.json with every id known")
     _w = _wilds_ok()
     _w["biomes"][0]["rings"][0]["roster"][0]["w"] = 59
@@ -946,6 +962,16 @@ if wilds_path.exists():
     _w["elites"].append(json.loads(json.dumps(_w["elites"][0])))
     if not any("listed twice" in m for m in check_wilds_doc(_w, _all)):
         err("check_wilds_doc accepted a duplicate elite")
+    _w = _wilds_ok()
+    _seer = next(e for e in _w["elites"] if e.get("enemy_id") == "glasswater_seer")
+    del _seer["found_portal_dungeon"]
+    if not any("no found_portal_dungeon" in m for m in check_wilds_doc(_w, _all, dungeon_ids=_dungeon_ids)):
+        err("check_wilds_doc accepted a portal-dropping elite with no found_portal_dungeon")
+    _w = _wilds_ok()
+    _seer = next(e for e in _w["elites"] if e.get("enemy_id") == "glasswater_seer")
+    _seer["found_portal_dungeon"] = "nowhere"
+    if not any("nowhere" in m for m in check_wilds_doc(_w, _all, dungeon_ids=_dungeon_ids)):
+        err("check_wilds_doc accepted a found_portal_dungeon that does not name a dungeon file")
     _real_ranks = {
         str(e.get("id")): str(e.get("rank", "normal"))
         for e in (enemies_doc.get("enemies") if "enemies_doc" in globals() else None) or []
