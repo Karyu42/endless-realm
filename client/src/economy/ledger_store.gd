@@ -3,8 +3,10 @@ extends RefCounted
 ## Reference ledger store: balances, item rows, the double-entry log and
 ## idempotency records. One `apply` is one all-or-nothing transaction: every
 ## check runs against staged copies and the store is only touched at the
-## final commit step. The SQLite backend (docs/tech/ledger-schema.sql) has
-## the same contract (one BEGIN IMMEDIATE transaction per `apply`).
+## final commit step. SqliteLedgerStore (docs/tech/ledger-schema.sql) extends
+## this class: it keeps the same in-memory view and writes each `apply`
+## through `_persist` as one BEGIN IMMEDIATE transaction before the view
+## changes. This in-memory store stays the one the tests use.
 ## All amounts are int64; there is no float anywhere in this file.
 
 const OK: int = 0
@@ -38,6 +40,9 @@ var wallets: Dictionary = {}  # "profile|mode" -> {frozen: bool, version: int}
 var items: Dictionary = {}  # item_uid -> {owner, mode, slot, base_id, tier, frozen, state}
 var txs: Array[Dictionary] = []
 var idem: Dictionary = {}  # idempotency key -> {payload, result}
+## false once the backing storage failed or could not be opened. An
+## unavailable store refuses every change and the host refuses ledger commands.
+var available: bool = true
 ## Test hook: return true from fault_hook.call("before_commit") to abort.
 var fault_hook: Callable = Callable()
 var _next_tx: int = 1
@@ -65,26 +70,49 @@ static func account_key(e: Dictionary) -> String:
 
 
 func ensure_wallet(profile: String, mode: String) -> void:
-	if not valid_mode(mode) or not valid_profile(profile):
+	if not available or not valid_mode(mode) or not valid_profile(profile):
 		return
 	var wid: String = wallet_id(profile, mode)
 	if not wallets.has(wid):
+		if not _persist_wallet(profile, mode, false):
+			return
 		wallets[wid] = {"frozen": false, "version": 0}
 
 
 func set_wallet_frozen(profile: String, mode: String, frozen: bool) -> void:
 	ensure_wallet(profile, mode)
-	wallets[wallet_id(profile, mode)]["frozen"] = frozen
+	var wid: String = wallet_id(profile, mode)
+	if wallets.has(wid) and _persist_wallet(profile, mode, frozen):
+		wallets[wid]["frozen"] = frozen
 
 
 func set_item_frozen(uid: String, frozen: bool) -> void:
-	if items.has(uid):
+	if items.has(uid) and _persist_item_flag(uid, "frozen", frozen):
 		items[uid]["frozen"] = frozen
 
 
 func set_item_equipped(uid: String, equipped: bool) -> void:
-	if items.has(uid):
+	if items.has(uid) and _persist_item_flag(uid, "equipped", equipped):
 		items[uid]["equipped"] = equipped
+
+
+## Storage hooks. The in-memory store has nothing to write; a backing store
+## returns false (and marks itself unavailable if its state is unknown) when
+## the write did not happen, and the view is then left unchanged.
+func _persist_wallet(_profile: String, _mode: String, _frozen: bool) -> bool:
+	return true
+
+
+func _persist_item_flag(_uid: String, _flag: String, _value: bool) -> bool:
+	return true
+
+
+## Writes one staged transaction. Called after every check passed and before
+## the in-memory view changes; returns OK or FAULT. `staged` maps account key
+## -> new balance, `staged_items` item uid -> new row, `touched` is the set of
+## wallet ids whose version rises.
+func _persist(_tx: Dictionary, _tx_id: String, _entries: Array, _staged: Dictionary, _staged_items: Dictionary, _touched: Dictionary, _result: Dictionary) -> int:
+	return OK
 
 
 func balance_of(e: Dictionary) -> int:
@@ -104,6 +132,8 @@ func replay_of(key: String) -> Dictionary:
 ## item_ops: {op: "create", item} | {op: "set_tier", uid, expect_tier, tier}
 ##           | {op: "destroy", uid, expect_tier}.
 func apply(tx: Dictionary) -> int:
+	if not available:
+		return FAULT
 	var entries: Array = tx.get("entries", [])
 	var ops: Array = tx.get("item_ops", [])
 	if entries.size() > MAX_ENTRIES or ops.size() > MAX_ITEM_OPS:
@@ -200,14 +230,20 @@ func apply(tx: Dictionary) -> int:
 		staged_items[uid2] = row
 	if fault_hook.is_valid() and bool(fault_hook.call("before_commit")):
 		return FAULT
-	# Commit: the only place the store changes.
+	var tx_id: String = "tx-%d" % _next_tx
+	var res: Dictionary = (tx.get("result", {}) as Dictionary).duplicate(true)
+	res["tx_id"] = tx_id
+	# Storage first: if the write fails the view is untouched.
+	var persisted: int = _persist(tx, tx_id, entries, staged, staged_items, touched_wallets, res)
+	if persisted != OK:
+		return persisted
+	# Commit: the only place the in-memory view changes.
 	for key in staged.keys():
 		balances[key] = staged[key]
 	for uid3 in staged_items.keys():
 		items[uid3] = staged_items[uid3]
 	for wid2 in touched_wallets.keys():
 		wallets[wid2]["version"] = int(wallets[wid2]["version"]) + 1
-	var tx_id: String = "tx-%d" % _next_tx
 	_next_tx += 1
 	txs.append({
 		"tx_id": tx_id,
@@ -217,8 +253,6 @@ func apply(tx: Dictionary) -> int:
 		"idem_key": String(tx.get("idem_key", "")),
 		"entries": entries.duplicate(true),
 	})
-	var res: Dictionary = (tx.get("result", {}) as Dictionary).duplicate(true)
-	res["tx_id"] = tx_id
 	idem[String(tx["idem_key"])] = {"payload": String(tx.get("payload", "")), "result": res}
 	write_count += 1
 	return OK

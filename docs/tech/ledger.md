@@ -1,8 +1,8 @@
 # Host ledger (v0.1)
 
-The in-memory `LedgerStore` in `client/src/economy/` is the current host ledger.
-The SQLite schema in `ledger-schema.sql` is the same contract; the godot-sqlite
-backend is not wired up yet.
+`LedgerStore` in `client/src/economy/` is the host ledger. It is in memory and is
+the store the tests use. `SqliteLedgerStore` keeps the same view backed by one
+SQLite file (schema in `ledger-schema.sql`); see [ledger-storage.md](ledger-storage.md).
 
 Client request ids are one id space per player session (one profile and mode
 in a given store) across every ledger command type. Reusing an id with a

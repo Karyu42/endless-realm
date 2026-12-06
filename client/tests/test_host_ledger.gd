@@ -542,6 +542,35 @@ func test_idempotency_keys_are_unambiguous() -> void:
 	assert_eq(l.balance("p", M, HostLedger.GLINT), 5)
 
 
+func test_idempotency_keys_tell_modes_apart() -> void:
+	var seen: Dictionary = {}
+	# Same profile and request id, different mode.
+	assert_ne(HostLedger.idem_key("p", "STANDARD", "r"), HostLedger.idem_key("p", "HARDCORE", "r"))
+	# The mode field is delimited like the others: moving characters between
+	# the mode and the request id changes the key.
+	assert_ne(HostLedger.idem_key("p", "a", "b|1:c"), HostLedger.idem_key("p", "a|5:b", "c"))
+	assert_ne(HostLedger.idem_key("p", "ab", "c"), HostLedger.idem_key("p", "a", "bc"))
+	assert_ne(HostLedger.idem_key("p", "", "ab"), HostLedger.idem_key("p", "a", "b"))
+	assert_ne(HostLedger.idem_key("pa", "b", "c"), HostLedger.idem_key("p", "ab", "c"))
+	# One pair per field: a key that left any single field without its own
+	# length would let one of these pairs through.
+	assert_ne(HostLedger.idem_key("x", "a", "1:b|c"), HostLedger.idem_key("x|1:a", "b", "c"))
+	assert_ne(HostLedger.idem_key("x", "a|b", "c"), HostLedger.idem_key("x", "a", "b|c"))
+	assert_ne(HostLedger.idem_key("x|a", "b", "c"), HostLedger.idem_key("x", "a|b", "c"))
+	# Every triple over a small alphabet that includes the separators gets its
+	# own key, so no field can be left without its own delimiter.
+	var parts: Array[String] = ["", "a", "b", "|", ":", "1", "a|", "1:"]
+	var triples: int = 0
+	for p in parts:
+		for m in parts:
+			for r in parts:
+				var k: String = HostLedger.idem_key(p, m, r)
+				assert_false(seen.has(k), "key collision for [%s] [%s] [%s]" % [p, m, r])
+				seen[k] = true
+				triples += 1
+	assert_eq(seen.size(), triples)
+
+
 func _store_tx(mode: String, entries: Array, ops: Array = [], key: String = "x1") -> Dictionary:
 	return {"kind": "TEST", "mode": mode, "tick": 0, "idem_key": key, "payload": key, "entries": entries, "item_ops": ops}
 

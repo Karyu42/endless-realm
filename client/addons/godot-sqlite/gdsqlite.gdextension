@@ -1,0 +1,11 @@
+; Vendored subset of godot-sqlite v4.9 (see VENDORED.md): Linux x86_64 only.
+; Other platforms are fetched with tools/ledger/fetch-godot-sqlite.sh.
+[configuration]
+
+entry_symbol = "sqlite_library_init"
+compatibility_minimum = "4.7"
+
+[libraries]
+
+linux.debug.x86_64 = "res://addons/godot-sqlite/bin/libgdsqlite.linux.template_debug.x86_64.so"
+linux.release.x86_64 = "res://addons/godot-sqlite/bin/libgdsqlite.linux.template_release.x86_64.so"
