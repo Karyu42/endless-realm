@@ -39,7 +39,13 @@ func _new_host() -> LobbyHost:
 
 
 func _seer_ids() -> Array:
-	return _host.sim.wilds_elite_ids()
+	var row := _seer_row()
+	if row.is_empty():
+		return []
+	var ids: Array = []
+	for eid in row["alive_ids"]:
+		ids.append(int(eid))
+	return ids
 
 
 func _seer() -> EnemyState:
@@ -287,7 +293,6 @@ func test_entering_a_found_portal_does_not_assign_an_opener() -> void:
 func test_hearth_board_is_clear_and_reachable() -> void:
 	_host = _new_host()
 	var board: Vector2 = LobbyHost.HEARTH_BOARD
-	assert_eq(board, Vector2(12.0, 10.0))
 	assert_gt(board.x, 0.0)
 	assert_lt(board.x, LobbyHost.HEARTH_SIZE)
 	assert_gt(board.y, 0.0)
@@ -296,13 +301,14 @@ func test_hearth_board_is_clear_and_reachable() -> void:
 	assert_gt(gate_gap, LobbyHost.GATE_RADIUS + _host.hearth.sim.scaling().interact_accept_range_tiles)
 	var arrival_gap: float = board.distance_to(LobbyHost.HEARTH_ARRIVAL)
 	assert_gt(arrival_gap, 0.0)
-	# The v0.1 Hearth has no vendor or stash fixtures yet; only the gate is placed.
-	var other := 0
+	# The board stays clear of other landmark footprints and of placed portals.
+	for row in LobbyHost.HEARTH_KEEP_CLEAR:
+		var at: Vector2 = row[0]
+		if at.is_equal_approx(board):
+			continue
+		assert_gt(board.distance_to(at), float(row[1]))
 	for portal in _host.hearth.sim.portals():
-		if portal.id != _host._hearth_gate_id:
-			other += 1
 		assert_gt(board.distance_to(Vector2(portal.x, portal.y)), portal.radius)
-	assert_eq(other, 0)
 	# The floor is open, so a player can walk from arrival to a tile inside
 	# the accept range of the board without leaving the Hearth.
 	var accept: float = _host.hearth.sim.scaling().interact_accept_range_tiles
@@ -323,3 +329,22 @@ func test_hearth_board_is_clear_and_reachable() -> void:
 	assert_true(_host.hearth.sim.scaling().in_accept_range(
 		SimConstants.interact_distance(body.x, body.y, board.x, board.y)
 	), "a player can stand in interact range of the board")
+
+
+func test_board_list_leaves_found_unset_on_a_board_entrance() -> void:
+	var dropped := _drop_found_portal()
+	assert_true(dropped.found)
+	var a := _host.add_local_player()
+	_host.run_tick()
+	_host.hearth.sim.place_player(_host._find_player(a).sim_id, LobbyHost.HEARTH_BOARD.x - 1.0, LobbyHost.HEARTH_BOARD.y)
+	var opened: Array = _host.open_board_portal(a, "hollowmere_vault", 100)
+	assert_eq(int(opened[0]), 0)
+	var msg = PB.ServerMessage.new()
+	assert_eq(msg.from_bytes(_host._encode_board_portal_list()), PB.PB_ERR.NO_ERRORS)
+	var entries: Array = msg.get_board_portal_list().get_portals()
+	assert_eq(entries.size(), 1)
+	assert_eq(int(entries[0].get_portal_id()), int(opened[2]))
+	assert_false(entries[0].get_found(), "a board-opened entrance is not a found portal")
+	# Found drops stay in the Wilds / open-portal list, not on the board list.
+	for entry in entries:
+		assert_ne(int(entry.get_portal_id()), dropped.id)

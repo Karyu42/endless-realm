@@ -297,6 +297,113 @@
         "type": "chase_hover",
         "on_death_pattern": "wick_burst"
       }
+    },
+    {
+      "id": "brine_skitter",
+      "name": "Brine Skitter",
+      "rank": "normal",
+      "base": {
+        "hp": 50,
+        "ward": 0,
+        "contact": 8,
+        "damage": {
+          "spit": 9
+        }
+      },
+      "move_speed": 4.0,
+      "radius": 0.3,
+      "aggro_radius": 8.0,
+      "deaggro_radius": 12.0,
+      "leash": 16.0,
+      "ai": {
+        "type": "chase_hover",
+        "pattern": "skitter_spit",
+        "fire_interval_ticks": 28
+      },
+      "hover_radius": 2.5,
+      "strafe_switch_ticks": 30,
+      "wander_speed": 1.5
+    },
+    {
+      "id": "undertow_hulk",
+      "name": "Undertow Hulk",
+      "rank": "normal",
+      "base": {
+        "hp": 240,
+        "ward": 12,
+        "contact": 30,
+        "damage": {
+          "surge": 22
+        }
+      },
+      "move_speed": 1.0,
+      "radius": 0.65,
+      "aggro_radius": 8.0,
+      "deaggro_radius": 12.0,
+      "leash": 16.0,
+      "ai": {
+        "type": "chase_hover",
+        "pattern": "hulk_surge",
+        "fire_interval_ticks": 50
+      },
+      "hover_radius": 4.0,
+      "strafe_switch_ticks": 60
+    },
+    {
+      "id": "briarhorn_stag",
+      "name": "Briarhorn Stag",
+      "rank": "elite",
+      "base": {
+        "hp": 1400,
+        "ward": 10,
+        "contact": 28,
+        "damage": {
+          "antlers": 20,
+          "hoofbeat": 22
+        }
+      },
+      "move_speed": 1.8,
+      "radius": 0.8,
+      "aggro_radius": 12.0,
+      "deaggro_radius": 20.0,
+      "leash": 16.0,
+      "ai": {
+        "type": "chase_hover",
+        "pattern": "stag_antlers",
+        "alt_pattern": "stag_hoofbeat",
+        "alt_every_cycles": 3,
+        "fire_interval_ticks": 36
+      },
+      "hover_radius": 5.0,
+      "strafe_switch_ticks": 40
+    },
+    {
+      "id": "gravelamp_sexton",
+      "name": "Gravelamp Sexton",
+      "rank": "elite",
+      "base": {
+        "hp": 1450,
+        "ward": 12,
+        "contact": 30,
+        "damage": {
+          "embers": 16,
+          "toll": 22
+        }
+      },
+      "move_speed": 1.4,
+      "radius": 0.85,
+      "aggro_radius": 12.0,
+      "deaggro_radius": 20.0,
+      "leash": 16.0,
+      "ai": {
+        "type": "chase_hover",
+        "pattern": "sexton_embers",
+        "alt_pattern": "sexton_toll",
+        "alt_every_cycles": 2,
+        "fire_interval_ticks": 50
+      },
+      "hover_radius": 5.0,
+      "strafe_switch_ticks": 40
     }
   ]
 }

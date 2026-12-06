@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://endless-realm.local/schema/weapons.schema.json",
+  "title": "Endless Realm class weapons (classes-2.md section 9; first rows for the two new classes)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["weapons"],
+  "properties": {
+    "weapons": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "allOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "name", "class_id", "type", "base_damage"],
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "name": { "type": "string", "minLength": 1 },
+              "class_id": { "type": "string", "minLength": 1 },
+              "type": { "enum": ["returning_disc", "arc_sweep"] },
+              "base_damage": { "type": "integer", "minimum": 1, "description": "classBase in weapon damage = classBase x g(T). Must equal loot.json weapons[class_id].base_damage." },
+              "speed": { "type": "number", "exclusiveMinimum": 0, "description": "returning_disc: tiles/s, both legs." },
+              "out_range": { "type": "number", "exclusiveMinimum": 0, "description": "returning_disc: outbound range in tiles." },
+              "size": { "enum": ["S", "M", "L"], "description": "returning_disc: hit size, as pattern sizes." },
+              "pierce": { "enum": ["all"], "description": "returning_disc: the disc pierces every enemy." },
+              "max_hits_per_leg": { "type": "integer", "minimum": 1 },
+              "return_catch_radius": { "type": "number", "exclusiveMinimum": 0 },
+              "max_life_ticks": { "type": "integer", "minimum": 1 },
+              "radius": { "type": "number", "exclusiveMinimum": 0, "description": "arc_sweep: sector radius in tiles." },
+              "arc_deg": { "type": "number", "exclusiveMinimum": 0, "maximum": 360, "description": "arc_sweep: total sector angle." },
+              "line_of_sight": { "type": "boolean" },
+              "swing_visual_ticks": { "type": "integer", "minimum": 0, "description": "arc_sweep: client-only animation length." }
+            }
+          },
+          {
+            "if": { "type": "object", "properties": { "type": { "const": "returning_disc" } }, "required": ["type"] },
+            "then": {
+              "required": ["speed", "out_range", "size", "pierce", "max_hits_per_leg", "return_catch_radius", "max_life_ticks"],
+              "not": { "anyOf": [ { "required": ["radius"] }, { "required": ["arc_deg"] }, { "required": ["line_of_sight"] }, { "required": ["swing_visual_ticks"] } ] }
+            }
+          },
+          {
+            "if": { "type": "object", "properties": { "type": { "const": "arc_sweep" } }, "required": ["type"] },
+            "then": {
+              "required": ["radius", "arc_deg", "line_of_sight", "swing_visual_ticks"],
+              "not": { "anyOf": [ { "required": ["speed"] }, { "required": ["out_range"] }, { "required": ["size"] }, { "required": ["pierce"] }, { "required": ["max_hits_per_leg"] }, { "required": ["return_catch_radius"] }, { "required": ["max_life_ticks"] } ] }
+            }
+          }
+        ]
+      }
+    }
+  }
+}
