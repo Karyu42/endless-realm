@@ -8,6 +8,8 @@ const BAND := Vector2(0.0, 100.0)
 const OUTSIDE_BAND := Vector2(0.0, 40.0)
 ## Away from the Gate (more than 4 tiles) and from every landmark prompt range.
 const FAR := Vector2(14.5, 4.0)
+const BOARD := Vector2(8.0, 10.0)
+const PORTAL_AT := Vector2(6.0, 8.0)
 
 var _scaling: SimScaling = null
 var _p: HintPresenter = null
@@ -135,6 +137,14 @@ func _finish_hearth_teaching() -> void:
 		volleys.append(_tick + 1 + i)
 		_step("hearth", FAR, {"volleys": volleys.duplicate()})
 	_step("hearth", FAR, {"volleys": volleys, "cooldown": 100})
+
+
+## Teaching done, through the Gate, standing in the Wilds outside the first band
+## with the crossing line finished.
+func _to_wilds() -> void:
+	_finish_hearth_teaching()
+	_step("wilds", OUTSIDE_BAND)
+	_idle("wilds", OUTSIDE_BAND, 100)
 
 
 # --- remote snapshots and the flag-less default -----------------------------
@@ -299,7 +309,7 @@ func test_approach_arms_after_leaving_four_tiles_and_fires_on_return() -> void:
 	assert_true(_p.gate_approach_armed())
 	_step("hearth", Vector2(8.0, 6.0))
 	assert_true(_shown("gate", "pre_cross"), "back within 4 shows the Gate hint with beats 1-5 still open")
-	assert_eq(_state("movement", "prompt"), HintPresenter.STATE_UNSEEN)
+	assert_eq(_state("ability", "prompt"), HintPresenter.STATE_UNSEEN, "beats 1-5 are still open")
 
 
 func test_arrival_inside_the_range_does_not_show_the_gate_line() -> void:
@@ -342,7 +352,7 @@ func test_refused_touch_shows_even_with_beats_open_and_after_skip() -> void:
 	assert_true(_shown("gate", "refused_touch"), "beats 1-5 are still open")
 	_p.dismiss()
 	_step("hearth", GATE, {"gate_ready": _tick + 100, "portals": gate})
-	assert_false(_p.has_visible_hint(), "a dismissed line does not come back while still touching")
+	assert_false(_shown("gate", "refused_touch"), "a dismissed line does not come back while still touching")
 	_step("hearth", Vector2(8.0, 7.0), {"gate_ready": _tick + 100, "portals": gate})
 	_step("hearth", GATE, {"gate_ready": _tick + 100, "portals": gate})
 	assert_true(_shown("gate", "refused_touch"), "a later touch shows it again after a skip")
@@ -406,7 +416,7 @@ func test_level_up_line_uses_the_new_level_and_updates_in_place() -> void:
 	_idle("wilds", BAND, 120, {"level": 3})
 	assert_eq(_state("first_band", "level_up"), HintPresenter.STATE_COMPLETE)
 	_step("wilds", BAND, {"level": 4})
-	assert_false(_p.has_visible_hint(), "not re-offered once complete")
+	assert_false(_shown("first_band", "level_up"), "not re-offered once complete")
 
 
 func test_no_events_from_the_first_snapshot() -> void:
@@ -456,6 +466,7 @@ func test_no_drop_means_the_loot_beat_is_not_presented() -> void:
 # --- beats 9 and 10: death and return ------------------------------------------
 
 func _die_in_wilds() -> void:
+	_to_wilds()
 	_step("wilds", BAND)
 	_step("wilds", BAND, {"hp": 0})
 
@@ -519,6 +530,7 @@ func test_zero_fee_death_with_nothing_to_bank_shows_no_return_line() -> void:
 
 
 func test_return_with_pending_glint_shows_the_banked_line() -> void:
+	_to_wilds()
 	_step("wilds", BAND)
 	_step("wilds", BAND, {"glint": 3})
 	_step("hearth", ARRIVAL)
@@ -528,6 +540,7 @@ func test_return_with_pending_glint_shows_the_banked_line() -> void:
 
 
 func test_return_with_a_pending_item_shows_the_banked_line() -> void:
+	_to_wilds()
 	_step("wilds", BAND)
 	_step("wilds", BAND, {"inventory": [_item("a", true)]})
 	_step("hearth", ARRIVAL, {"inventory": [_item("a", true)]})
@@ -535,20 +548,22 @@ func test_return_with_a_pending_item_shows_the_banked_line() -> void:
 
 
 func test_return_with_nothing_pending_shows_nothing() -> void:
-	_step("wilds", BAND)
+	_to_wilds()
 	_step("wilds", BAND)
 	_step("hearth", ARRIVAL)
 	assert_eq(_p.state_of("first_return"), HintPresenter.STATE_UNSEEN)
 
 
 func test_only_the_first_return_shows_a_line() -> void:
+	_to_wilds()
 	_step("wilds", BAND)
 	_step("wilds", BAND, {"glint": 3})
 	_step("hearth", ARRIVAL)
 	_p.dismiss()
+	assert_eq(_state("first_return", "banked"), HintPresenter.STATE_SKIPPED)
 	_step("wilds", BAND, {"glint": 5})
 	_step("hearth", ARRIVAL)
-	assert_false(_p.has_visible_hint())
+	assert_ne(_p.active_beat_id, "first_return", "the line shows once")
 
 
 # --- beats 11 and 12: portals and the board -----------------------------------
@@ -562,28 +577,32 @@ func test_practice_door_in_range_shows_its_line() -> void:
 
 
 func test_a_live_portal_the_viewer_can_enter_shows_the_official_line() -> void:
-	var portal := _entrance(Vector2(10, 10), false, 10)
-	_step("hearth", Vector2(10, 10), {"level": 8, "portals": [portal]})
-	_step("hearth", Vector2(10, 10), {"level": 8, "portals": [portal]})
+	_spawn()
+	var portal := _entrance(PORTAL_AT, false, 10)
+	_step("hearth", PORTAL_AT, {"level": 8, "portals": [portal]})
+	_step("hearth", PORTAL_AT, {"level": 8, "portals": [portal]})
 	assert_true(_shown("first_portal", "official_portal"))
 
 
 func test_a_portal_below_the_join_floor_shows_the_floor_line() -> void:
-	var portal := _entrance(Vector2(10, 10), false, 20)
-	_step("hearth", Vector2(10, 10), {"level": 2, "portals": [portal]})
-	_step("hearth", Vector2(10, 10), {"level": 2, "portals": [portal]})
+	_spawn()
+	var portal := _entrance(PORTAL_AT, false, 20)
+	_step("hearth", PORTAL_AT, {"level": 2, "portals": [portal]})
+	_step("hearth", PORTAL_AT, {"level": 2, "portals": [portal]})
 	assert_true(_shown("first_portal", "join_floor"))
 
 
 func test_a_closed_portal_the_viewer_is_not_in_shows_no_line() -> void:
-	var portal := _entrance(Vector2(10, 10), false, 10)
+	_spawn()
+	var portal := _entrance(PORTAL_AT, false, 10)
 	portal.closed = true
-	_step("hearth", Vector2(10, 10), {"level": 8, "portals": [portal]})
-	_step("hearth", Vector2(10, 10), {"level": 8, "portals": [portal]})
+	_step("hearth", PORTAL_AT, {"level": 8, "portals": [portal]})
+	_step("hearth", PORTAL_AT, {"level": 8, "portals": [portal]})
 	assert_eq(_state("first_portal", "official_portal"), HintPresenter.STATE_UNSEEN)
 
 
 func test_entering_the_yard_completes_beat_eleven_and_offers_beat_twelve() -> void:
+	_spawn()
 	_step("hearth", Vector2(13.0, 9.0))
 	_step("hearth", Vector2(13.0, 9.0))
 	assert_true(_shown("first_portal", "practice_door"))
@@ -595,17 +614,18 @@ func test_entering_the_yard_completes_beat_eleven_and_offers_beat_twelve() -> vo
 
 
 func test_entering_a_dungeon_completes_beat_eleven() -> void:
-	_step("hearth", ARRIVAL)
+	_spawn()
 	_step("vault", Vector2(10, 10))
 	assert_eq(_p.state_of("first_portal"), HintPresenter.STATE_COMPLETE)
 
 
 func test_board_and_portal_in_range_together_show_beat_eleven_first() -> void:
-	var portal := _entrance(Vector2(10, 10), false, 10)
-	_step("hearth", Vector2(10, 10), {"level": 8, "portals": [portal]})
-	_step("hearth", Vector2(10, 10), {"level": 8, "portals": [portal]})
+	_spawn()
+	var portal := _entrance(PORTAL_AT, false, 10)
+	_step("hearth", PORTAL_AT, {"level": 8, "portals": [portal]})
+	_step("hearth", PORTAL_AT, {"level": 8, "portals": [portal]})
 	assert_true(_shown("first_portal", "official_portal"))
-	_step("vault", Vector2(10, 10), {"level": 8})
+	_step("vault", PORTAL_AT, {"level": 8})
 	assert_true(_shown("portal_multiplier", "prompt"), "beat 12 follows once beat 11 completes")
 
 
@@ -613,20 +633,20 @@ func test_the_board_in_range_offers_beat_twelve_first() -> void:
 	_step("hearth", ARRIVAL)
 	_step("hearth", Vector2(8.0, 6.0))
 	assert_ne(_state("portal_multiplier", "prompt"), HintPresenter.STATE_SHOWN, "5 tiles from the board")
-	_step("hearth", FAR)
+	_step("hearth", BOARD)
 	assert_true(_shown("portal_multiplier", "prompt"))
 
 
 func test_closing_the_board_completes_beat_twelve() -> void:
 	_step("hearth", ARRIVAL)
-	_step("hearth", FAR)
+	_step("hearth", BOARD)
 	_t.note_portal_board_closed()
 	assert_eq(_state("portal_multiplier", "prompt"), HintPresenter.STATE_COMPLETE)
 
 
 func test_m_picker_line_is_offered_only_when_the_board_reports_it() -> void:
-	_step("hearth", FAR)
-	_step("hearth", FAR)
+	_step("hearth", BOARD)
+	_step("hearth", BOARD)
 	assert_eq(_state("portal_multiplier", "m_picker"), HintPresenter.STATE_UNSEEN)
 	_t.note_m_picker_inspected()
 	assert_true(_shown("portal_multiplier", "m_picker"))

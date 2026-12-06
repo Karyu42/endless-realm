@@ -393,7 +393,8 @@ func _tick_triggers(snap: WorldSnapshot, kind: String, alive: bool, pos: Vector2
 	if kind == KIND_HEARTH:
 		_hearth_beats(snap, pos)
 	_gate_touch(snap, kind, pos)
-	if kind == KIND_WILDS and _in_band(pos):
+	# The band line waits while the first-crossing line is up (its 5 s clock).
+	if kind == KIND_WILDS and _in_band(pos) and not _crossing_line_up():
 		_try("first_band", "band")
 	if not snap.ground_drops.is_empty():
 		_try("first_loot", "drop")
@@ -407,6 +408,10 @@ func _tick_triggers(snap: WorldSnapshot, kind: String, alive: bool, pos: Vector2
 		_try("portal_multiplier", "prompt")
 	if kind == KIND_HEARTH:
 		_portal_beats(snap, pos)
+
+
+func _crossing_line_up() -> bool:
+	return presenter.active_beat_id == HintPresenter.GATE_BEAT and presenter.active_line_id == "first_crossing"
 
 
 func _hearth_beats(snap: WorldSnapshot, pos: Vector2) -> void:
