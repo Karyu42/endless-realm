@@ -339,3 +339,122 @@ func test_the_board_button_is_hidden_when_the_position_is_known() -> void:
 	GameSession.curr_snapshot = _hearth_snapshot(Vector2(2.0, 2.0))
 	arena._update_board()
 	assert_false(arena._board_btn.visible)
+
+
+func test_own_position_near_the_board_shows_the_prompt() -> void:
+	var arena := _arena()
+	var s := _hearth_snapshot(Vector2.ZERO)
+	s.player_max_hp = 0
+	s.player_x = 0.0
+	s.player_y = 0.0
+	s.own_position_known = true
+	s.own_x = LobbyHost.HEARTH_BOARD.x + 1.0
+	s.own_y = LobbyHost.HEARTH_BOARD.y
+	GameSession.curr_snapshot = s
+	assert_true(arena._board_position_known(s))
+	assert_true(arena._board_in_prompt_range())
+	arena._update_hud()
+	assert_eq(arena._prompt.text, _ui.text("board_prompt"))
+	assert_true(arena._prompt.visible)
+	arena._update_board()
+	assert_false(arena._board_btn.visible, "the E prompt replaces the fallback button")
+	arena._board_interact()
+	assert_true(arena._board_panel.is_open())
+
+
+func test_own_position_out_of_range_hides_the_button() -> void:
+	var arena := _arena()
+	var s := _hearth_snapshot(Vector2.ZERO)
+	s.player_max_hp = 0
+	s.own_position_known = true
+	s.own_x = 2.0
+	s.own_y = 2.0
+	GameSession.curr_snapshot = s
+	assert_true(arena._board_position_known(s))
+	assert_false(arena._board_in_prompt_range())
+	arena._update_board()
+	assert_false(arena._board_btn.visible, "position is known, so no fallback button")
+	arena._board_interact()
+	assert_false(arena._board_panel.is_open())
+
+
+func test_unset_own_position_keeps_the_fallback_button() -> void:
+	var arena := _arena()
+	var s := _hearth_snapshot(LobbyHost.HEARTH_BOARD)
+	s.player_max_hp = 0
+	s.own_position_known = false
+	GameSession.curr_snapshot = s
+	assert_false(arena._board_position_known(s))
+	assert_false(arena._board_in_prompt_range())
+	arena._update_board()
+	assert_true(arena._board_btn.visible)
+
+
+func test_walking_away_via_own_position_closes_the_panel() -> void:
+	var arena := _arena()
+	var s := _hearth_snapshot(Vector2.ZERO)
+	s.player_max_hp = 0
+	s.own_position_known = true
+	s.own_x = LobbyHost.HEARTH_BOARD.x + 1.0
+	s.own_y = LobbyHost.HEARTH_BOARD.y
+	GameSession.curr_snapshot = s
+	arena._board_interact()
+	assert_true(arena._board_panel.is_open())
+	s.own_x = LobbyHost.HEARTH_BOARD.x + 3.0
+	arena._update_board()
+	assert_false(arena._board_panel.is_open())
+
+
+func test_a_joined_client_decodes_own_position_from_the_host() -> void:
+	var id := _join()
+	_stand(id, LobbyHost.HEARTH_BOARD + Vector2(-1.0, 0.0))
+	assert_true(_pump(func() -> bool:
+		if GameSession.source == null or GameSession.lobby_client == null:
+			return false
+		if GameSession.lobby_client.last_snapshot == null:
+			return false
+		if not GameSession.lobby_client.last_snapshot.has_own_position():
+			return false
+		GameSession.curr_snapshot = GameSession.source.snapshot()
+		return GameSession.curr_snapshot.own_position_known
+	), "the host snapshot carries the viewer's position")
+	var snap := GameSession.curr_snapshot
+	assert_almost_eq(snap.own_x, LobbyHost.HEARTH_BOARD.x - 1.0, 0.05)
+	assert_almost_eq(snap.own_y, LobbyHost.HEARTH_BOARD.y, 0.05)
+	var arena := _arena()
+	assert_true(arena._board_in_prompt_range())
+	arena._update_board()
+	assert_false(arena._board_btn.visible)
+	arena._update_hud()
+	assert_eq(arena._prompt.text, _ui.text("board_prompt"))
+
+
+func test_the_list_tells_a_joined_client_the_lobby_multiplier_range() -> void:
+	var id := _join(80, 120)
+	_stand(id, LobbyHost.HEARTH_BOARD + Vector2(-1.0, 0.0))
+	var before := GameSession.board.list_seq
+	assert_true(GameSession.request_board_list())
+	assert_true(_pump(func() -> bool: return GameSession.board.list_seq != before))
+	assert_eq(GameSession.board.m100_min, 80)
+	assert_eq(GameSession.board.m100_max, 120)
+	GameSession.board.set_m100(150)
+	assert_eq(GameSession.board.m100, 120)
+
+
+func test_the_board_button_uses_the_packed_touch_size() -> void:
+	var arena := _arena()
+	var want: float = maxf(_ui.min_target_mm / 25.4 * _ui.dpi(), 24.0)
+	assert_gte(arena._board_btn.custom_minimum_size.y, want - 0.01)
+	assert_gte(arena._board_btn.custom_minimum_size.x, want - 0.01)
+	assert_eq(arena._board_btn.custom_minimum_size, Vector2(arena._board_touch_px(), arena._board_touch_px()))
+
+
+func test_an_unrelated_error_during_a_board_request_stays_on_the_portal_line() -> void:
+	_join()
+	GameSession.board.accept_list({"dungeons": [VAULT], "portals": []}, GameSession.catalog)
+	assert_true(GameSession.board.begin_open(Time.get_ticks_msec()))
+	GameSession.lobby_client.error_received.emit(PB.ErrorCode.JOIN_REFUSED, "")
+	assert_eq(GameSession.portal_error_text, _ui.error_message(PB.ErrorCode.JOIN_REFUSED))
+	assert_true(GameSession.board.is_pending(Time.get_ticks_msec()), "the open is still waiting")
+	assert_eq(GameSession.board.status, BoardClient.STATUS_NONE)
+

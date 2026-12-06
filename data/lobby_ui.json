@@ -72,7 +72,8 @@
     "board_found": "Found",
     "board_out_of_range": "Step closer to the portal board.",
     "board_full": "The portal board is full right now. Try again when a portal closes.",
-    "board_no_dungeons": "No dungeons are available to open."
+    "board_no_dungeons": "No dungeons are available to open.",
+    "board_unknown_error": "The portal board couldn't do that. Try again."
   },
   "import_messages": {
     "IMPORT_RESULT_OK": "Character imported.",

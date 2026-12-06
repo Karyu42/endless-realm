@@ -70,6 +70,7 @@ static func fill_world(snap: WorldSnapshot, proto_snap, catalog: DataCatalog) ->
 		portals.append(portal_from_state(state, admitted, catalog))
 	snap.portals = portals
 	_fill_zone_fields(snap, proto_snap)
+	_fill_own_position(snap, proto_snap)
 	TelegraphDecode.fill(snap, proto_snap, catalog)
 
 
@@ -130,6 +131,27 @@ static func _fill_zone_fields(snap: WorldSnapshot, proto_snap) -> void:
 	if proto_snap.has_method("get_gate_ready_tick"):
 		snap.gate_ready_tick = int(proto_snap.get_gate_ready_tick())
 	snap.zone_known = snap.is_town or snap.zone_id != ""
+
+
+## Snapshot.own_position is set only when the viewer has a sim body in
+## this instance. A reused WorldSnapshot must drop a stale position when
+## the field is unset.
+static func _fill_own_position(snap: WorldSnapshot, proto_snap) -> void:
+	if snap == null:
+		return
+	snap.own_position_known = false
+	snap.own_x = 0.0
+	snap.own_y = 0.0
+	if proto_snap == null or not proto_snap.has_method("has_own_position"):
+		return
+	if not proto_snap.has_own_position():
+		return
+	var pos = proto_snap.get_own_position()
+	if pos == null:
+		return
+	snap.own_position_known = true
+	snap.own_x = float(pos.get_x())
+	snap.own_y = float(pos.get_y())
 
 
 static func portal_from_state(state, admitted: Dictionary, catalog: DataCatalog) -> PortalSnapshot:
@@ -257,4 +279,11 @@ static func board_list_from_proto(listing) -> Dictionary:
 				"expire_tick": int(e.get_expire_tick()),
 				"instance": int(e.get_instance()),
 			})
-	return {"dungeons": dungeons, "portals": portals}
+	var m100_min: int = 0
+	var m100_max: int = 0
+	if listing != null:
+		if listing.has_method("get_m100_min"):
+			m100_min = int(listing.get_m100_min())
+		if listing.has_method("get_m100_max"):
+			m100_max = int(listing.get_m100_max())
+	return {"dungeons": dungeons, "portals": portals, "m100_min": m100_min, "m100_max": m100_max}
