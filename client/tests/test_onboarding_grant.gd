@@ -71,6 +71,10 @@ func test_grant_creates_three_equipped_t0_items_and_a_zero_wallet() -> void:
 	assert_eq(st.txs.size(), 1)
 	assert_eq(String(st.txs[0]["kind"]), "ONBOARD_GRANT")
 	assert_eq((st.txs[0]["entries"] as Array).size(), 0, "no currency moves")
+	# The record is stored under the length-prefixed key, not "profile:mode:id".
+	var key: String = HostLedger.idem_key(P, M, HostLedger.STARTER_KIT_REQUEST_ID)
+	assert_false(st.replay_of(key).is_empty())
+	assert_true(st.replay_of("%s:%s:%s" % [P, M, HostLedger.STARTER_KIT_REQUEST_ID]).is_empty())
 
 
 func test_item_ids_come_from_the_data_for_every_class() -> void:
