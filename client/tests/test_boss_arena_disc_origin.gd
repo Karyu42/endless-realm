@@ -83,7 +83,8 @@ func _add_keeper(sim: LocalSim, def: DungeonDef) -> int:
 	assert_true(sim.add_player(id, {"x": at.x, "y": at.y}))
 	sim.step()
 	assert_not_null(sim.get_player(id))
-	sim.get_player(id).hp = 999999
+	_place(sim, id, at)
+	assert_true(sim._count_living_in_arena() >= 1, "the keeper is inside the arena")
 	return id
 
 
@@ -214,20 +215,19 @@ func test_after_the_seal_a_doorway_disc_behaves_as_before() -> void:
 	var ctx := _setup(func(def): return _inside(def))
 	var sim: LocalSim = ctx["sim"]
 	var boss: EnemyState = ctx["boss"]
+	var pid: int = ctx["pid"]
 	_hold_and_step(ctx, 20)
 	assert_true(sim.arena_sealed())
-	_throw(sim, ctx["pid"], 100, false)
-	var second: int = sim.alloc_player_id()
+	_throw(sim, pid, 100, false)
+	_add_keeper(sim, ctx["def"])
+	var before: int = int(sim._boss_damage_by.get(pid, 0))
 	var at: Vector2 = _doorway(ctx["def"])
-	assert_true(sim.add_player(second, {"x": at.x, "y": at.y, "class_id": "spindlewright"}))
-	sim.step()
-	_place(sim, second, at)
-	var hp: int = boss.hp
+	_place(sim, pid, at)
 	var pos := Vector2(boss.x, boss.y)
 	for i in range(30):
-		_throw(sim, second, i + 1, true)
+		_throw(sim, pid, 101 + i, true)
 		_park(boss, pos)
 		sim.step()
+		_place(sim, pid, at)
 	assert_true(sim.arena_sealed())
-	assert_lt(boss.hp, hp, "post-seal doorway discs are unchanged")
-	assert_gt(int(sim._boss_damage_by.get(second, 0)), 0)
+	assert_gt(int(sim._boss_damage_by.get(pid, 0)), before, "post-seal doorway discs are unchanged")
