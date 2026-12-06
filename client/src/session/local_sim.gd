@@ -426,20 +426,22 @@ func _apply_character_state(p: SimPlayerState, character: Variant, fresh: bool) 
 		_apply_placed_hp(p, requested_hp, fresh)
 
 
-## True when a class apply must be skipped: an empty name, or an id that
-## is not in a loaded DataCatalog (logged once per name; no fallback).
-## With no catalog, the id is accepted so the caller can still store it.
+## True when a class apply must be skipped: an empty name, an id that is
+## not in a loaded DataCatalog (logged once per name; no fallback), or a
+## class that is not enabled. With no catalog, the id is accepted so the
+## caller can still store it.
 func _reject_class_apply(class_id: String) -> bool:
 	if class_id == "":
 		return true
 	if _catalog == null:
 		return false
+	if _catalog.class_is_enabled(class_id):
+		return false
 	if _catalog.class_def(class_id) == null:
 		if not _logged_unknown_class_ids.has(class_id):
 			_logged_unknown_class_ids[class_id] = true
 			DataCatalog.report_unknown_id(class_id)
-		return true
-	return false
+	return true
 
 
 ## True when a fresh add_player / _make_player must be refused because the
